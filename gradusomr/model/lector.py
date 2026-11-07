@@ -153,10 +153,16 @@ class Lector(nn.Module):
         return out
 
     @torch.no_grad()
-    def greedy(self, images: Tensor, widths: Tensor, bos: int, eos: int, max_len: int = 480) -> Tensor:
+    def greedy(self, images: Tensor, widths: Tensor, bos: int, eos: int, max_len: int = 480,
+               bars: Tensor | None = None, bar_ids: Tensor | None = None) -> Tensor:
         """Batched greedy decoding with cached keys/values (self- and cross-attention):
-        each step runs one token through the decoder. Same result as `greedy_slow`."""
+        each step runs one token through the decoder. Same result as `greedy_slow`.
+
+        With `bars` (B,) and `bar_ids` (the closing-barline token ids), each row is
+        held to exactly that many barlines: no end before the last one, the end
+        right after it -- the layout already knows how many bars a window holds."""
         mem, mask, _, _ = self.encode(images, widths)
+        count = None if bars is None else torch.zeros_like(bars)
         B, d, H = images.shape[0], self.cfg.d_model, self.cfg.heads
         dev = images.device
         attend = (~mask)[:, None, None, :]                                   # True = attend
@@ -185,8 +191,16 @@ class Lector(nn.Module):
                 a = F.scaled_dot_product_attention(heads(proj(L.multihead_attn, h, 0)), mk, mv, attn_mask=attend)
                 x = x + L.multihead_attn.out_proj(a.transpose(1, 2).reshape(B, 1, d))
                 x = x + L.linear2(L.activation(L.linear1(L.norm3(x))))
-            nxt = self.out(self.dec_norm(x))[:, -1].argmax(-1)
+            logits = self.out(self.dec_norm(x))[:, -1].float()
+            if count is not None:
+                full = count >= bars
+                logits[:, eos] = torch.where(full, logits[:, eos], torch.full_like(logits[:, eos], float("-inf")))
+                logits = torch.where(full[:, None], torch.full_like(logits, float("-inf")), logits)
+                logits[:, eos] = torch.where(full, torch.zeros_like(logits[:, eos]), logits[:, eos])
+            nxt = logits.argmax(-1)
             nxt = torch.where(done, torch.full_like(nxt, eos), nxt)
+            if count is not None:
+                count += torch.isin(nxt, bar_ids).long()
             out = torch.cat([out, nxt[:, None]], 1)
             done |= nxt == eos
             if bool(done.all()):

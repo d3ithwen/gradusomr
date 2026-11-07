@@ -86,7 +86,15 @@ def plan_windows(img: np.ndarray, system: dict, si: int, read_width: int = READ_
     return jobs
 
 
-def read(model: Lector, vocab: Vocab, jobs: list[Job], device: torch.device, batch_px: int = 192 * 24000) -> None:
+def closing_bar_ids(vocab: Vocab) -> list[int]:
+    return [i for i, t in enumerate(vocab.tokens) if t.startswith("bar") and t != "bar.rptstart"]
+
+
+def read(model: Lector, vocab: Vocab, jobs: list[Job], device: torch.device, batch_px: int = 192 * 24000,
+         constrain: bool = False) -> None:
+    """Greedy-read each job's window. `constrain` holds every reading to the
+    window's bar count (exactly b - a + 1 closing barlines)."""
+    bar_ids = torch.tensor(closing_bar_ids(vocab), device=device)
     order = sorted(range(len(jobs)), key=lambda i: jobs[i].image.shape[1])
     k = 0
     while k < len(order):
@@ -97,7 +105,9 @@ def read(model: Lector, vocab: Vocab, jobs: list[Job], device: torch.device, bat
         b = collate(items, vocab.pad)
         amp = torch.autocast("cuda", dtype=torch.float16, enabled=device.type == "cuda")
         with torch.no_grad(), amp:
-            out = model.greedy(b["images"].to(device), b["widths"].to(device), vocab.bos, vocab.eos)
+            bars = torch.tensor([jobs[i].b - jobs[i].a + 1 for i in batch], device=device) if constrain else None
+            out = model.greedy(b["images"].to(device), b["widths"].to(device), vocab.bos, vocab.eos,
+                               bars=bars, bar_ids=bar_ids)
         for i, row in zip(batch, out.tolist()):
             jobs[i].tokens = vocab.decode(row)
         k += len(batch)
@@ -116,7 +126,8 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
     for si, (s, img) in enumerate(zip(systems, images)):
         jobs += plan_windows(img, s, si)
     read(model, vocab, jobs, device)
-    # a window whose bar count disagrees with the print: read it again, bar by bar
+    # a window whose bar count disagrees with the print: read it again, bar by bar,
+    # each held to its one barline
     redo: list[Job] = []
     for j in jobs:
         if n_bars(j.tokens or []) != j.b - j.a + 1 and j.b > j.a:
@@ -128,7 +139,7 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
                 redo.append(Job(j.sys, j.staff, a, a, window_image(images[j.sys], s["staves"][j.staff], spans, a, a)))
             j.tokens = None
     if redo:
-        read(model, vocab, redo, device)
+        read(model, vocab, redo, device, constrain=True)     # one bar each: exactly one barline
     jobs = [j for j in jobs if j.tokens is not None] + redo
     blocks = []
     for si, s in enumerate(systems):
