@@ -300,6 +300,11 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
     return notes, lyr
 
 
+def _sounds(x: str) -> bool:
+    """A work-file token that takes time: a note, chord, rest or hold."""
+    return bool(x) and not x.startswith(("clef:", "signature:")) and x not in BAR_T2M.values() and x != "|"
+
+
 def _lyric(e: Event, st: VoiceState) -> str:
     if e.syl:
         st.any_syl = True
@@ -379,8 +384,19 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
             notes: list[str] = []
             lyr: list[str] = []
             bars = staves[k] if k < len(staves) else []
-            for j, bar in enumerate(bars):
-                nt, ly = bar_t2m(bar, st, lens[j] if j < len(lens) else bar_len0, warn, f"{n}/{k}")
+            for j in range(nbars):
+                q = lens[j] if j < len(lens) else bar_len0
+                if j < len(bars):
+                    nt, ly = bar_t2m(bars[j], st, q, warn, f"{n}/{k}")
+                else:
+                    nt, ly = ["|"], []
+                if not any(_sounds(x) for x in nt):
+                    # nothing read in this bar: a whole-bar rest keeps the voice in step
+                    # (and text2music happy); check/compare will show the gap
+                    warn.append(f"system {n}: {voices[k]} bar {j + 1} read empty, filled with a rest")
+                    nt = nt[:-1] + ["r" + d for d in rest_values(q)] + nt[-1:]
+                    st.dur = None
+                    st.tied_from = None
                 notes += nt
                 lyr += ly
             lines.append(f"{voices[k]}: " + " ".join(notes))

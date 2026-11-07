@@ -156,15 +156,25 @@ class WindowSampler(Sampler[list[Window]]):
     each batch holds at most `budget` pixels (HEIGHT x widest x count)."""
 
     def __init__(self, systems: list[SystemRec], budget: int, epoch_windows: int, seed: int = 0,
-                 max_batch: int = 64):
+                 max_batch: int = 64, endless: bool = False, epoch: int = 0):
         self.systems, self.budget, self.n, self.seed, self.max_batch = systems, budget, epoch_windows, seed, max_batch
-        self.epoch = 0
+        self.endless, self.epoch = endless, epoch
 
     def set_epoch(self, e: int) -> None:
         self.epoch = e
 
     def __iter__(self):  # type: ignore[no-untyped-def]
-        rng = random.Random(self.seed * 1000 + self.epoch)
+        """One epoch, or -- with `endless` -- epoch after epoch from `self.epoch` on,
+        so one DataLoader (and its worker processes) serves the whole run."""
+        e = self.epoch
+        while True:
+            yield from self._epoch(e)
+            if not self.endless:
+                return
+            e += 1
+
+    def _epoch(self, epoch: int) -> list[list[Window]]:
+        rng = random.Random(self.seed * 1000 + epoch)
         wins: list[tuple[float, Window]] = []
         while len(wins) < self.n:
             si = rng.randrange(len(self.systems))
@@ -185,7 +195,7 @@ class WindowSampler(Sampler[list[Window]]):
         if cur:
             batches.append(cur)
         rng.shuffle(batches)
-        return iter(batches)
+        return batches
 
     def __len__(self) -> int:
         return max(1, self.n // 12)

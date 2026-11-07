@@ -119,6 +119,9 @@ with `check` clean. Whatever Lector reads right comes out right.
   seen verovio may stumble on Finale/Sibelius/plate engraving — the fix is
   more engraving variety (other renderers) and a few real pages fine-tuned.
 - Beam search + rerank by bar sums across voices (the check as a decoder
-  constraint); KV-cached decoding for speed.
+  constraint). (Greedy decoding is KV-cached already.)
+- Gradus's `layout.py` finds no dashed barlines, so `evaluate` engraves with
+  plain barlines by default (`--any-barlines` lifts that); a dashed-barline
+  edition would need a fix there, in Gradus, not here.
 - A learned layout model if `layout.py` fails on skewed or warped scans.
 - Incipits, mensural notation, keyboard scores: out of scope, as in the skill.

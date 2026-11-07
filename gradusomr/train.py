@@ -172,11 +172,13 @@ def main(argv: list[str] | None = None) -> int:
     epoch = step // 1000
     t0, seen, tok_seen = time.time(), 0, 0
     run_loss = run_ctc = 0.0
+    # one endless sampler and one set of workers for the whole run (re-spawning
+    # Windows workers, each unpickling the index, costs ~a minute per epoch)
+    sampler = WindowSampler(train_ds.systems, a.budget, epoch_windows=20000, seed=a.seed, endless=True, epoch=epoch)
+    dl = DataLoader(train_ds, batch_sampler=None, sampler=sampler, batch_size=None,
+                    collate_fn=partial(collate, pad=vocab.pad), num_workers=a.workers,
+                    persistent_workers=False, prefetch_factor=4 if a.workers else None, pin_memory=True)
     while step < a.steps:
-        sampler = WindowSampler(train_ds.systems, a.budget, epoch_windows=20000, seed=a.seed + epoch)
-        dl = DataLoader(train_ds, batch_sampler=None, sampler=sampler, batch_size=None,
-                        collate_fn=partial(collate, pad=vocab.pad), num_workers=a.workers,
-                        persistent_workers=False, prefetch_factor=4 if a.workers else None, pin_memory=True)
         for b in dl:
             for g in opt.param_groups:
                 g["lr"] = lr_at(step)
@@ -195,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                 ctc = F.ctc_loss(lp, tgt, in_lens, b["ctc_lens"].to(device), blank=model.ctc_blank,
                                  reduction="mean", zero_infinity=True)
                 loss = loss + a.ctc * ctc
-                run_ctc += float(ctc)
+                run_ctc += float(ctc.detach())
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             scaler.unscale_(opt)
@@ -205,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
             step += 1
             seen += imgs.shape[0]
             tok_seen += int((toks != vocab.pad).sum())
-            run_loss += float(ce)
+            run_loss += float(ce.detach())
             if step % 200 == 0:
                 dt = time.time() - t0
                 rec = {"step": step, "ce": run_loss / 200, "ctc": run_ctc / 200, "lr": lr_at(step),

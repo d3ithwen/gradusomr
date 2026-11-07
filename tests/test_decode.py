@@ -72,3 +72,15 @@ def test_parse_tokens_chord_and_marks() -> None:
     e = bars[0].events[0]
     assert [h.pos for h in e.heads] == [0, 2] and e.heads[1].acc == "s" and e.dots == 1 and e.ferm
     assert bars[0].quarters == 2
+
+
+def test_empty_bar_becomes_rest():
+    from gradusomr.decode import SystemRead, work_file
+
+    toks = [["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar", "n.5", "d.1", "bar"],
+            ["clef.G2", "key.0", "time.C", "bar"]]
+    warn: list[str] = []
+    text = work_file([SystemRead(1, toks)], ["A", "B"], "t", warn)
+    line = next(x for x in text.splitlines() if x.startswith("B:"))
+    assert line.count("r/1") == 2, line
+    assert any("read empty" in w for w in warn)

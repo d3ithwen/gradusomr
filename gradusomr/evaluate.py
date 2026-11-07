@@ -36,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--match", default="", help="only files whose path contains this")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--variants", type=int, default=1)
+    ap.add_argument("--any-barlines", action="store_true",
+                    help="allow dashed barlines / Mensurstriche (Gradus layout misses dashed ones)")
     ap.add_argument("--out", type=Path, default=Path("scratch/eval"))
     a = ap.parse_args(argv)
 
@@ -57,7 +59,8 @@ def main(argv: list[str] | None = None) -> int:
             out = a.out / tag
             (out / "pages").mkdir(parents=True, exist_ok=True)
             rng = random.Random(f"eval#{src.name}#{v}")
-            pages, variant, meta = engrave(src, rng, mei, max_pages=50, transpose="")
+            pages, variant, meta = engrave(src, rng, mei, max_pages=50, transpose="",
+                                           barlines=None if a.any_barlines else "single")
             paths = []
             gold_bars = []
             for k, (img, page, _) in enumerate(pages, 1):

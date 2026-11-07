@@ -136,8 +136,8 @@ class Lector(nn.Module):
         return logits, self.ctc_logits(colf), col_mask
 
     @torch.no_grad()
-    def greedy(self, images: Tensor, widths: Tensor, bos: int, eos: int, max_len: int = 480) -> Tensor:
-        """Batched greedy decoding (no cache: windows are short and this is simple)."""
+    def greedy_slow(self, images: Tensor, widths: Tensor, bos: int, eos: int, max_len: int = 480) -> Tensor:
+        """Reference greedy decoding: re-runs the whole prefix every step."""
         mem, mask, _, _ = self.encode(images, widths)
         B = images.shape[0]
         out = torch.full((B, 1), bos, dtype=torch.long, device=images.device)
@@ -145,6 +145,47 @@ class Lector(nn.Module):
         for _ in range(max_len):
             logits = self.decode(out, mem, mask)[:, -1]
             nxt = logits.argmax(-1)
+            nxt = torch.where(done, torch.full_like(nxt, eos), nxt)
+            out = torch.cat([out, nxt[:, None]], 1)
+            done |= nxt == eos
+            if bool(done.all()):
+                break
+        return out
+
+    @torch.no_grad()
+    def greedy(self, images: Tensor, widths: Tensor, bos: int, eos: int, max_len: int = 480) -> Tensor:
+        """Batched greedy decoding with cached keys/values (self- and cross-attention):
+        each step runs one token through the decoder. Same result as `greedy_slow`."""
+        mem, mask, _, _ = self.encode(images, widths)
+        B, d, H = images.shape[0], self.cfg.d_model, self.cfg.heads
+        dev = images.device
+        attend = (~mask)[:, None, None, :]                                   # True = attend
+
+        def heads(x: Tensor) -> Tensor:
+            return x.view(x.shape[0], x.shape[1], H, d // H).transpose(1, 2)
+
+        def proj(mha: nn.MultiheadAttention, x: Tensor, k: int) -> Tensor:
+            return F.linear(x, mha.in_proj_weight[k * d:(k + 1) * d], mha.in_proj_bias[k * d:(k + 1) * d])
+
+        layers = list(self.dec.layers)
+        mem_kv = [(heads(proj(L.multihead_attn, mem, 1)), heads(proj(L.multihead_attn, mem, 2))) for L in layers]
+        cache: list[tuple[list[Tensor], list[Tensor]]] = [([], []) for _ in layers]
+        pe = sinusoid(max_len + 1, d, dev)
+        out = torch.full((B, 1), bos, dtype=torch.long, device=dev)
+        done = torch.zeros(B, dtype=torch.bool, device=dev)
+        for t in range(max_len):
+            x = self.tok(out[:, -1:]) * math.sqrt(d) + pe[t][None, None]
+            for L, (mk, mv), (ks, vs) in zip(layers, mem_kv, cache):
+                h = L.norm1(x)
+                ks.append(heads(proj(L.self_attn, h, 1)))
+                vs.append(heads(proj(L.self_attn, h, 2)))
+                a = F.scaled_dot_product_attention(heads(proj(L.self_attn, h, 0)), torch.cat(ks, 2), torch.cat(vs, 2))
+                x = x + L.self_attn.out_proj(a.transpose(1, 2).reshape(B, 1, d))
+                h = L.norm2(x)
+                a = F.scaled_dot_product_attention(heads(proj(L.multihead_attn, h, 0)), mk, mv, attn_mask=attend)
+                x = x + L.multihead_attn.out_proj(a.transpose(1, 2).reshape(B, 1, d))
+                x = x + L.linear2(L.activation(L.linear1(L.norm3(x))))
+            nxt = self.out(self.dec_norm(x))[:, -1].argmax(-1)
             nxt = torch.where(done, torch.full_like(nxt, eos), nxt)
             out = torch.cat([out, nxt[:, None]], 1)
             done |= nxt == eos

@@ -49,7 +49,7 @@ STEP = {c: i for i, c in enumerate("cdefgab")}
 
 # clef -> diatonic number of its bottom line (sounding), c4 = 28
 CLEFS = {"G2": 30, "G2v": 23, "G1": 32, "F4": 18, "F3": 20, "F5": 16,
-         "C1": 26, "C2": 24, "C3": 22, "C4": 20, "C5": 18}
+         "C1": 28, "C2": 26, "C3": 24, "C4": 22, "C5": 20}
 MODERN = ["G2", "G2v", "F4"]
 ORIGINAL = ["G2", "C1", "C2", "C3", "C4", "F3", "F4"]
 
@@ -135,7 +135,9 @@ def _set_clef(staff_def: Any, clef: str) -> None:
     staff_def.insert(0, el)
 
 
-def mutate(mei_text: str, rng: random.Random, transpose: str) -> tuple[str, str, dict[str, Any]]:
+def mutate(mei_text: str, rng: random.Random, transpose: str,
+           barlines: str | None = None) -> tuple[str, str, dict[str, Any]]:
+    """`barlines='single'` keeps plain barlines (no Mensurstriche, no dashes)."""
     root = etree.fromstring(mei_text.encode("utf-8"), etree.XMLParser(recover=True, huge_tree=True))
     meta: dict[str, Any] = {}
     # a textless piece gets an underlay most of the time (editions print text)
@@ -172,6 +174,8 @@ def mutate(mei_text: str, rng: random.Random, transpose: str) -> tuple[str, str,
         meta["clefs"] = chosen
     # barlines
     r = rng.random()
+    if barlines == "single":
+        r = 1.0
     groups = list(root.iter(f"{MEI}staffGrp"))
     if r < 0.10 and groups:
         groups[0].set("bar.method", "mensur")
@@ -270,9 +274,11 @@ def rasterize(svg_text: str, width_px: int, face: str) -> np.ndarray:
 
 
 def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pages: int = 50,
-            transpose: str | None = None) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
+            transpose: str | None = None, barlines: str | None = None,
+            ) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
     """Pages of one variant of one piece: (raster, labels, pixels per SVG unit).
-    `transpose` overrides the random choice ('' = as written)."""
+    `transpose` overrides the random choice ('' = as written); `barlines='single'`
+    forces plain barlines."""
     mei_text = mei_text or load_mei(path)
     variant = random_variant(rng)
     if transpose is not None:
@@ -280,7 +286,7 @@ def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pag
         variant.options.pop("transpose", None)
         if transpose:
             variant.options["transpose"] = transpose
-    mutated, mode, meta = mutate(mei_text, rng, variant.transpose)
+    mutated, mode, meta = mutate(mei_text, rng, variant.transpose, barlines)
     variant.clef_mode = mode
     svgs, mei = render_pages(mutated, variant, max_pages, rng)
     out = []
