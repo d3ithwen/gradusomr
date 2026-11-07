@@ -1,0 +1,103 @@
+"""The reader's output vocabulary: what is PRINTED on one staff, left to right.
+
+The model transcribes glyphs, not sounding pitch. A note is its staff
+position (`n.<pos>`, 0 = bottom line, 1 = the space above it, 8 = top line,
+negative below), the accidental printed before it (`acc.*`) or above it as
+editorial ficta (`fic.*`), and its value (`d.*`, `dot`). Turning positions
+into pitches -- the clef, the key signature, the accidental a modern edition
+carries through the bar -- is deterministic code (`gradusomr.decode`), so the
+skill's worst misreading class (a carried accidental, a note read on the
+wrong line of a bass clef) is not something the network has to learn.
+
+One note, in order:
+
+    [grace] [fic.X] [acc.X] n.P [ch [fic.X] [acc.X] n.P ...] d.V [dot]* [tup3] [tie] [ferm] [ly <chars> ly.-|ly.|]
+
+`ch` joins the members of a chord; `ly` opens the syllable printed under the
+note, closed by `ly.-` (the word goes on, a hyphen follows) or `ly.|` (it
+ends). A rest is `r d.V [dot]*` (or `r.bar` for a whole-bar rest). Staff
+signs: `clef.<shape><line>[v|^]`, `key.<n><s|f>`, `time.<sign>`. Every bar
+ends with its barline: `bar`, `bar.dbl`, `bar.end`, `bar.rptend`, ...
+
+Fixed tokens are listed here; `time.*` signs and lyric characters `c.*` are
+collected from the rendered data (`build_vocab`) and saved with each run.
+"""
+from __future__ import annotations
+
+import json
+from collections import Counter
+from collections.abc import Iterable
+from pathlib import Path
+
+PAD, BOS, EOS, UNK = "<pad>", "<bos>", "<eos>", "<unk>"
+SPECIALS = [PAD, BOS, EOS, UNK]
+
+POS_MIN, POS_MAX = -16, 24
+DURS = ["L", "B", "1", "2", "4", "8", "16", "32", "64"]
+ACCS = ["s", "f", "n", "x", "ff", "ss"]
+CLEF_SHAPES = ["G", "F", "C"]
+BARS = ["bar", "bar.dbl", "bar.end", "bar.rptend", "bar.rptstart", "bar.rptboth"]
+MARKS = ["dot", "tup3", "tup", "tie", "ferm", "grace", "ch", "r", "r.bar", "ly", "ly.-", "ly.|"]
+
+
+def fixed_tokens() -> list[str]:
+    out = list(SPECIALS)
+    out += [f"clef.{s}{ln}{d}" for s in CLEF_SHAPES for ln in range(1, 6) for d in ("", "v", "^")]
+    out += ["key.0"] + [f"key.{n}{t}" for t in "sf" for n in range(1, 8)]
+    out += [f"acc.{a}" for a in ACCS] + [f"fic.{a}" for a in ACCS]
+    out += [f"n.{p}" for p in range(POS_MIN, POS_MAX + 1)]
+    out += [f"d.{d}" for d in DURS]
+    out += BARS + MARKS
+    out += ["time.?", "c.?"]
+    return out
+
+
+class Vocab:
+    def __init__(self, tokens: list[str]):
+        self.tokens = tokens
+        self.index = {t: i for i, t in enumerate(tokens)}
+        self.pad, self.bos, self.eos, self.unk = (self.index[t] for t in SPECIALS)
+        # the subset a CTC head predicts: everything but lyric text
+        self.music = [i for i, t in enumerate(tokens) if not t.startswith("c.") and t not in SPECIALS]
+
+    def __len__(self) -> int:
+        return len(self.tokens)
+
+    def encode(self, toks: Iterable[str]) -> list[int]:
+        out = []
+        for t in toks:
+            i = self.index.get(t)
+            if i is None:
+                i = self.index["time.?"] if t.startswith("time.") else self.index["c.?"] if t.startswith("c.") else self.unk
+            out.append(i)
+        return out
+
+    def decode(self, ids: Iterable[int]) -> list[str]:
+        out = []
+        for i in ids:
+            if i == self.eos:
+                break
+            if i in (self.bos, self.pad):
+                continue
+            out.append(self.tokens[i])
+        return out
+
+    def save(self, path: Path) -> None:
+        path.write_text(json.dumps(self.tokens, ensure_ascii=False, indent=0), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: Path) -> Vocab:
+        return cls(json.loads(path.read_text(encoding="utf-8")))
+
+
+def build_vocab(counts: Counter[str], min_time: int = 20, min_char: int = 30) -> Vocab:
+    tokens = fixed_tokens()
+    have = set(tokens)
+    extra_time = sorted(t for t, c in counts.items() if t.startswith("time.") and c >= min_time and t not in have)
+    extra_char = sorted(t for t, c in counts.items() if t.startswith("c.") and c >= min_char and t not in have)
+    return Vocab(tokens + extra_time + extra_char)
+
+
+def syllable_tokens(text: str, cont: bool) -> list[str]:
+    """`ly c.M c.e c.n ly.-` for 'Men' followed by a hyphen."""
+    return ["ly"] + [f"c.{ch}" for ch in text] + ["ly.-" if cont else "ly.|"]

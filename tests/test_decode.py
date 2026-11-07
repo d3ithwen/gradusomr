@@ -1,0 +1,74 @@
+"""The deterministic half: printed tokens -> text2music, the music theory the network is spared."""
+from __future__ import annotations
+
+from gradusomr.decode import SystemRead, clef_bottom, parse_tokens, work_file
+
+
+def voice_line(text: str, name: str) -> str:
+    return next(line for line in text.splitlines() if line.startswith(f"{name}:"))
+
+
+def test_clef_bottom_lines() -> None:
+    assert clef_bottom("clef.G2") == 30        # e4
+    assert clef_bottom("clef.G2v") == 23       # e3, sounding
+    assert clef_bottom("clef.F4") == 18        # g2
+    assert clef_bottom("clef.C1") == 28        # c4
+    assert clef_bottom("clef.C3") == 24        # f3
+    assert clef_bottom("clef.C4") == 22        # d3
+
+
+def test_positions_read_through_clef_and_signature() -> None:
+    toks = ["clef.F4", "key.1f", "time.C", "n.4", "d.2", "n.9", "d.2", "bar"]   # d3, b-flat 3 (top line = a3)
+    text = work_file([SystemRead(1, [toks])], ["Bassus"])
+    assert "clefs: F4" in text and "signature: 1f" in text and "meter: 4/4" in text
+    assert voice_line(text, "Bassus") == "Bassus: d3/2 b3 |"            # unmarked b = B-flat under 1f
+
+
+def test_accidental_carries_to_the_barline_and_is_written_each_time() -> None:
+    # pos -1 under G2 is d4: sharpened, then e4, then d4 again (still sharp), next bar natural
+    toks = ["clef.G2", "key.0", "acc.s", "n.-1", "d.4", "n.0", "d.4", "n.-1", "d.2", "bar", "n.-1", "d.1", "bar"]
+    line = voice_line(work_file([SystemRead(1, [toks])], ["S"]), "S")
+    assert line == "S: d#4/4 e4 d#4/2 | d4/1 |"
+
+
+def test_ficta_stays_editorial_and_does_not_carry() -> None:
+    toks = ["clef.G2", "key.0", "fic.s", "n.1", "d.2", "n.1", "d.2", "bar"]
+    line = voice_line(work_file([SystemRead(1, [toks])], ["S"]), "S")
+    assert line == "S: f(#)4/2 f4 |"
+
+
+def test_tie_becomes_a_hold_and_takes_no_syllable() -> None:
+    toks = ["clef.G2", "key.0", "n.3", "d.2", "ly", "c.A", "ly.-", "n.2", "d.2", "tie", "ly", "c.ve", "ly.|",
+            "bar", "n.2", "d.2", "n.1", "d.2", "ly", "c.Ma", "ly.-", "bar"]
+    text = work_file([SystemRead(1, [toks])], ["S"])
+    assert voice_line(text, "S") == "S: a4/2 g4 | - f4 |"
+    assert "> A- ve Ma-" in text
+
+
+def test_tied_accidental_survives_the_barline() -> None:
+    toks = ["clef.G2", "key.0", "acc.s", "n.1", "d.2", "n.1", "d.2", "tie", "bar", "n.1", "d.2", "n.1", "d.2", "bar"]
+    line = voice_line(work_file([SystemRead(1, [toks])], ["S"]), "S")
+    assert line == "S: f#4/2 f#4 | - f4 |"
+
+
+def test_whole_bar_rest_takes_the_length_of_the_other_voices() -> None:
+    up = ["clef.G2", "key.0", "n.3", "d.1", "n.3", "d.1", "bar"]          # a breve bar: 8 quarters
+    low = ["clef.F4", "key.0", "r.bar", "bar"]
+    text = work_file([SystemRead(1, [up, low])], ["S", "B"])
+    assert voice_line(text, "B") == "B: r/0 |"
+    assert "meter: 2/1" in text
+
+
+def test_system_block_numbers_and_state_across_systems() -> None:
+    s1 = SystemRead(1, [["clef.G2v", "key.0", "time.C", "n.4", "d.1", "bar"]])
+    s2 = SystemRead(2, [["clef.G2v", "key.0", "n.5", "d.1", "bar"]])
+    text = work_file([s1, s2], ["Tenor"])
+    assert "## 1 (bars 1-1)" in text and "## 2 (bars 2-2)" in text
+    assert "Tenor: b3/1 |" in text and "Tenor: c4/1 |" in text      # treble-8: sounding an octave low
+
+
+def test_parse_tokens_chord_and_marks() -> None:
+    bars = parse_tokens(["n.0", "ch", "acc.s", "n.2", "d.4", "dot", "ferm", "r", "d.8", "bar"])
+    e = bars[0].events[0]
+    assert [h.pos for h in e.heads] == [0, 2] and e.heads[1].acc == "s" and e.dots == 1 and e.ferm
+    assert bars[0].quarters == 2

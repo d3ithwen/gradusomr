@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gradusomr"
+version = "0.1.0"
+description = "Lector: a trained staff reader for the Gradus OMR pipeline (printed score -> text2music)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary - research use; see README (data licences)" }
+dependencies = [
+    "numpy>=1.26",
+    "pillow>=10",
+    "lxml>=5",
+    "verovio>=6",
+    "resvg-py>=0.2",
+    "opencv-python-headless>=4.9",
+    "rapidfuzz>=3",
+    "pymupdf>=1.24",
+    # what the Gradus modules used for layout/check/compare import
+    "music21>=9",
+    "pydantic>=2",
+    "pydantic-settings>=2",
+    "sqlalchemy>=2",
+]
+
+[project.optional-dependencies]
+# torch comes from the PyTorch index that matches the machine (setup.ps1)
+torch = ["torch>=2.5"]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["gradusomr*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

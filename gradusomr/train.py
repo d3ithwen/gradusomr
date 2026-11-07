@@ -1,0 +1,238 @@
+"""Train the Lector staff reader on rendered shards.
+
+    python -m gradusomr.train --run lector-v1 --shards v1 [--steps 200000]
+    python -m gradusomr.train --run lector-v1 --resume          # continue a run
+
+The run folder (`<data>/runs/<run>/`) holds the vocabulary, the compact
+indices, `metrics.jsonl`, `last.pt` and `best.pt` (lowest music SER on the
+fixed validation windows).
+
+Metrics, all on greedy decoding of whole windows: SER = token edit distance /
+reference length over every token; music SER over the non-lyric tokens;
+lyric CER over the lyric characters; exact = windows read without one error.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import random
+import time
+from dataclasses import asdict
+from functools import partial
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from rapidfuzz.distance import Levenshtein
+from torch.utils.data import DataLoader
+
+from gradusomr.data.dataset import (
+    CTC_PREFIX,
+    WindowDataset,
+    WindowSampler,
+    build_index,
+    collate,
+    fixed_windows,
+    make_vocab,
+)
+from gradusomr.model.lector import Lector, LectorConfig
+from gradusomr.paths import runs_dir, shards_dir
+from gradusomr.vocab import Vocab
+
+
+def prepare(run: Path, shards: list[str], vocab_from: Path | None = None) -> None:
+    dirs = [shards_dir() / s for s in shards]
+    if not (run / "vocab.json").exists() and vocab_from:
+        Vocab.load(vocab_from).save(run / "vocab.json")        # keep token ids across runs
+    if not (run / "vocab.json").exists():
+        vocab = make_vocab(dirs)
+        vocab.save(run / "vocab.json")
+        print(f"vocab: {len(vocab)} tokens")
+    vocab = Vocab.load(run / "vocab.json")
+    for split in ("train", "val"):
+        p = run / f"{split}.pkl"
+        if not p.exists():
+            n = build_index(dirs, split, vocab, p)
+            print(f"{split}: {n} systems")
+
+
+def ctc_map(vocab: Vocab) -> tuple[list[int], dict[int, int]]:
+    ids = [i for i, t in enumerate(vocab.tokens) if t.startswith(CTC_PREFIX)]
+    return ids, {v: k for k, v in enumerate(ids)}
+
+
+def split_lyrics(toks: list[str]) -> tuple[list[str], list[str]]:
+    music, chars = [], []
+    for t in toks:
+        (chars if t.startswith("c.") else music).append(t)
+    return music, chars
+
+
+def evaluate(model: Lector, ds: WindowDataset, windows: list, device: torch.device, bs: int = 24) -> dict:
+    model.eval()
+    v = ds.vocab
+    err = ref = merr = mref = cerr = cref = exact = 0
+    samples = []
+    order = list(range(len(windows)))
+    with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
+        for k in range(0, len(order), bs):
+            items = [ds.get(windows[i]) for i in order[k:k + bs]]
+            b = collate(items, v.pad)
+            out = model.greedy(b["images"].to(device), b["widths"].to(device), v.bos, v.eos)
+            for it, row in zip(items, out.tolist()):
+                hyp = v.decode(row)
+                gold = v.decode(it["tokens"])
+                e = Levenshtein.distance(hyp, gold)
+                err += e
+                ref += len(gold)
+                hm, hc = split_lyrics(hyp)
+                gm, gc = split_lyrics(gold)
+                merr += Levenshtein.distance(hm, gm)
+                mref += len(gm)
+                cerr += Levenshtein.distance(hc, gc)
+                cref += len(gc)
+                exact += e == 0
+                if len(samples) < 3 and e:
+                    samples.append({"gold": " ".join(gold[:60]), "hyp": " ".join(hyp[:60])})
+    model.train()
+    return {"ser": err / max(1, ref), "music_ser": merr / max(1, mref), "lyric_cer": cerr / max(1, cref),
+            "exact": exact / max(1, len(windows)), "samples": samples}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run", required=True)
+    ap.add_argument("--shards", nargs="+", default=["v1"])
+    ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--init", help="start from this checkpoint's weights (new optimizer)")
+    ap.add_argument("--vocab", type=Path, help="reuse this vocab.json (needed with --init)")
+    ap.add_argument("--steps", type=int, default=200_000)
+    ap.add_argument("--lr", type=float, default=4e-4)
+    ap.add_argument("--warmup", type=int, default=3000)
+    ap.add_argument("--budget", type=int, default=192 * 28000, help="pixels per batch")
+    ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--ctc", type=float, default=0.2)
+    ap.add_argument("--smoothing", type=float, default=0.05)
+    ap.add_argument("--eval-every", type=int, default=3000)
+    ap.add_argument("--eval-windows", type=int, default=600)
+    ap.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args(argv)
+
+    run = runs_dir() / a.run
+    run.mkdir(parents=True, exist_ok=True)
+    prepare(run, a.shards, a.vocab)
+    torch.manual_seed(a.seed)
+    random.seed(a.seed)
+    device = torch.device("cuda")
+    torch.backends.cudnn.benchmark = False      # window shapes vary: benchmarking every shape stalls training
+
+    train_ds = WindowDataset(run / "train.pkl", train=True)
+    val_ds = WindowDataset(run / "val.pkl", train=False)
+    vocab = train_ds.vocab
+    ctc_ids, ctc_index = ctc_map(vocab)
+    lut = torch.full((len(vocab),), -1, dtype=torch.long)
+    for vid, cid in ctc_index.items():
+        lut[vid] = cid
+    lut = lut.to(device)
+
+    cfg = LectorConfig(vocab_size=len(vocab))
+    model = Lector(cfg, len(ctc_ids)).to(device)
+    print(f"params: {sum(p.numel() for p in model.parameters()) / 1e6:.1f}M; train systems {len(train_ds)}, val {len(val_ds)}")
+    decay = [p for n, p in model.named_parameters() if p.ndim >= 2 and "emb" not in n]
+    other = [p for n, p in model.named_parameters() if not (p.ndim >= 2 and "emb" not in n)]
+    opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.02}, {"params": other, "weight_decay": 0.0}],
+                            lr=a.lr, betas=(0.9, 0.98), eps=1e-8)
+    scaler = torch.amp.GradScaler("cuda")
+    step, best = 0, float("inf")
+    if a.resume and (run / "last.pt").exists():
+        ck = torch.load(run / "last.pt", map_location=device, weights_only=False)
+        model.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        scaler.load_state_dict(ck["scaler"])
+        step, best = ck["step"], ck.get("best", best)
+        print(f"resumed at step {step}")
+    elif a.init:
+        ck = torch.load(a.init, map_location=device, weights_only=False)
+        model.load_state_dict(ck["model"])
+        print(f"initialized from {a.init}")
+
+    def lr_at(s: int) -> float:
+        if s < a.warmup:
+            return a.lr * (s + 1) / a.warmup
+        p = (s - a.warmup) / max(1, a.steps - a.warmup)
+        return a.lr * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * min(1.0, p))))
+
+    val_windows = fixed_windows(val_ds.systems, a.eval_windows, seed=7) if val_ds.systems else []
+    (run / "config.json").write_text(json.dumps({"args": vars(a), "model": asdict(cfg)}, indent=1), encoding="utf-8")
+    log = open(run / "metrics.jsonl", "a", encoding="utf-8")
+    model.train()
+    epoch = step // 1000
+    t0, seen, tok_seen = time.time(), 0, 0
+    run_loss = run_ctc = 0.0
+    while step < a.steps:
+        sampler = WindowSampler(train_ds.systems, a.budget, epoch_windows=20000, seed=a.seed + epoch)
+        dl = DataLoader(train_ds, batch_sampler=None, sampler=sampler, batch_size=None,
+                        collate_fn=partial(collate, pad=vocab.pad), num_workers=a.workers,
+                        persistent_workers=False, prefetch_factor=4 if a.workers else None, pin_memory=True)
+        for b in dl:
+            for g in opt.param_groups:
+                g["lr"] = lr_at(step)
+            imgs = b["images"].to(device, non_blocking=True)
+            widths = b["widths"].to(device)
+            toks = b["tokens"].to(device)
+            with torch.autocast("cuda", dtype=torch.float16):
+                logits, ctc_logits, col_mask = model(imgs, widths, toks)
+                ce = F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]), toks[:, 1:].reshape(-1),
+                                     ignore_index=vocab.pad, label_smoothing=a.smoothing)
+            loss = ce
+            if a.ctc > 0:
+                lp = F.log_softmax(ctc_logits.float(), -1).transpose(0, 1)       # T, B, C
+                in_lens = (~col_mask).sum(1)
+                tgt = lut[b["ctc"].to(device)]
+                ctc = F.ctc_loss(lp, tgt, in_lens, b["ctc_lens"].to(device), blank=model.ctc_blank,
+                                 reduction="mean", zero_infinity=True)
+                loss = loss + a.ctc * ctc
+                run_ctc += float(ctc)
+            opt.zero_grad(set_to_none=True)
+            scaler.scale(loss).backward()
+            scaler.unscale_(opt)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scaler.step(opt)
+            scaler.update()
+            step += 1
+            seen += imgs.shape[0]
+            tok_seen += int((toks != vocab.pad).sum())
+            run_loss += float(ce)
+            if step % 200 == 0:
+                dt = time.time() - t0
+                rec = {"step": step, "ce": run_loss / 200, "ctc": run_ctc / 200, "lr": lr_at(step),
+                       "win_per_s": seen / dt, "tok_per_s": tok_seen / dt, "mem_gb": torch.cuda.max_memory_allocated() / 1e9}
+                print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in rec.items()}), flush=True)
+                log.write(json.dumps(rec) + "\n")
+                log.flush()
+                t0, seen, tok_seen, run_loss, run_ctc = time.time(), 0, 0, 0.0, 0.0
+            if val_windows and (step % a.eval_every == 0 or step == a.steps):
+                m = evaluate(model, val_ds, val_windows, device)
+                m["step"] = step
+                print("EVAL " + json.dumps(m, ensure_ascii=False), flush=True)
+                log.write(json.dumps(m, ensure_ascii=False) + "\n")
+                log.flush()
+                ck = {"model": model.state_dict(), "opt": opt.state_dict(), "scaler": scaler.state_dict(),
+                      "step": step, "best": best, "config": asdict(cfg), "vocab": vocab.tokens,
+                      "ctc_ids": ctc_ids}
+                if m["music_ser"] < best:
+                    best = ck["best"] = m["music_ser"]
+                    torch.save(ck, run / "best.pt")
+                torch.save(ck, run / "last.pt")
+            if step >= a.steps:
+                break
+        epoch += 1
+    return 0
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    raise SystemExit(main())

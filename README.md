@@ -1,0 +1,55 @@
+# gradusomr — Lector, a trained reader for the Gradus OMR pipeline
+
+The Gradus `omr` skill turns a printed score into a text2music work file
+with Claude doing the reading. This project trains its own reader, **Lector**,
+on music Gradus already holds, engraved in endless variations, and plugs it
+into the same pipeline (Gradus's layout detection, check, assemble,
+compare). Design and rationale: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Setup (once)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
+```
+
+Creates `%LOCALAPPDATA%\gradusomr\venv` (torch cu126 for the RTX 2080 Ti,
+verovio, resvg, PyMuPDF, music21 …). Data lives in
+`%LOCALAPPDATA%\gradusomr\data` (`GRADUSOMR_DATA` moves it). The Gradus
+checkout is expected next to this repo (`..\gradus\server`; `GRADUS_SERVER`
+overrides).
+
+## Commands (with the venv's python)
+
+```
+python -m gradusomr.corpus.fetch                  # JRP, CRIM, SEILS, Palestrina (pinned, as Gradus ingests them)
+python -m gradusomr.corpus.lyrics                 # syllable bank for textless voices
+python -m gradusomr.render.build --name v1 --variants 2            # corpora -> shards
+python -m gradusomr.render.build --name v2 --sources synth --synth-count 6000
+python -m gradusomr.train --run lector-v1 --shards v1              # train (resume: --resume)
+python -m gradusomr.evaluate --ckpt <data>\runs\lector-v1\best.pt --source seils   # end to end, held out
+python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --voices Canto Alto Tenore Quinto Basso
+python -m pytest tests
+```
+
+`infer` writes `work.txt` in the skill's format; continue with the skill's
+own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`).
+
+## Layout of the repo
+
+| Path | What |
+|---|---|
+| `gradusomr/vocab.py` | the output vocabulary: what a staff prints |
+| `gradusomr/corpus/` | fetch the corpora, lyric bank, procedural scores |
+| `gradusomr/render/` | engrave variants (verovio), labels from the SVG, raster (resvg), shards |
+| `gradusomr/data/dataset.py` | windows, crops, augmentation, batching |
+| `gradusomr/model/lector.py` | the network |
+| `gradusomr/train.py` | training + validation metrics |
+| `gradusomr/decode.py` | tokens -> work file (clefs, signature, carried accidentals, ties, lyrics) |
+| `gradusomr/infer.py` | PDF/images -> work file |
+| `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` |
+
+## Data licences
+
+The corpora keep their licences (JRP and CRIM CC BY-NC 4.0; SEILS as
+published; the music21 Palestrina encodings). Shards and checkpoints derived
+from them are for research use, like Gradus's own copies.

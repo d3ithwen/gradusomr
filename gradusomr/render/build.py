@@ -1,0 +1,174 @@
+"""Render the corpora into training shards: system images + per-bar labels.
+
+    python -m gradusomr.render.build --name v1 --variants 2 --workers 12
+    python -m gradusomr.render.build --name seils_test --sources seils --variants 4 --split test
+
+Each worker owns one shard (`<shards>/<name>/w<k>.bin` + `.jsonl`): the
+system images are PNGs concatenated in the .bin, the .jsonl has one line
+per system with its byte range and everything the sampler needs -- the
+staves (top/bottom line, x extent, in pixels of the stored image), the bars
+(x range), and the tokens of every (staff, bar) cell (null where the
+vocabulary cannot say what is printed: such cells are never trained on).
+
+Pieces are split by a hash of their path: 2% validation, the rest train;
+SEILS (the Marenzio blind test) is only ever rendered as `--split test`.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import multiprocessing as mp
+import random
+import sys
+import time
+import traceback
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from gradusomr.paths import corpus_dir, shards_dir
+
+ABOVE, BELOW, LEFT = 6.0, 9.5, 2.0       # crop margins, in staff spaces
+SUFFIXES = {".krn", ".mei", ".xml", ".musicxml"}
+SOURCES = ["jrp", "crim", "palestrina"]
+
+
+def split_of(rel: str) -> str:
+    h = int(hashlib.sha1(rel.encode()).hexdigest()[:8], 16)
+    return "val" if h % 50 == 0 else "train"
+
+
+def list_sources(sources: list[str], synth_count: int = 0) -> list[tuple[str, Path]]:
+    out = []
+    for s in sources:
+        if s == "synth":                     # procedural scores, made on the fly from their number
+            out += [(f"synth/{k:06d}", Path(f"synth:{k}")) for k in range(synth_count)]
+            continue
+        root = corpus_dir() / s
+        for p in sorted(root.rglob("*")):
+            if p.suffix.lower() in SUFFIXES and p.is_file():
+                out.append((f"{s}/{p.relative_to(root).as_posix()}", p))
+    return out
+
+
+def system_records(img: np.ndarray, page, k: float, page_no: int) -> list[tuple[np.ndarray, dict]]:
+    """Cut a rendered page into systems; geometry in pixels of the crop."""
+    H, W = img.shape
+    out = []
+    for si, s in enumerate(page.systems):
+        sp = float(np.median([st.space for st in s.staves])) * k
+        _, ytop = page.to_px(0, s.top, W)
+        _, ybot = page.to_px(0, s.bottom, W)
+        x_first, _ = page.to_px(min(st.x0 for st in s.staves), 0, W)
+        x_last, _ = page.to_px(max(st.x1 for st in s.staves), 0, W)
+        y0, y1 = max(0, int(ytop - ABOVE * sp)), min(H, int(ybot + BELOW * sp))
+        x0, x1 = max(0, int(x_first - LEFT * sp)), min(W, int(x_last + sp))
+        crop = img[y0:y1, x0:x1]
+        staves = []
+        for st in s.staves:
+            ax, ay = page.to_px(st.x0, st.top, W)
+            bx, by = page.to_px(st.x1, st.bottom, W)
+            staves.append({"top": ay - y0, "bottom": by - y0, "x0": ax - x0, "x1": bx - x0})
+        bars = []
+        for m in s.measures:
+            ax, _ = page.to_px(m.x0, 0, W)
+            bx, _ = page.to_px(m.x1, 0, W)
+            bars.append([ax - x0, bx - x0])
+        rec = {"page": page_no, "sys": si, "space": sp, "staves": staves, "bars": bars,
+               "tokens": s.tokens, "labels": s.labels}
+        out.append((crop, rec))
+    return out
+
+
+def _work(args: tuple[int, list[tuple[str, str, int]], str, str, int]) -> dict:
+    from gradusomr.render.engrave import engrave, load_mei  # noqa: PLC0415 - per process
+
+    wid, jobs, out_dir, split_override, max_pages = args
+    out = Path(out_dir)
+    bin_path, idx_path = out / f"w{wid:02d}.bin", out / f"w{wid:02d}.jsonl"
+    stats = {"pieces": 0, "systems": 0, "failed": 0, "cells": 0, "masked": 0}
+    with open(bin_path, "ab") as fb, open(idx_path, "a", encoding="utf-8", newline="\n") as fi:
+        cache: dict[str, str] = {}
+        for rel, path, variant in jobs:
+            rng = random.Random(f"{rel}#{variant}")
+            try:
+                if path.startswith("synth:"):
+                    from gradusomr.corpus.synth import synth_mei  # noqa: PLC0415
+
+                    mei = synth_mei(int(path.split(":", 1)[1]))
+                else:
+                    mei = cache.get(rel) or load_mei(Path(path))
+                cache = {rel: mei}
+                pages, var, meta = engrave(Path(path), rng, mei, max_pages)
+            except Exception as e:  # noqa: BLE001 - a piece verovio cannot do is skipped
+                stats["failed"] += 1
+                print(f"[w{wid}] {rel}#{variant}: {type(e).__name__}: {e}", file=sys.stderr)
+                continue
+            split = split_override or split_of(rel)
+            for img, page, k in pages:
+                for crop, rec in system_records(img, page, k, 0):
+                    buf = io.BytesIO()
+                    Image.fromarray(crop).save(buf, format="PNG", compress_level=3)
+                    data = buf.getvalue()
+                    off = fb.tell()
+                    fb.write(data)
+                    cells = [c for row in rec["tokens"] for c in row]
+                    stats["cells"] += len(cells)
+                    stats["masked"] += sum(c is None for c in cells)
+                    rec.update({"id": f"{rel}#{variant}/{stats['systems']}", "piece": rel,
+                                "variant": variant, "split": split, "offset": off, "length": len(data),
+                                "shape": list(crop.shape), "font": var.options["font"],
+                                "face": var.text_face, "transpose": var.transpose, "meta": meta})
+                    fi.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                    stats["systems"] += 1
+            stats["pieces"] += 1
+            fb.flush()
+            fi.flush()
+    return stats
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--sources", nargs="+", default=SOURCES)
+    ap.add_argument("--variants", type=int, default=1)
+    ap.add_argument("--variant-offset", type=int, default=0, help="seed offset (add more variants later)")
+    ap.add_argument("--workers", type=int, default=max(1, mp.cpu_count() - 4))
+    ap.add_argument("--split", default="", help="force a split (test for SEILS)")
+    ap.add_argument("--max-pages", type=int, default=6)
+    ap.add_argument("--limit", type=int, default=0, help="first N pieces only (smoke)")
+    ap.add_argument("--synth-count", type=int, default=0, help="procedural scores when --sources has synth")
+    a = ap.parse_args(argv)
+
+    srcs = list_sources(a.sources, a.synth_count)
+    if a.limit:
+        srcs = srcs[: a.limit]
+    jobs = [(rel, str(p), a.variant_offset + v) for v in range(a.variants) for rel, p in srcs]
+    random.Random(0).shuffle(jobs)
+    out = shards_dir() / a.name
+    out.mkdir(parents=True, exist_ok=True)
+    per = [jobs[k:: a.workers] for k in range(a.workers)]
+    base = len(list(out.glob("w*.jsonl")))
+    print(f"{len(srcs)} pieces x {a.variants} variants = {len(jobs)} jobs on {a.workers} workers -> {out}")
+    t = time.time()
+    with mp.Pool(a.workers) as pool:
+        totals: dict[str, int] = {}
+        for st in pool.imap_unordered(_work, [(base + k, per[k], str(out), a.split, a.max_pages)
+                                               for k in range(a.workers)]):
+            for key, v in st.items():
+                totals[key] = totals.get(key, 0) + v
+    totals["seconds"] = int(time.time() - t)
+    print(json.dumps(totals))
+    (out / f"build-{int(t)}.json").write_text(json.dumps({"args": vars(a), **totals}, indent=1), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception:
+        traceback.print_exc()
+        raise

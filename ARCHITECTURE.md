@@ -1,0 +1,124 @@
+# gradusomr — architecture
+
+A self-trained model that does what the Gradus `omr` skill does: a printed
+score (PDF or page images) becomes a text2music **work file**, one
+`## n (bars a-b)` block per system, ready for `scripts.omr check / assemble /
+compare`. The skill has Claude read the systems; here a trained network
+(**Lector**) reads them, and everything that is not reading stays
+deterministic code — most of it Gradus's own.
+
+## The pipeline, stage by stage (mirrors the skill's steps)
+
+| Skill step | Here | Learned? |
+|---|---|---|
+| 1. Render: pages → systems → staves → barlines | `scripts.omr.layout.render` from Gradus, unchanged | no |
+| 2. Header: clefs, signature, meter | read by Lector at each system's start (`clef.*`, `key.*`, `time.*`), written by `decode.work_file` | reading yes, writing no |
+| 3. Read, system by system | **Lector**, per staff, in windows of whole bars | **yes** |
+| 3. check after every system | bar count per window held against the layout; a disagreeing window is re-read bar by bar | no |
+| 4. Second look | `scripts.omr check` (structure, carried accidentals, LOOK AGAIN) on the work file | no |
+| 5. Write | `decode.work_file` → `scripts.omr assemble` | no |
+| 6. Verify against a reference | `scripts.omr compare` (`gradusomr.evaluate` does this for held-out pieces) | no |
+
+## Why read GLYPHS, not pitches
+
+Lector's vocabulary (`gradusomr/vocab.py`) is what the staff *prints*: a note
+is its staff position (`n.<pos>`, 0 = bottom line), the accidental printed in
+front of it (`acc.*`) or above it as ficta (`fic.*`), its value (`d.*`,
+`dot`), tie/fermata/triplet marks and the syllable under it (`ly c.M c.e c.n
+ly.-`). Turning positions into pitches is `gradusomr/decode.py`:
+
+- clef → bottom-line pitch (treble-8 sounds an octave low),
+- key signature on the letters,
+- a printed accidental holds for that line or space to the barline and
+  across a tie — and is written on every note it affects (text2music never
+  carries one),
+- ficta stays editorial (`f(#)4`) and does not carry,
+- a tie makes the next note a hold `-` (no syllable),
+- a whole-bar rest takes the length the other voices fill.
+
+The skill's own lessons are about exactly this: lesson 1 (a carried sharp
+lost) and lesson 3 (a bass-clef note read a line low) are, here, deterministic
+code and a position read against the staff lines. The network never has to
+learn a music rule; it only has to see.
+
+## Lector (the one learned model)
+
+```
+staff window, 192 px tall (a staff space = 12 px; 5 spaces above, 7 below)
+  → residual CNN, stride 32 × 8          → 6 × W/8 cells, 256 ch
+  → + 2-D positions, 2 transformer encoder layers (d 384)
+  → 6-layer transformer decoder, autoregressive → tokens
+  aux: CTC head on the columns (one symbol per printed event)
+```
+
+24.5 M parameters; fp16 on the RTX 2080 Ti. The CTC head is a training aid
+(it ties columns to left-to-right event order, so the attention decoder
+neither skips nor repeats a bar) and a spare opinion at inference.
+
+A **window** is one staff over bars a..b, cut at the layout's barlines (from
+the staff's start when a = 0, so clef and signature are in view). Training
+mixes 1-4-bar windows and whole staves and jitters every edge and the scale
+by about what layout detection gets wrong, so the reader works line by line
+and bar by bar. Inference reads windows up to 1500 px wide and re-reads,
+bar by bar, any window whose barline count disagrees with the layout.
+
+Why one network and not several: the reading problem here is one staff of
+monophonic vocal music at a time; the decomposition that matters — layout,
+reading, music logic, checking — is already a pipeline, and only the reading
+needs learning. Lyrics are read by the same decoder because a syllable
+belongs to the note above it: emitting it right after the note is the
+alignment, for free. (A second network would make sense for a learned layout
+on bad scans; see "Next".)
+
+## Training data: Gradus's corpora, engraved many ways
+
+`gradusomr/corpus/fetch.py` fetches the corpora Gradus ingests, from the
+pinned sources in `gradus/server/datasets/*.json`: JRP (1380 kern),
+CRIM (328 MEI), Palestrina (1297 kern, music21). **SEILS (30 madrigals) is
+held out**: it contains Marenzio's *Mentre l'aura spirò*, the skill's blind
+test piece.
+
+`gradusomr/render/` turns each piece into editions (`engrave.py`): clefs
+refitted per voice (modern G2 / treble-8 / F4, or original C clefs),
+transposition (Donemus prints Marenzio a fourth low), Mensurstriche, dashed
+barlines, voice labels, lyrics kept/dropped, four SMuFL fonts, seven text
+faces, line weights, spacing, page widths. Textless voices get an underlay
+from CRIM's syllable streams (`corpus/lyrics.py`). Procedural scores
+(`corpus/synth.py`) add what the corpora print too rarely: every key to six
+accidentals, compound meters, sixteenths, triplets, chromatic alterations
+under the carry rule, cautionary and editorial accidentals, chords.
+
+Verovio engraves; `svglabels.py` reads the labels back out of its SVG (each
+glyph carries its MEI id), so the label is the print by construction: staff
+position from the notehead's y against the staff lines, accidental from a
+non-empty `accid` group, value/ties/fermata/syllable from the MEI behind the
+id. resvg rasterizes. Shards (`build.py`) store system images + per-(staff,
+bar) token cells; cells the vocabulary cannot say (two voices on one staff,
+tremolos) are masked, never mislabelled (0.1 %).
+
+Training (`train.py`) adds scan-like augmentation per window: ink weight,
+blur, paper texture, noise, binarization, JPEG, small rotation.
+
+**Verified chain:** the gold labels of a Marenzio rendering, decoded to a work
+file, give `compare` = 1028 / 1028 notes exact and every syllable aligned,
+with `check` clean. Whatever Lector reads right comes out right.
+
+## Measures
+
+- `train.py` evaluates greedy decoding of 600 fixed validation windows
+  (pieces held out by hash): SER, music SER (non-lyric tokens), lyric CER,
+  exact-window rate. `best.pt` = lowest music SER.
+- `evaluate.py` runs the whole pipeline on held-out pieces from page images
+  (layout detection on pixels, no SVG geometry) and scores with Gradus's
+  `compare`: the skill's "exact N of M notes".
+
+## Next
+
+- Real scans: the decisive test is a printed edition (the Donemus Marenzio of
+  the blind test). Synthetic engraving is verovio's; a model that has only
+  seen verovio may stumble on Finale/Sibelius/plate engraving — the fix is
+  more engraving variety (other renderers) and a few real pages fine-tuned.
+- Beam search + rerank by bar sums across voices (the check as a decoder
+  constraint); KV-cached decoding for speed.
+- A learned layout model if `layout.py` fails on skewed or warped scans.
+- Incipits, mensural notation, keyboard scores: out of scope, as in the skill.
