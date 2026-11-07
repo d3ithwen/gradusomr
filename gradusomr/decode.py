@@ -329,12 +329,24 @@ def fit_bar(bar: Bar, q: Fraction) -> tuple[Bar, Fraction]:
 
 
 def bar_lengths(staves: list[list[Bar]], nbars: int, fallback: Fraction) -> list[Fraction]:
-    """Per bar, the length most voices agree on (whole-bar rests do not vote)."""
+    """Per bar, its length: the piece's usual bar (`fallback`) unless every voice
+    that has notes there agrees on another (whole-bar rests do not vote). One
+    misread voice -- or several misread alike -- must not move a barline."""
     out = []
     for k in range(nbars):
         votes = Counter(s[k].quarters for s in staves if k < len(s) and not s[k].whole_rest and s[k].quarters > 0)
-        out.append(votes.most_common(1)[0][0] if votes else fallback)
+        if len(votes) == 1 and sum(votes.values()) >= min(2, len(staves)):
+            out.append(next(iter(votes)))
+        else:
+            out.append(fallback)
     return out
+
+
+def usual_bar(parsed: list[list[list[Bar]]]) -> Fraction:
+    """The bar length most voice-bars of the whole piece fill."""
+    votes = Counter(bar.quarters for staves in parsed for staff in staves for bar in staff
+                    if not bar.whole_rest and bar.quarters > 0)
+    return votes.most_common(1)[0][0] if votes else Fraction(4)
 
 
 def meter_text(time_tok: str | None, bar_len: Fraction) -> str:
@@ -372,8 +384,7 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
         time_tok = time_tok or t
     for s in states:
         s.key = key
-    lens0 = bar_lengths(parsed[0], max(len(s) for s in parsed[0]), Fraction(4))
-    bar_len0 = Counter(lens0).most_common(1)[0][0] if lens0 else Fraction(4)
+    bar_len0 = usual_bar(parsed)
     lines = [f"title: {title}", f"meter: {meter_text(time_tok, bar_len0)}", "staves: voices",
              "clefs: " + " ".join(clef_t2m(c) for c in clefs)]
     if key != "key.0":
