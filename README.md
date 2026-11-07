@@ -26,6 +26,7 @@ python -m gradusomr.corpus.lyrics                 # syllable bank for textless v
 python -m gradusomr.render.build --name v1 --variants 2            # corpora -> shards
 python -m gradusomr.render.build --name v2 --sources synth --synth-count 6000
 python -m gradusomr.train --run lector-v1 --shards v1              # train (resume: --resume)
+python -m gradusomr.chain --wait <pid> ...                       # the plan unattended: v1 -> eval -> v2 -> eval
 python -m gradusomr.evaluate --ckpt <data>\runs\lector-v1\best.pt --source seils   # end to end, held out
 python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --voices Canto Alto Tenore Quinto Basso
 python -m pytest tests
@@ -47,6 +48,7 @@ own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`).
 | `gradusomr/decode.py` | tokens -> work file (clefs, signature, carried accidentals, ties, lyrics) |
 | `gradusomr/infer.py` | PDF/images -> work file |
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` |
+| `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |
 
 ## Data licences
 

@@ -60,7 +60,16 @@ the staff's start when a = 0, so clef and signature are in view). Training
 mixes 1-4-bar windows and whole staves and jitters every edge and the scale
 by about what layout detection gets wrong, so the reader works line by line
 and bar by bar. Inference reads windows up to 1500 px wide and re-reads,
-bar by bar, any window whose barline count disagrees with the layout.
+bar by bar, any window whose barline count disagrees with the layout; a
+re-read is held to exactly one closing barline (constrained greedy: no end
+before it, the end right after it).
+
+Decoding keeps every voice on the barlines: a bar takes the piece's usual
+length unless every voice with notes there agrees on another; an overlong bar
+loses its last events, a short one gets a rest, each with a warning in the
+work file's log. A misread value therefore costs one bar, not the rest of the
+voice — and `||` and repeat signs, which text2music places strictly, still
+fall on a barline.
 
 Why one network and not several: the reading problem here is one staff of
 monophonic vocal music at a time; the decomposition that matters — layout,
@@ -111,6 +120,15 @@ with `check` clean. Whatever Lector reads right comes out right.
 - `evaluate.py` runs the whole pipeline on held-out pieces from page images
   (layout detection on pixels, no SVG geometry) and scores with Gradus's
   `compare`: the skill's "exact N of M notes".
+
+| Checkpoint | Val windows exact | Marenzio end to end (held out) |
+|---|---|---|
+| gold labels (upper bound of the chain) | — | 1028 / 1028 |
+| lector-v1, step 3000 (17 min) | 52 % | 598 / 1028 (58 %), 0 structure problems |
+
+Training and evaluation share 16 GB of RAM: run evaluations on the GPU
+between runs, not on the CPU beside a training run and a shard build (that
+starved the trainer's host allocations once).
 
 ## Next
 
