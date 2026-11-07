@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         return a.lr * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * min(1.0, p))))
 
     val_windows = fixed_windows(val_ds.systems, a.eval_windows, seed=7) if val_ds.systems else []
-    (run / "config.json").write_text(json.dumps({"args": vars(a), "model": asdict(cfg)}, indent=1), encoding="utf-8")
+    (run / "config.json").write_text(json.dumps({"args": vars(a), "model": asdict(cfg)}, indent=1, default=str), encoding="utf-8")
     log = open(run / "metrics.jsonl", "a", encoding="utf-8")
     model.train()
     epoch = step // 1000
