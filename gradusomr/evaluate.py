@@ -36,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--match", default="", help="only files whose path contains this")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--variants", type=int, default=1)
+    ap.add_argument("--device", default="cuda", help="cpu leaves the GPU to a training run")
     ap.add_argument("--any-barlines", action="store_true",
                     help="allow dashed barlines / Mensurstriche (Gradus layout misses dashed ones)")
     ap.add_argument("--out", type=Path, default=Path("scratch/eval"))
@@ -46,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     from scripts.omr import layout as lay  # noqa: PLC0415
     from scripts.omr import work as wk  # noqa: PLC0415
 
-    device = torch.device("cuda")
+    device = torch.device(a.device)
     model, vocab = load_model(a.ckpt, device)
     files = sorted(p for p in (corpus_dir() / a.source).rglob("*") if p.suffix in (".mei", ".krn") and a.match in str(p))
     if a.limit:

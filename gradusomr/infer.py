@@ -95,7 +95,8 @@ def read(model: Lector, vocab: Vocab, jobs: list[Job], device: torch.device, bat
             batch.append(order[k + len(batch)])
         items = [{"image": jobs[i].image, "tokens": [vocab.bos], "ctc": [], "window": None} for i in batch]
         b = collate(items, vocab.pad)
-        with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
+        amp = torch.autocast("cuda", dtype=torch.float16, enabled=device.type == "cuda")
+        with torch.no_grad(), amp:
             out = model.greedy(b["images"].to(device), b["widths"].to(device), vocab.bos, vocab.eos)
         for i, row in zip(batch, out.tolist()):
             jobs[i].tokens = vocab.decode(row)
@@ -156,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--title", default="untitled")
     ap.add_argument("--ckpt", type=Path, default=runs_dir() / "lector-v1" / "best.pt")
     ap.add_argument("--skip-layout", action="store_true", help="reuse OUT/layout.json")
+    ap.add_argument("--device", help="cuda or cpu (default: cuda when available)")
     a = ap.parse_args(argv)
 
     use_gradus()
@@ -165,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     if not a.skip_layout:
         lay.render(a.sources, a.out, lay.parse_pages(a.pages), a.staves, lay.DPI, a.first_bar)
     print(lay.summary(lay.load_layout(a.out)))
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device(a.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     model, vocab = load_model(a.ckpt, device)
     log: list[str] = []
     blocks = transcribe(a.out, model, vocab, device, log)
