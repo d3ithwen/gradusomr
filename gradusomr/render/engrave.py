@@ -176,6 +176,9 @@ def mutate(mei_text: str, rng: random.Random, transpose: str,
     r = rng.random()
     if barlines == "single":
         r = 1.0
+        for m in root.iter(f"{MEI}measure"):          # the source's own dashed/dotted ones too
+            if m.get("right") in ("dashed", "dotted", "dbldashed", "dbldotted"):
+                m.set("right", "single")
     groups = list(root.iter(f"{MEI}staffGrp"))
     if r < 0.10 and groups:
         groups[0].set("bar.method", "mensur")

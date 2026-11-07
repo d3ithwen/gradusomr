@@ -300,11 +300,6 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
     return notes, lyr
 
 
-def _sounds(x: str) -> bool:
-    """A work-file token that takes time: a note, chord, rest or hold."""
-    return bool(x) and not x.startswith(("clef:", "signature:")) and x not in BAR_T2M.values() and x != "|"
-
-
 def _lyric(e: Event, st: VoiceState) -> str:
     if e.syl:
         st.any_syl = True
@@ -318,6 +313,19 @@ def _lyric(e: Event, st: VoiceState) -> str:
 class SystemRead:
     first_bar: int
     staves: list[list[str]]         # tokens per staff, top to bottom
+
+
+def fit_bar(bar: Bar, q: Fraction) -> tuple[Bar, Fraction]:
+    """Hold one voice's bar to the length the voices agree on: events past it are
+    dropped; -> (bar, quarters still missing, to be filled with rest)."""
+    if bar.whole_rest or q <= 0:
+        return bar, Fraction(0)
+    events = list(bar.events)
+    timed = [i for i, e in enumerate(events) if e.kind in ("note", "rest") and not e.grace]
+    while timed and Bar(events).quarters > q:
+        events.pop(timed.pop())
+    out = Bar(events, bar.barline)
+    return out, max(Fraction(0), q - out.quarters)
 
 
 def bar_lengths(staves: list[list[Bar]], nbars: int, fallback: Fraction) -> list[Fraction]:
@@ -386,15 +394,19 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
             bars = staves[k] if k < len(staves) else []
             for j in range(nbars):
                 q = lens[j] if j < len(lens) else bar_len0
-                if j < len(bars):
-                    nt, ly = bar_t2m(bars[j], st, q, warn, f"{n}/{k}")
-                else:
-                    nt, ly = ["|"], []
-                if not any(_sounds(x) for x in nt):
-                    # nothing read in this bar: a whole-bar rest keeps the voice in step
-                    # (and text2music happy); check/compare will show the gap
-                    warn.append(f"system {n}: {voices[k]} bar {j + 1} read empty, filled with a rest")
-                    nt = nt[:-1] + ["r" + d for d in rest_values(q)] + nt[-1:]
+                bar, short = fit_bar(bars[j] if j < len(bars) else Bar([], "bar"), q)
+                where = f"system {n}: {voices[k]} bar {b.first_bar + j}"
+                if j >= len(bars) or not bars[j].events:
+                    warn.append(f"{where} read empty, filled with a rest")
+                elif len(bar.events) < len(bars[j].events):
+                    warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last events dropped")
+                elif short:
+                    warn.append(f"{where} read {bars[j].quarters} quarters for {q}: rest added")
+                nt, ly = bar_t2m(bar, st, q, warn, f"{n}/{k}")
+                if short > 0:
+                    # keep the voice on the barlines (a misread value must not shift the
+                    # rest of the piece, and `||`/repeats must fall on a barline)
+                    nt = nt[:-1] + ["r" + d for d in rest_values(short)] + nt[-1:]
                     st.dur = None
                     st.tied_from = None
                 notes += nt

@@ -84,3 +84,16 @@ def test_empty_bar_becomes_rest():
     line = next(x for x in text.splitlines() if x.startswith("B:"))
     assert line.count("r/1") == 2, line
     assert any("read empty" in w for w in warn)
+
+
+def test_overlong_bar_is_trimmed_and_short_bar_padded():
+    from gradusomr.decode import SystemRead, work_file
+
+    toks = [["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar", "n.4", "d.1", "bar"],
+            ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar", "n.4", "d.1", "bar"],
+            ["clef.G2", "key.0", "time.C", "n.4", "d.1", "n.5", "d.2", "bar", "n.4", "d.2", "bar"]]
+    warn: list[str] = []
+    text = work_file([SystemRead(1, toks)], ["A", "B", "C"], "t", warn)
+    line = next(x for x in text.splitlines() if x.startswith("C:"))
+    assert line.split() == ["C:", "b4/1", "|", "b4/2", "r/2", "|"], line
+    assert any("dropped" in w for w in warn) and any("rest added" in w for w in warn)
