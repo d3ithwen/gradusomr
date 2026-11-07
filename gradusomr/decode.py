@@ -207,6 +207,7 @@ class VoiceState:
     dur: str | None = None          # the sticky text2music duration
     tied_from: tuple[int, int] | None = None   # (dia, alter) of a note tied into the next
     any_syl: bool = False
+    pending: list[str] = field(default_factory=list)   # clef/signature read mid-bar: for the next barline
 
 
 def dur_text(e: Event) -> str:
@@ -230,21 +231,52 @@ def rest_values(q: Fraction) -> list[str]:
     return out
 
 
+def _plain(q: Fraction) -> bool:
+    return q.denominator & (q.denominator - 1) == 0
+
+
+def fill_rests(q: Fraction) -> list[str]:
+    """Rests filling exactly `q` quarters. When `q` carries a triplet remainder (a
+    triplet group read short), triplet rests take it first, plain ones the rest."""
+    if q <= 0:
+        return []
+    if _plain(q):
+        return rest_values(q)
+    for unit in (Fraction(1, 3), Fraction(1, 6)):
+        c = unit
+        while c <= q:
+            if _plain(q - c) and _plain(c * Fraction(3, 2)):
+                return [r + "t" for r in rest_values(c * Fraction(3, 2))] + rest_values(q - c)
+            c += unit
+    return rest_values(q)
+
+
 def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where: str) -> tuple[list[str], list[str]]:
     """One bar -> (note tokens, lyric tokens). Updates the voice state."""
-    notes: list[str] = []
+    notes: list[str] = list(st.pending)          # changes held over from the last bar
+    st.pending.clear()
     lyr: list[str] = []
     carry: dict[int, int] = {}                   # dia -> alter, printed in this bar
     sig = key_alters(st.key)
+
+    def put_change(token: str) -> None:
+        # text2music sets a clef or signature change on a barline only: one read
+        # after a note of this bar is written at the next barline (the pitches
+        # here are already read through it)
+        if any(not t.startswith(("clef:", "signature:")) for t in notes):
+            st.pending.append(token)
+        else:
+            notes.append(token)
+
     for e in bar.events:
         if e.kind == "clef":
             if e.value != st.clef:
-                notes.append(f"clef:{clef_t2m(e.value)}")
+                put_change(f"clef:{clef_t2m(e.value)}")
             st.clef = e.value
             continue
         if e.kind == "key":
             if e.value != st.key:
-                notes.append(f"signature:{key_t2m(e.value)}")
+                put_change(f"signature:{key_t2m(e.value)}")
             st.key = e.value
             sig = key_alters(st.key)
             continue
@@ -417,7 +449,7 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
                 if short > 0:
                     # keep the voice on the barlines (a misread value must not shift the
                     # rest of the piece, and `||`/repeats must fall on a barline)
-                    nt = nt[:-1] + ["r" + d for d in rest_values(short)] + nt[-1:]
+                    nt = nt[:-1] + ["r" + d for d in fill_rests(short)] + nt[-1:]
                     st.dur = None
                     st.tied_from = None
                 notes += nt

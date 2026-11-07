@@ -277,13 +277,18 @@ def rasterize(svg_text: str, width_px: int, face: str) -> np.ndarray:
 
 
 def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pages: int = 50,
-            transpose: str | None = None, barlines: str | None = None,
+            transpose: str | None = None, barlines: str | None = None, space_px: float | None = None,
             ) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
     """Pages of one variant of one piece: (raster, labels, pixels per SVG unit).
     `transpose` overrides the random choice ('' = as written); `barlines='single'`
-    forces plain barlines."""
+    forces plain barlines; `space_px` fixes the raster scale (about 20 = a 300-dpi scan)."""
     mei_text = mei_text or load_mei(path)
     variant = random_variant(rng)
+    if space_px:
+        # a scan: fixed scale, and the last system justified like the others
+        # (Gradus's layout needs staff lines across 40 % of the page)
+        variant.space_px = space_px
+        variant.options["minLastJustification"] = 0.0
     if transpose is not None:
         variant.transpose = transpose
         variant.options.pop("transpose", None)

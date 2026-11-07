@@ -7,7 +7,11 @@ directly), save the PAGES as images, and from there on use only what a real
 scan would give: Gradus's layout detection on the pixels, Lector, the
 decoder. The work file then goes through Gradus's own `check` (structure,
 carried accidentals) and `compare` against the source MEI -- the
-"exact N of M notes" figure of the skill's track record.
+"exact N of M notes" figure of the skill's track record. A piece whose work
+file does not compile counts 0 exact of all its reference notes.
+
+Lector's reading is kept per piece (tokens.json), so a decoder change can be
+scored again without the GPU: `--from-tokens` reuses it.
 """
 from __future__ import annotations
 
@@ -21,12 +25,32 @@ from pathlib import Path
 import cv2
 import torch
 
-from gradusomr.decode import work_file
+from gradusomr.decode import SystemRead, work_file
 from gradusomr.infer import load_model, transcribe
 from gradusomr.paths import corpus_dir, use_gradus
 from gradusomr.render.engrave import engrave, load_mei
 
 TOTAL_RE = re.compile(r"TOTAL: reference (\d+) notes; exact (\d+)")
+
+
+def tolerate_tuplet_rests() -> None:
+    """music21's MEI import beams a tuplet's members and fails when the last one
+    is a rest -- which text2music writes for a triplet ending in a rest. Beams
+    do not matter to `compare`; let such a tuplet through unbeamed."""
+    import music21.mei.base as m21mei  # noqa: PLC0415
+
+    orig = m21mei.beamTogether
+    if getattr(orig, "_tolerant", False):
+        return
+
+    def beam_together(things):  # type: ignore[no-untyped-def]
+        try:
+            return orig(things)
+        except AttributeError:
+            return things
+
+    beam_together._tolerant = True  # type: ignore[attr-defined]
+    m21mei.beamTogether = beam_together
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -40,6 +64,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--any-barlines", action="store_true",
                     help="allow dashed barlines / Mensurstriche (Gradus layout misses dashed ones)")
     ap.add_argument("--out", type=Path, default=Path("scratch/eval"))
+    ap.add_argument("--space-px", type=float, default=20.0,
+                    help="raster scale of the pages: px per staff space (20 ~ a 300-dpi scan)")
+    ap.add_argument("--from-tokens", action="store_true", help="reuse each piece's saved reading (no GPU)")
     a = ap.parse_args(argv)
 
     use_gradus()
@@ -47,42 +74,60 @@ def main(argv: list[str] | None = None) -> int:
     from scripts.omr import layout as lay  # noqa: PLC0415
     from scripts.omr import work as wk  # noqa: PLC0415
 
+    tolerate_tuplet_rests()
     device = torch.device(a.device)
-    model, vocab = load_model(a.ckpt, device)
+    model, vocab = (None, None) if a.from_tokens else load_model(a.ckpt, device)
     files = sorted(p for p in (corpus_dir() / a.source).rglob("*") if p.suffix in (".mei", ".krn") and a.match in str(p))
     if a.limit:
         files = files[: a.limit]
     def one(src: Path, mei: str, v: int) -> dict:
         tag = f"{src.stem}-v{v}"
         out = a.out / tag
-        (out / "pages").mkdir(parents=True, exist_ok=True)
-        rng = random.Random(f"eval#{src.name}#{v}")
-        pages, variant, meta = engrave(src, rng, mei, max_pages=50, transpose="",
-                                       barlines=None if a.any_barlines else "single")
-        paths = []
-        gold_bars = []
-        for k, (img, page, _) in enumerate(pages, 1):
-            p = out / "pages" / f"page{k:02d}.png"
-            cv2.imwrite(str(p), img)
-            paths.append(p)
-            gold_bars += [len(s.measures) for s in page.systems]
-        layout = lay.render(paths, out, None, None, lay.DPI, 1)
+        saved = out / "tokens.json"
+        ref_text = src.read_text(encoding="utf-8")
+        if a.from_tokens and saved.exists():
+            d = json.loads(saved.read_text(encoding="utf-8"))
+            blocks = [SystemRead(b["first_bar"], b["staves"]) for b in d["blocks"]]
+            layout = json.loads((out / "layout.json").read_text(encoding="utf-8"))
+            gold_bars, info, rereads = d["gold_bars"], d["info"], d["rereads"]
+        else:
+            (out / "pages").mkdir(parents=True, exist_ok=True)
+            rng = random.Random(f"eval#{src.name}#{v}")
+            pages, variant, meta = engrave(src, rng, mei, max_pages=50, transpose="",
+                                           barlines=None if a.any_barlines else "single", space_px=a.space_px)
+            paths = []
+            gold_bars = []
+            for k, (img, page, _) in enumerate(pages, 1):
+                p = out / "pages" / f"page{k:02d}.png"
+                cv2.imwrite(str(p), img)
+                paths.append(p)
+                gold_bars += [len(s.measures) for s in page.systems]
+            layout = lay.render(paths, out, None, None, lay.DPI, 1)
+            log: list[str] = []
+            blocks = transcribe(out, model, vocab, device, log)
+            info = {"font": variant.options["font"], "face": variant.text_face,
+                    "clefs": meta.get("clefs"), "barlines": meta.get("barlines", "single")}
+            rereads = len(log)
+            saved.write_text(json.dumps({"blocks": [{"first_bar": b.first_bar, "staves": b.staves} for b in blocks],
+                                         "gold_bars": gold_bars, "info": info, "rereads": rereads}),
+                             encoding="utf-8")
         got_bars = [s["bars"] for s in layout["systems"]]
-        log: list[str] = []
-        blocks = transcribe(out, model, vocab, device, log)
         warn: list[str] = []
         text = work_file(blocks, None, src.stem, warn)
         wpath = out / "work.txt"
         wpath.write_text(text, encoding="utf-8", newline="\n")
-        res = {"piece": src.stem, "variant": v, "font": variant.options["font"], "face": variant.text_face,
-               "clefs": meta.get("clefs"), "barlines": meta.get("barlines", "single"),
-               "layout_ok": got_bars == gold_bars, "systems": len(got_bars), "rereads": len(log)}
+        (out / "decode-warnings.txt").write_text("\n".join(warn), encoding="utf-8")
+        res = {"piece": src.stem, "variant": v, **info, "layout_ok": got_bars == gold_bars,
+               "systems": len(got_bars), "rereads": rereads, "decode_warnings": len(warn),
+               "ref_notes": sum(len(evs) for _, evs in cmp.parts(ref_text, None)), "exact": 0}
+        if got_bars != gold_bars:
+            res["bars_gold"], res["bars_layout"] = gold_bars, got_bars
         try:
             work = wk.read_work(wpath)
             res["structure_problems"] = len(wk.check_structure(work, [(s["first_bar"], s["bars"]) for s in layout["systems"]]))
             res["carry_problems"] = len(wk.check_carry(work))
             mine = cmp.mei_of(wpath, keep_ficta=False)
-            report = cmp.compare(mine, src.read_text(encoding="utf-8"), None, Fraction(4))
+            report = cmp.compare(mine, ref_text, None, Fraction(4))
             (out / "compare.txt").write_text("\n".join(report), encoding="utf-8")
             m = next((TOTAL_RE.search(line) for line in report if TOTAL_RE.search(line)), None)
             if m:
@@ -107,8 +152,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(res, ensure_ascii=False), flush=True)
     ref = sum(r.get("ref_notes", 0) for r in results)
     ex = sum(r.get("exact", 0) for r in results)
+    ok = [r for r in results if "error" not in r]
     summary = {"pieces": len(results), "ref_notes": ref, "exact": ex, "exact_pct": round(100 * ex / max(1, ref), 2),
-               "layout_ok": sum(r["layout_ok"] for r in results), "errors": sum("error" in r for r in results)}
+               "layout_ok": sum(r["layout_ok"] for r in results), "errors": len(results) - len(ok),
+               "exact_pct_compiled": round(100 * sum(r["exact"] for r in ok) / max(1, sum(r["ref_notes"] for r in ok)), 2)}
     print("SUMMARY " + json.dumps(summary))
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "summary.json").write_text(json.dumps({"summary": summary, "results": results}, ensure_ascii=False, indent=1),

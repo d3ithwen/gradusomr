@@ -126,10 +126,23 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
     for si, (s, img) in enumerate(zip(systems, images)):
         jobs += plan_windows(img, s, si)
     read(model, vocab, jobs, device)
+    # a system whose staves ALL read the same number of barlines, other than the
+    # layout's: the layout found a barline that is not there (or missed one) --
+    # trust the reading, and number the following bars by it
+    trusted: dict[int, int] = {}
+    for si, s in enumerate(systems):
+        per_staff = [sum(n_bars(j.tokens or []) for j in jobs if j.sys == si and j.staff == k)
+                     for k in range(len(s["staves"]))]
+        nb = len(bar_spans(s))
+        if len(per_staff) >= 2 and len(set(per_staff)) == 1 and per_staff[0] not in (0, nb):
+            trusted[si] = per_staff[0]
+            log.append(f"system {s['n']}: layout {nb} bars, every staff reads {per_staff[0]}; reading kept")
     # a window whose bar count disagrees with the print: read it again, bar by bar,
     # each held to its one barline
     redo: list[Job] = []
     for j in jobs:
+        if j.sys in trusted:
+            continue
         if n_bars(j.tokens or []) != j.b - j.a + 1 and j.b > j.a:
             log.append(f"system {systems[j.sys]['n']} staff {j.staff + 1} bars {j.a + 1}-{j.b + 1}: "
                        f"{n_bars(j.tokens or [])} barlines read for {j.b - j.a + 1}; reading bar by bar")
@@ -142,18 +155,22 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
         read(model, vocab, redo, device, constrain=True)     # one bar each: exactly one barline
     jobs = [j for j in jobs if j.tokens is not None] + redo
     blocks = []
+    first = systems[0]["first_bar"] if systems else 1
     for si, s in enumerate(systems):
         staves = []
         for k in range(len(s["staves"])):
             mine = sorted((j for j in jobs if j.sys == si and j.staff == k), key=lambda j: j.a)
             toks: list[str] = []
-            for j in mine:
+            for n, j in enumerate(mine):
                 t = list(j.tokens or [])
-                if t and not t[-1].startswith("bar"):
-                    t.append("bar")                      # a window always ends at a barline
+                # a window ends at a barline -- unless the layout's barline there was false
+                last = n == len(mine) - 1
+                if t and not t[-1].startswith("bar") and (si not in trusted or last):
+                    t.append("bar")
                 toks += t
             staves.append(toks)
-        blocks.append(SystemRead(s["first_bar"], staves))
+        blocks.append(SystemRead(first, staves))
+        first += trusted.get(si, len(bar_spans(s)))
     return blocks
 
 

@@ -97,3 +97,22 @@ def test_overlong_bar_is_trimmed_and_short_bar_padded():
     line = next(x for x in text.splitlines() if x.startswith("C:"))
     assert line.split() == ["C:", "b4/1", "|", "b4/2", "r/2", "|"], line
     assert any("dropped" in w for w in warn) and any("rest added" in w for w in warn)
+
+
+def test_fill_rests_completes_a_short_triplet_exactly():
+    from fractions import Fraction
+
+    from gradusomr.decode import fill_rests
+
+    assert fill_rests(Fraction(2, 3)) == ["/4t"]
+    assert fill_rests(Fraction(5, 3)) == ["/4t", "/4"]
+    assert fill_rests(Fraction(2)) == ["/2"]
+
+
+def test_mid_bar_clef_change_waits_for_the_barline():
+    from gradusomr.decode import SystemRead, work_file
+
+    toks = [["clef.G2", "key.0", "time.C", "n.4", "d.2", "clef.F4", "n.4", "d.2", "bar", "n.4", "d.1", "bar"]]
+    text = work_file([SystemRead(1, toks)], ["A"], "t", [])
+    line = next(x for x in text.splitlines() if x.startswith("A:"))
+    assert line.split() == ["A:", "b4/2", "d3", "|", "clef:F4", "d3/1", "|"], line
