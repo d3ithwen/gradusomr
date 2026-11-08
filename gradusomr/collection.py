@@ -25,9 +25,12 @@ plan:
    exclude pieces), `pagemap.md` (the table) and `pagemap.png` (every page,
    each system outlined in its piece's colour), one work file per piece.
 
-build: every piece of `plan.json` as reviewed -> work file -> MEI (checked),
-plus `import/collection.json`, which Gradus files as one collection:
-`python -m scripts.omr import DIR/import` (cwd gradus/server).
+build: every piece of `plan.json` as reviewed -> text2music (the work file) ->
+MEI (checked), kept in `builds/<date>_<time>/` (text2music/, mei/, warnings/,
+build.json; no build overwrites another), plus `import/collection.json` with
+the included pieces' MEI, which Gradus files as one collection:
+`python -m scripts.omr import DIR/import` (cwd gradus/server). `plan` ends
+with a build, so every read leaves its text2music and MEI.
 """
 from __future__ import annotations
 
@@ -642,9 +645,10 @@ def plan_main(a: argparse.Namespace) -> int:
     }
     (out / "reads.json").write_text(json.dumps(reads, ensure_ascii=False), encoding="utf-8")
     save_plan(out, plan)
-    write_works(out, plan, systems, reads)
     print(pagemap_md(plan))
     print(f"wrote {out / 'plan.json'}, {out / 'pagemap.md'}, {out / 'pagemap.png'}")
+    # every read leaves its text2music and MEI, as proposed; a reviewed plan is built again
+    build(out)
     return 0
 
 
@@ -727,8 +731,39 @@ def write_works(out: Path, plan: dict[str, Any], systems: list[Sys] | None = Non
     return done
 
 
-def build_main(a: argparse.Namespace) -> int:
-    out: Path = a.dir
+BUILDS = "builds"     # one folder per build, never overwritten: builds/<date>_<time>/
+LICENSE = "Modern edition: rights with its publisher -- a private transcription for study"
+
+
+def _new_build(out: Path) -> Path:
+    from datetime import datetime  # noqa: PLC0415
+
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    run, k = out / BUILDS / stamp, 1
+    while run.exists():
+        k += 1
+        run = out / BUILDS / f"{stamp}-{k}"
+    for sub in ("text2music", "mei", "warnings"):
+        (run / sub).mkdir(parents=True)
+    return run
+
+
+def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibility: str = "PRIVATE") -> Path:  # noqa: A002
+    """Every piece of the plan as it stands, as text2music and as MEI, kept in a
+    build folder of its own that no later run touches:
+
+        builds/<date>_<time>/text2music/NN-title.txt   the work file, as read
+                             mei/NN-title.mei          compiled (ficta left out)
+                             warnings/NN-title.txt     the decoder's, for proofreading
+                             build.json                what was built, from what
+                             plan.json, collection.json
+
+    A piece left out of the import keeps its text2music and, if it compiles, its
+    MEI. The included pieces' MEI also go to import/ (replaced each build),
+    which Gradus files. Returns the build folder."""
+    import shutil  # noqa: PLC0415
+    from datetime import datetime  # noqa: PLC0415
+
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
     works = write_works(out, plan)
     use_gradus()
@@ -737,22 +772,38 @@ def build_main(a: argparse.Namespace) -> int:
     from scripts.omr import work as wk  # noqa: PLC0415
 
     tolerate_tuplet_rests()
+    run = _new_build(out)
     imp = out / "import"
     imp.mkdir(exist_ok=True)
     for old in imp.glob("*.mei"):
         old.unlink()
-    entries = []
+    entries: list[dict[str, Any]] = []
+    record: list[dict[str, Any]] = []
     for p, work in works:
+        stem = f"{p['n']:02d}-{_slug(p['title'])}"
+        shutil.copyfile(work, run / "text2music" / f"{stem}.txt")
+        warn = [x for x in work.with_name("warnings.txt").read_text(encoding="utf-8").splitlines() if x.strip()]
+        if warn:
+            (run / "warnings" / f"{stem}.txt").write_text("\n".join(warn) + "\n", encoding="utf-8")
         w = wk.read_work(work)
         struct, carry = wk.check_structure(w, []), wk.check_carry(w)
-        status = f"structure {len(struct)}, carried accidentals {len(carry)}"
-        if not p["include"]:
-            print(f"{p['n']:2d} {p['title']}: left out ({'; '.join(p['notes']) or 'excluded in the plan'})")
-            continue
+        row: dict[str, Any] = {"n": p["n"], "title": p["title"], "pages": p["pages"], "voices": p["staves"],
+                               "bars": p["bars"], "include": p["include"], "text2music": f"text2music/{stem}.txt",
+                               "mei": None, "warnings": len(warn), "structure": len(struct),
+                               "carried_accidentals": len(carry)}
+        record.append(row)
         try:
             mei = cmp.mei_of(work, keep_ficta=False)
         except Exception as exc:  # noqa: BLE001 -- one piece must not stop the rest
-            print(f"{p['n']:2d} {p['title']}: does not compile -- {str(exc).splitlines()[0][:160]}")
+            row["error"] = str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__
+            print(f"{p['n']:2d} {p['title']}: text2music kept; does not compile -- {row['error'][:160]}")
+            continue
+        (run / "mei" / f"{stem}.mei").write_text(mei, encoding="utf-8")
+        row["mei"] = f"mei/{stem}.mei"
+        status = f"structure {len(struct)}, carried accidentals {len(carry)}"
+        if not p["include"]:
+            print(f"{p['n']:2d} {p['title']}: text2music and MEI kept, left out of the import "
+                  f"({'; '.join(p['notes']) or 'excluded in the plan'})")
             continue
         name = f"{len(entries) + 1:02d}-{_slug(p['title'])}.mei"
         (imp / name).write_text(mei, encoding="utf-8")
@@ -764,17 +815,33 @@ def build_main(a: argparse.Namespace) -> int:
         "name": plan["title"],
         "kind": "WORK" if plan["kind"] == "mass" else "DATASET",
         "composer": plan.get("composer"),
-        "epoch": a.epoch,
+        "epoch": epoch,
         "genre": "mass" if plan["kind"] == "mass" else None,
         "description": f"Read from {Path(plan['source']).name} by Lector (gradusomr OMR); not yet proofread.",
         "source": Path(plan["source"]).name,
-        "license": a.license,
-        "visibility": a.visibility,
+        "license": license,
+        "visibility": visibility,
         "pieces": entries,
     }
-    (imp / "collection.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"wrote {len(entries)} MEI files and {imp / 'collection.json'}")
+    text = json.dumps(spec, ensure_ascii=False, indent=1)
+    (imp / "collection.json").write_text(text, encoding="utf-8")
+    (run / "collection.json").write_text(text, encoding="utf-8")
+    (run / "plan.json").write_text(json.dumps({k: v for k, v in plan.items() if k != "log"}, ensure_ascii=False,
+                                              indent=1), encoding="utf-8")
+    (run / "build.json").write_text(json.dumps({
+        "built": datetime.now().isoformat(timespec="seconds"), "print": plan["source"], "title": plan["title"],
+        "kind": plan["kind"], "composer": plan.get("composer"), "epoch": epoch, "license": license,
+        "visibility": visibility, "imported_files": [e["file"] for e in entries], "pieces": record,
+    }, ensure_ascii=False, indent=1), encoding="utf-8")
+    n_mei = sum(1 for r in record if r["mei"])
+    print(f"kept this build: {run}  ({len(record)} text2music, {n_mei} MEI)")
+    print(f"wrote {len(entries)} MEI files and {imp / 'collection.json'} for Gradus")
     print(f"import into Gradus: python -m scripts.omr import \"{imp}\"   (cwd gradus/server)")
+    return run
+
+
+def build_main(a: argparse.Namespace) -> int:
+    build(a.dir, a.epoch, a.license, a.visibility)
     return 0
 
 
@@ -794,7 +861,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("build", help="plan.json (as reviewed) -> work files, MEI and import/collection.json")
     p.add_argument("dir", type=Path)
     p.add_argument("--epoch", default="Renaissance")
-    p.add_argument("--license", default="Modern edition: rights with its publisher -- a private transcription for study")
+    p.add_argument("--license", default=LICENSE)
     p.add_argument("--visibility", choices=("PRIVATE", "PUBLIC"), default="PRIVATE")
     p = sub.add_parser("views", help="page views + system boxes for a plan made before they were stored")
     p.add_argument("dir", type=Path)

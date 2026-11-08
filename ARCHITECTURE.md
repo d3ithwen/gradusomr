@@ -268,6 +268,13 @@ JSON.
   `scripts.omr import` there. The reading stays on this PC; the pod only
   files the scores.
 
+**Every run keeps its output.** `build` writes into
+`builds/<date>_<time>/`, never into an earlier build: each piece as
+text2music and as MEI, its decoder warnings, a snapshot of the plan, and
+`build.json`. `import/` is only the latest build's included MEI, for Gradus.
+`plan` ends with a build, so even an unreviewed read leaves text2music and
+MEI on this PC.
+
 ## Next
 
 - Real scans: the decisive test is a printed edition (the Donemus Marenzio of

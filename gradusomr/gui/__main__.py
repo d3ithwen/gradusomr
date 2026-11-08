@@ -28,7 +28,9 @@ SETTINGS = home() / "gui.json"          # the SSH target and Gradus account, kep
 SSH = Path(r"C:\Windows\System32\OpenSSH\ssh.exe")    # the one that reaches the Bitwarden agent
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 SSH_TARGET = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$")
-FILES = re.compile(r"^(pages/p\d{3}\.jpg|pagemap\.(png|md)|pieces/[\w.-]+/(work|warnings)\.txt|import/[\w.-]+\.(mei|json))$")
+BUILD_ID = r"\d{4}-\d\d-\d\d_\d{6}(?:-\d+)?"
+FILES = re.compile(r"^(pages/p\d{3}\.jpg|pagemap\.(png|md)|pieces/[\w.-]+/(work|warnings)\.txt|import/[\w.-]+\.(mei|json)"
+                   rf"|builds/{BUILD_ID}/(text2music/[\w.-]+\.txt|mei/[\w.-]+\.mei|warnings/[\w.-]+\.txt|\w+\.json))$")
 
 
 class Refused(Exception):
@@ -174,10 +176,25 @@ def project(name: str) -> dict[str, Any]:
 
         with Image.open(d / "pages" / f"p{pages[0]:03d}.jpg") as im:
             aspect = im.size[0] / im.size[1]
-    return {"name": name, "plan": plan, "built": built, "pages": pages, "aspect": aspect,
+    return {"name": name, "plan": plan, "built": built, "pages": pages, "aspect": aspect, "builds": builds_of(d),
             "views": bool(pages) and all("box" in s for s in plan["systems"]),
             "colours": ["#%02x%02x%02x" % c for c in col.COLOURS],
             "version": (d / "plan.json").stat().st_mtime}
+
+
+def builds_of(d: Path) -> list[dict[str, Any]]:
+    """Every kept build of a print, newest first: its text2music and MEI per piece."""
+    out = []
+    for b in sorted((d / col.BUILDS).glob("*"), key=lambda p: p.name, reverse=True):
+        if not (b.is_dir() and re.fullmatch(BUILD_ID, b.name)):
+            continue
+        try:
+            j = json.loads((b / "build.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        out.append({"id": b.name, "built": j.get("built"), "path": str(b), "visibility": j.get("visibility"),
+                    "pieces": j.get("pieces", [])})
+    return out
 
 
 # --- requests --------------------------------------------------------------------------
@@ -296,6 +313,11 @@ def do_open(a: dict[str, Any]) -> dict[str, Any]:
     if what == "piece":
         sub = next((p for p in (d / "pieces").glob(f"{int(a.get('n', 0)):02d}-*")), None)
         target = sub / "work.txt" if sub else None
+    elif what == "build":
+        bid = str(a.get("id") or "")
+        target = d / col.BUILDS / bid if re.fullmatch(BUILD_ID, bid) else None
+    elif what == "builds":
+        target = d / col.BUILDS
     if target is None or not target.exists():
         raise Refused("nothing to open there yet")
     os.startfile(target)  # type: ignore[attr-defined]  # Windows: the file's own application
@@ -368,7 +390,8 @@ class App(BaseHTTPRequestHandler):
                 f = folder(name, must_exist=False) / rel
                 if not FILES.match(rel) or not f.is_file():
                     return self._json({"error": "not found"}, 404)
-                ctype = {".jpg": "image/jpeg", ".png": "image/png", ".json": "application/json"}.get(
+                ctype = {".jpg": "image/jpeg", ".png": "image/png", ".json": "application/json; charset=utf-8",
+                         ".mei": "application/xml; charset=utf-8"}.get(
                     f.suffix, "text/plain; charset=utf-8")
                 return self._send(200, f.read_bytes(), ctype, "max-age=600" if rel.startswith("pages/") else "no-cache")
         except Refused as e:

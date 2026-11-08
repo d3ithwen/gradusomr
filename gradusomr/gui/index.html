@@ -106,6 +106,7 @@ tr.off td input[type=text] { color: var(--muted); }
 #lightbox .page { width: min(820px, 90vw); max-height: 94vh; overflow: auto; background: var(--panel); padding: 12px; border-radius: 10px; }
 .saved { font-size: 12px; color: var(--ok); opacity: 0; transition: opacity .3s; }
 .saved.on { opacity: 1; }
+a { color: var(--accent); }
 code { font-family: var(--mono); font-size: 12px; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
 </style>
 </head>
@@ -133,7 +134,7 @@ code { font-family: var(--mono); font-size: 12px; background: var(--soft); paddi
       <input type="text" id="newPages" placeholder="all, or e.g. 7-69">
       <label class="check"><input type="checkbox" id="newClean"> A scan: clean the pages first</label>
       <div class="row" style="margin-top:14px"><button id="planBtn" class="primary">Read and propose the split</button></div>
-      <p class="hint">Lector reads every system on the GPU; a 70-page mass takes a few minutes.</p>
+      <p class="hint">Lector reads every system on the GPU (a 70-page mass takes a few minutes), then builds: every read keeps its text2music and MEI.</p>
     </section>
     <section class="card">
       <h2>Prints</h2>
@@ -268,13 +269,48 @@ function renderProject() {
         el('div', {}, el('label', { text: 'Kind' }), kind)),
       el('div', { class: 'summary' },
         `${plan.pieces.length} pieces, ${inc} to import · ${pages}`,
-        plan.front_matter.length ? ` · no music on p. ${plan.front_matter.join(', ')}` : '', ' ', savedTag),
+        plan.front_matter.length ? ` · no music on p. ${plan.front_matter.join(', ')}` : '', ' · ',
+        el('a', { href: '#outputs', text: 'outputs' }), ' · ', el('a', { href: '#pagemap', text: 'page map' }), ' ', savedTag),
       el('div', { class: 'row', style: { marginTop: '10px' } },
         el('button', { onclick: () => openFile('source'), text: 'Open the PDF' }),
         el('button', { onclick: () => openFile('folder'), text: 'Open the folder' }))),
     piecesCard(plan),
-    mapCard(),
-    el('div', { class: 'grid2' }, buildCard(plan, built), importCard(built)));
+    el('div', { class: 'grid2' }, buildCard(plan, built), importCard(built)),
+    outputsCard(),
+    mapCard());
+}
+
+function fileUrl(rel) { return `/files/${encodeURIComponent(S.current)}/${rel}`; }
+
+function outputsCard() {
+  const builds = S.p.builds || [];
+  const when = b => (b.built || b.id).replace('T', ' ');
+  const pieceRows = b => el('table', {}, el('tbody', {}, b.pieces.map(r => el('tr', { class: r.include ? '' : 'off' },
+    el('td', { class: 'num', text: r.n }),
+    el('td', { text: r.title }),
+    el('td', {}, el('a', { href: fileUrl(`builds/${b.id}/${r.text2music}`), target: '_blank', text: 'text2music' })),
+    el('td', {}, r.mei ? el('a', { href: fileUrl(`builds/${b.id}/${r.mei}`), target: '_blank', text: 'MEI' })
+      : el('span', { class: 'note warn', title: r.error || '', text: 'no MEI' })),
+    el('td', { class: 'note', text: [r.include ? 'imported' : 'not imported', r.warnings ? `${r.warnings} warnings` : '',
+      r.error ? r.error : ''].filter(Boolean).join(' · ') })))));
+  const latest = builds[0];
+  return el('section', { class: 'card', id: 'outputs' },
+    el('h2', { text: 'Outputs on this PC' }),
+    builds.length ? el('div', {},
+      el('p', { class: 'hint', style: { marginTop: 0 } },
+        'Every read and every build keeps its text2music and MEI in a folder of its own; nothing overwrites an earlier one. ',
+        el('button', { class: 'link', onclick: () => openFile('builds'), text: 'Open all builds' })),
+      el('div', { class: 'row', style: { margin: '10px 0 6px' } },
+        el('h3', { style: { margin: 0 }, text: `Latest: ${when(latest)}` }),
+        el('button', { onclick: () => act(() => api('/api/open', { name: S.current, what: 'build', id: latest.id })), text: 'Open this build' })),
+      el('div', { style: { overflowX: 'auto' } }, pieceRows(latest)),
+      builds.length > 1 ? el('details', { style: { marginTop: '12px' } },
+        el('summary', { class: 'note', text: `${builds.length - 1} earlier build${builds.length > 2 ? 's' : ''}` }),
+        el('ul', { class: 'files' }, builds.slice(1).map(b => el('li', {},
+          el('span', { text: when(b) }),
+          el('span', { class: 'm' }, `${b.pieces.length} text2music · ${b.pieces.filter(r => r.mei).length} MEI · `,
+            el('button', { class: 'link', onclick: () => act(() => api('/api/open', { name: S.current, what: 'build', id: b.id })), text: 'open' })))))) : null)
+      : el('p', { class: 'hint', style: { marginTop: 0 }, text: 'No build yet: Build writes every piece as text2music and MEI into a folder of its own.' }));
 }
 
 function piecesCard(plan) {
@@ -302,13 +338,13 @@ function piecesCard(plan) {
     el('div', { style: { overflowX: 'auto' } }, el('table', {},
       el('thead', {}, el('tr', {}, ...['#', 'Title', 'Pages', 'Systems', 'Voices', 'Bars', 'Meter', 'Import', ''].map(h => el('th', { text: h })))),
       el('tbody', {}, rows))),
-    el('p', { class: 'hint', text: 'Titles and Import save as you change them. To move where a piece starts, click the systems in the page map.' }));
+    el('p', { class: 'hint', text: 'Titles and Import save as you change them. To move where a piece starts, click the systems in the page map (at the bottom).' }));
 }
 
 function mapCard() {
   const { plan, views, pages } = S.p;
   if (!views) {
-    return el('section', { class: 'card' }, el('h2', { text: 'Page map' }),
+    return el('section', { class: 'card', id: 'pagemap' }, el('h2', { text: 'Page map' }),
       el('p', { text: 'This plan was made before page views were stored, so the map below is a picture only.' }),
       el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => act(async () => { S.job = await api('/api/views', { name: S.current }); openDrawer(true); pollJob(); }), text: 'Make page views (about 10 s)' })),
       el('img', { src: `/files/${S.current}/pagemap.png?v=${S.p.version}`, style: { width: '100%', marginTop: '12px' } }));
@@ -316,7 +352,7 @@ function mapCard() {
   const legend = el('div', { class: 'legend' }, plan.pieces.map(p =>
     el('span', {}, el('i', { style: { background: p.include ? colourOf(p) : '#9a9a9a' } }), `${p.n} ${p.title}`)));
   const map = el('div', { class: 'map' }, pages.map(no => pageFigure(no, false)));
-  return el('section', { class: 'card' }, el('h2', { text: 'Page map' }),
+  return el('section', { class: 'card', id: 'pagemap' }, el('h2', { text: 'Page map' }),
     el('p', { class: 'hint', style: { marginTop: 0, marginBottom: '10px' }, text: 'Each system is outlined in its piece’s colour (grey, dashed: not imported). Click a system to start a new piece there; click a piece’s first system to join it to the piece before. Click a page number to see the page large.' }),
     legend, map);
 }
@@ -391,8 +427,8 @@ function buildCard(plan, built) {
   const lic = el('input', { type: 'text', id: 'bLic', 'aria-label': 'Licence', value: 'Modern edition: rights with its publisher -- a private transcription for study' });
   const files = built ? el('ul', { class: 'files' }, built.pieces.map(p => el('li', {}, el('span', { text: p.title }), el('span', { class: 'm', text: `pp. ${p.pages} · ${p.voices} v. · ${p.bars} bars` })))) : null;
   return el('section', { class: 'card' },
-    el('h2', { text: '1 · Build' }),
-    el('p', { class: 'hint', style: { marginTop: 0 }, text: 'Writes every included piece as checked MEI, ready for Gradus.' }),
+    el('h2', { text: '1 · Build: text2music + MEI' }),
+    el('p', { class: 'hint', style: { marginTop: 0 }, text: 'Writes every piece as text2music and checked MEI into a new build folder (see Outputs), and the included pieces for Gradus.' }),
     el('label', { text: 'Epoch' }), epoch,
     el('label', { text: 'Who sees it in Gradus' }), vis,
     el('label', { text: 'Licence' }), lic,

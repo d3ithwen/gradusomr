@@ -165,3 +165,27 @@ def test_recut_refuses_a_piece_of_two_staff_counts(tmp_path) -> None:
         recut(tmp_path, plan, ["1.1", "9.9"])
     with pytest.raises(ValueError, match="needs a title"):
         edit(plan, {"pieces": [{"n": 1, "title": "  "}]})
+
+
+def test_every_build_is_kept_with_its_text2music_and_mei(tmp_path) -> None:
+    import json
+
+    import pytest
+
+    from gradusomr.paths import gradus_server
+
+    if not (gradus_server() / "app" / "music" / "text2music.py").exists():
+        pytest.skip("needs the Gradus checkout (text2music)")
+    from gradusomr.collection import build, edit
+
+    plan = edit(_plan_dir(tmp_path), {"pieces": [{"n": 3, "include": False}]})
+    (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    first, second = build(tmp_path), build(tmp_path)
+    assert first != second and first.parent == second.parent == tmp_path / "builds"
+    for run in (first, second):
+        assert sorted(f.name for f in (run / "text2music").iterdir()) == ["01-alpha.txt", "02-beta.txt", "03-gamma.txt"]
+        assert sorted(f.name for f in (run / "mei").iterdir()) == ["01-alpha.mei", "02-beta.mei", "03-gamma.mei"]
+        record = json.loads((run / "build.json").read_text(encoding="utf-8"))
+        assert [r["include"] for r in record["pieces"]] == [True, True, False]
+    # the import gets the included pieces only
+    assert sorted(f.name for f in (tmp_path / "import").glob("*.mei")) == ["01-alpha.mei", "02-beta.mei"]

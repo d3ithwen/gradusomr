@@ -55,8 +55,19 @@ A whole print (a mass, a book of madrigals) goes through `collection`:
    table) and `pagemap.png` (each system outlined in its piece's colour).
 2. Review `plan.json`. Its `first`/`last` are `page.system`. You can retitle
    a piece, move a boundary or set `include: false`.
-3. `build` writes one work file and MEI per piece, plus
-   `import/collection.json`.
+3. `build` writes every piece as text2music (the work file) and as MEI into
+   a folder of its own that no later run overwrites:
+
+   ```
+   scans\out\<print>\builds\<date>_<time>\
+       text2music\NN-title.txt    mei\NN-title.mei    warnings\NN-title.txt
+       build.json (what was built, from what)   plan.json   collection.json
+   ```
+
+   The included pieces' MEI also go to `import\` with
+   `import/collection.json`. `plan` ends with a build, so every read leaves
+   its text2music and MEI too. A piece over 8 voices keeps its text2music
+   only: text2music compiles at most 8.
 4. Gradus files the folder as one collection (a WORK collection for a mass, a
    DATASET for a book):
    `python -m scripts.omr import DIR\import` (cwd `gradus/server`).
@@ -72,7 +83,8 @@ http://127.0.0.1:8770 that runs the same steps:
   page map, click a system to start a new piece there, or click a piece's
   first system to join it to the piece before. Click a page number to see the
   page large.
-- **Build** the MEI.
+- **Build** the text2music and MEI. "Outputs on this PC" lists every kept
+  build, with each piece's text2music and MEI to open.
 - **Check with Gradus** runs the dry run with the local Gradus checkout.
 - **Import into Gradus** copies the MEI to the Gradus server over SSH and
   files them there. It needs the server's SSH target (Render dashboard →
