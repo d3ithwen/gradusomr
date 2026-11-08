@@ -28,12 +28,16 @@ python -m gradusomr.render.build --name v2 --sources synth --synth-count 6000
 python -m gradusomr.train --run lector-v1 --shards v1              # train (resume: --resume)
 python -m gradusomr.chain --wait <pid> ...                       # the plan unattended: v1 -> eval -> v2 -> eval
 python -m gradusomr.evaluate --ckpt <data>\runs\lector-v1\best.pt --source seils   # end to end, held out
-python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --voices Canto Alto Tenore Quinto Basso
+python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --staves 5 --voices Canto Alto Tenore Quinto Basso
+python -m gradusomr.infer SCAN.pdf --out scratch\omr\scan --pages 2-4 --staves 5 --clean   # a scan: clean the pages first
 python -m pytest tests
 ```
 
 `infer` writes `work.txt` in the skill's format; continue with the skill's
-own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`).
+own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`). It reads
+with `lector-v2` by default. Give `--staves` (staves per system): systems are
+fitted to that pattern, so a staff the layout cannot see is put back in its
+place. Real PDFs go in `scans/` (git-ignored).
 
 ## Layout of the repo
 
@@ -47,6 +51,8 @@ own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`).
 | `gradusomr/train.py` | training + validation metrics |
 | `gradusomr/decode.py` | tokens -> work file (clefs, signature, carried accidentals, ties, lyrics) |
 | `gradusomr/infer.py` | PDF/images -> work file |
+| `gradusomr/layout_fit.py` | Gradus's staff/barline detection, systems fitted to the score's staff pattern |
+| `gradusomr/scan.py` | `--clean`: flatten, binarize, deskew, dewarp a scanned page |
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` |
 | `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |
 

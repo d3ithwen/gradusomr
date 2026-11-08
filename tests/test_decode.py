@@ -153,3 +153,22 @@ def test_a_missed_meter_change_is_found_from_bars_all_voices_agree_on():
     text = work_file([SystemRead(1, [staff, staff])], ["A", "B"], "t", [])
     line = next(x for x in text.splitlines() if x.startswith("A:")).split()
     assert line == ["A:", "b4/1", "|", "b4", "|", "b4", "|", "b4", "|", "meter:3/2", "b4/1.", "|", "b4", "|", "b4", "|"]
+
+
+def test_a_note_crossing_the_barline_is_held_to_it_not_dropped():
+    from gradusomr.decode import SystemRead, work_file
+
+    toks = [["clef.G2", "key.0", "time.C", "n.4", "d.2", "n.4", "d.2", "bar", "n.4", "d.2", "n.5", "d.1", "bar"],
+            ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar", "n.4", "d.1", "bar"]]
+    warn: list[str] = []
+    text = work_file([SystemRead(1, toks)], ["A", "B"], "t", warn)
+    assert next(x for x in text.splitlines() if x.startswith("A:")).split() == ["A:", "b4/2", "b4", "|", "b4", "c5", "|"]
+    assert any("held to the barline" in w for w in warn)
+
+
+def test_a_printed_natural_cancelling_the_bar_s_sharp_is_written():
+    from gradusomr.decode import SystemRead, work_file
+
+    toks = [["clef.G2", "key.0", "acc.s", "n.-1", "d.4", "acc.n", "n.-1", "d.4", "n.0", "d.2", "bar"]]
+    line = next(x for x in work_file([SystemRead(1, toks)], ["S"]).splitlines() if x.startswith("S:"))
+    assert line == "S: d#4/4 dn4 e4/2 |"

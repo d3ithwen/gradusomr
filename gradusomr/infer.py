@@ -3,7 +3,8 @@
     python -m gradusomr.infer SCORE.pdf --out DIR [--pages 5-10] [--staves 5]
         [--voices Canto Alto Tenore Quinto Basso] [--title "..."] [--ckpt best.pt]
 
-1. LAYOUT -- Gradus's own `scripts.omr.layout.render` (the skill's `render`):
+1. LAYOUT -- Gradus's own staff and barline detection (the skill's `render`), systems
+   fitted to the score's staff pattern (`layout_fit`; `--clean` first for a scan):
    pages -> systems -> staves -> barlines, `layout.json` + `sysNN.png`.
 2. READ -- every staff of every system in windows of whole bars (as wide as
    the reader takes), batched on the GPU. A window whose barline count
@@ -183,8 +184,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--first-bar", type=int, default=1)
     ap.add_argument("--voices", nargs="*")
     ap.add_argument("--title", default="untitled")
-    ap.add_argument("--ckpt", type=Path, default=runs_dir() / "lector-v1" / "best.pt")
+    ap.add_argument("--ckpt", type=Path, default=runs_dir() / "lector-v2" / "best.pt")
     ap.add_argument("--skip-layout", action="store_true", help="reuse OUT/layout.json")
+    ap.add_argument("--clean", action="store_true",
+                    help="a scan: flatten, binarize, deskew and dewarp the pages before layout (gradusomr.scan)")
     ap.add_argument("--device", help="cuda or cpu (default: cuda when available)")
     a = ap.parse_args(argv)
 
@@ -192,12 +195,19 @@ def main(argv: list[str] | None = None) -> int:
     from scripts.omr import layout as lay  # noqa: PLC0415 - Gradus's own layout detection
 
     a.out.mkdir(parents=True, exist_ok=True)
+    log: list[str] = []
     if not a.skip_layout:
-        lay.render(a.sources, a.out, lay.parse_pages(a.pages), a.staves, lay.DPI, a.first_bar)
+        sources, pages = a.sources, lay.parse_pages(a.pages)
+        if a.clean:
+            from gradusomr.scan import clean  # noqa: PLC0415
+
+            sources, pages = clean(a.sources, pages, a.out / "clean", log), None
+        from gradusomr.layout_fit import render  # noqa: PLC0415
+
+        render(lay, sources, a.out, pages, a.staves, a.first_bar, log)
     print(lay.summary(lay.load_layout(a.out)))
     device = torch.device(a.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     model, vocab = load_model(a.ckpt, device)
-    log: list[str] = []
     blocks = transcribe(a.out, model, vocab, device, log)
     warn: list[str] = []
     text = work_file(blocks, a.voices, a.title, warn)

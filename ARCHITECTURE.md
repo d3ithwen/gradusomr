@@ -11,7 +11,7 @@ deterministic code — most of it Gradus's own.
 
 | Skill step | Here | Learned? |
 |---|---|---|
-| 1. Render: pages → systems → staves → barlines | `scripts.omr.layout.render` from Gradus, unchanged | no |
+| 1. Render: pages → systems → staves → barlines | Gradus's own staff and barline detection (`scripts.omr.layout`); systems fitted to the score's staff pattern (`layout_fit.py`); a scan cleaned first (`scan.py`, `--clean`) | no |
 | 2. Header: clefs, signature, meter | read by Lector at each system's start (`clef.*`, `key.*`, `time.*`), written by `decode.work_file` | reading yes, writing no |
 | 3. Read, system by system | **Lector**, per staff, in windows of whole bars | **yes** |
 | 3. check after every system | bar count per window held against the layout; a disagreeing window is re-read bar by bar | no |
@@ -143,6 +143,44 @@ Training and evaluation share 16 GB of RAM: run evaluations on the GPU
 between runs, not on the CPU beside a training run and a shard build (that
 starved the trainer's host allocations once).
 
+## Real prints (2026-11-08)
+
+Three PDFs from the user's library, read by lector-v2 (never trained on a
+real page):
+
+| Print | What it tests | Result |
+|---|---|---|
+| Donemus *Il Lauro Secco* no. 7, Luzzaschi *Se'l lauro è sempre verde* (digital, 150-dpi page images, transposed a fourth, watermark) | the skill's blind-test edition; reference = SEILS (held out) | **895 / 896 notes exact (99.9 %)**, check clean |
+| DDT XXIV/XXV, Hassler *Ad Dominum cum tribularer* (scan, grey ink, bowed pages, C clefs) | an old plate engraving, scanned | 11 systems, 67 bars, check clean (structure and carried accidentals); no reference to count against — spot checks right (the chromatic subject and its answer) |
+| Levande Musikarv, Eugénie *Sorgmarsch* (piano) | out of scope | does not compile: two voices per staff, chords, tremolos are not in Lector's vocabulary |
+
+What it took, all outside the network:
+
+- **A staff the layout cannot see.** Gradus's `layout.py` drops a staff whose
+  lines a watermark breaks (Lauro, p. 35) or that picks up a sixth line, then
+  groups by count (every later system shifts by a staff) or by connection (a
+  system with broken barlines splits). `layout_fit.py` keeps Gradus's staff and
+  barline detection and fits each page's staves to the score's staff pattern
+  instead (dynamic programming; the pattern stretches ±15 % as engravers space
+  systems differently; an empty slot where five lines are printed is cheap, a
+  phantom one dear, so "first staff missing" and "last staff missing" are told
+  apart even in an evenly spaced pattern). The put-back staff is snapped to its
+  printed lines and Lector reads it like any other.
+- **A scan.** `layout.py` wants ink below grey 128 and a staff line inked over
+  40 % of one pixel row. The DDT scan has grey ink (~110 on 223 paper) and
+  pages bowed by up to 22 px. `scan.py` flattens the paper, binarizes (Otsu),
+  removes the dark book edge, deskews, and dewarps (line drift measured strip
+  by strip from the staff lines, the page resampled straight). A staff whose
+  lines seem to run into the margin is held to its system's extent, or the
+  system's opening line passes for a barline.
+- **Decoding.** A natural cancelling the bar's sharp is written (`dn4`, as
+  Gradus's `check` asks); a note crossing the barline (a final long in a breve
+  bar) is held to it instead of dropped; a chord head read twice is one.
+
+These are Gradus-side limitations worth fixing in Gradus itself (proposed, not
+done): grey-ink and bowed scans, staves dropped under a watermark, grouping by
+count after a dropped staff.
+
 ## Next
 
 - Real scans: the decisive test is a printed edition (the Donemus Marenzio of
@@ -154,5 +192,8 @@ starved the trainer's host allocations once).
 - Gradus's `layout.py` finds no dashed barlines, so `evaluate` engraves with
   plain barlines by default (`--any-barlines` lifts that); a dashed-barline
   edition would need a fix there, in Gradus, not here.
-- A learned layout model if `layout.py` fails on skewed or warped scans.
+- A learned layout model if fitted systems + `scan.py` still fail on a scan
+  (so far they have not).
+- Keyboard scores need a polyphonic staff reader (two voices per staff,
+  chords): a different model.
 - Incipits, mensural notation, keyboard scores: out of scope, as in the skill.

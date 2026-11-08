@@ -17,7 +17,7 @@ to learn it:
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 LETTERS = "cdefgab"
@@ -257,6 +257,7 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
     st.pending.clear()
     lyr: list[str] = []
     carry: dict[int, int] = {}                   # dia -> alter, printed in this bar
+    sounded: dict[int, int] = {}                 # dia -> alter of the last note written there in this bar
     sig = key_alters(st.key)
 
     def put_change(token: str) -> None:
@@ -311,14 +312,22 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
             else:
                 alter = sig.get(letter, 0)
             default = sig.get(letter, 0)
-            acc = "" if alter == default else ALTER_T2M[alter]
-            fic = f"({ACC_T2M[h.fic]})" if h.fic else ""
-            pitched.append((dia, alter, f"{letter}{acc}{fic}{octave}"))
+            if alter != default:
+                acc = ALTER_T2M[alter]
+            elif sounded.get(dia, alter) != alter or h.acc == "n":
+                acc = "n"          # a printed natural cancelling this bar's sharp/flat: say so (Gradus's check asks for it)
+            else:
+                acc = ""
+            fic =f"({ACC_T2M[h.fic]})" if h.fic else ""
+            if all(p[0] != dia for p in pitched):        # a head read twice is one (text2music refuses [c5 c5])
+                pitched.append((dia, alter, f"{letter}{acc}{fic}{octave}"))
         d = dur_text(e)
         dtext = d if d != st.dur else ""
         st.dur = d
         mark = "^" if e.ferm else ""
         is_hold = (st.tied_from is not None and len(pitched) == 1 and pitched[0][0] == st.tied_from[0])
+        if not is_hold:                                  # a hold is written `-`, without its pitch
+            sounded.update((p[0], p[1]) for p in pitched)
         if is_hold:
             notes.append("-" + dtext + mark)
         elif len(pitched) == 1:
@@ -347,6 +356,15 @@ class SystemRead:
     staves: list[list[str]]         # tokens per staff, top to bottom
 
 
+def value_of(q: Fraction) -> tuple[str, int] | None:
+    """(value, dots) lasting exactly `q` quarters, if one does."""
+    for dur, base in DUR_Q.items():
+        for dots in (0, 1, 2):
+            if base * (2 - Fraction(1, 2 ** dots)) == q:
+                return dur, dots
+    return None
+
+
 def fit_bar(bar: Bar, q: Fraction) -> tuple[Bar, Fraction]:
     """Hold one voice's bar to the length the voices agree on: events past it are
     dropped; -> (bar, quarters still missing, to be filled with rest)."""
@@ -355,7 +373,15 @@ def fit_bar(bar: Bar, q: Fraction) -> tuple[Bar, Fraction]:
     events = list(bar.events)
     timed = [i for i, e in enumerate(events) if e.kind in ("note", "rest") and not e.grace]
     while timed and Bar(events).quarters > q:
-        events.pop(timed.pop())
+        i = timed.pop()
+        start = Bar(events[:i]).quarters
+        fits = value_of(q - start) if start < q and not events[i].tup else None
+        if fits:
+            # it begins inside the bar: held to the barline (a final long note in
+            # a breve bar, a half read as a whole) rather than lost
+            events[i] = replace(events[i], dur=fits[0], dots=fits[1], dur_set=True)
+        else:
+            events.pop(i)
     out = Bar(events, bar.barline)
     return out, max(Fraction(0), q - out.quarters)
 
@@ -492,6 +518,8 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
                     warn.append(f"{where} read empty, filled with a rest")
                 elif len(bar.events) < len(bars[j].events):
                     warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last events dropped")
+                elif bar.quarters < bars[j].quarters:
+                    warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last note held to the barline")
                 elif short:
                     warn.append(f"{where} read {bars[j].quarters} quarters for {q}: rest added")
                 nt, ly = bar_t2m(bar, st, q, warn, f"{n}/{k}")
