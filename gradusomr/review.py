@@ -25,6 +25,7 @@ import hashlib
 import json
 import re
 import threading
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -35,6 +36,7 @@ BARLINE = re.compile(r"^:?\|\|?:?$")                 # |  ||  :|  |:  (text2musi
 VOICE = re.compile(r"^([A-Za-z][\w .'-]{0,31}?)\s*:\s*(.*)$")
 SYSTEM_NO = re.compile(r"^system (\d+)[: ]\s*")
 AT_BAR = re.compile(r"^m(-?\d+) b[\d.]+ ")
+WRITTEN_BARS = re.compile(r"\d+ bars written, the system has \d+")   # Gradus's check_structure
 STATUSES = ("accepted", "corrected")
 
 
@@ -77,8 +79,13 @@ def join(header: str, blocks: list[Block]) -> str:
 
 
 def bars_in(body: str) -> int:
-    """Bars a block writes: the most barlines any voice line has (as Gradus
-    reads it: an indented line continues the line above, `//` comments)."""
+    """Bars a block writes: the most barlines any voice line has."""
+    return max(voice_bars(body).values(), default=0)
+
+
+def voice_bars(body: str) -> dict[str, int]:
+    """Barlines per voice line of a block (as Gradus reads it: an indented
+    line continues the line above, `//` comments)."""
     notes: dict[str, str] = {}
     cur, lyrics = None, False
     for raw in body.splitlines():
@@ -96,7 +103,24 @@ def bars_in(body: str) -> int:
         if m:
             cur, lyrics = m.group(1).strip(), False
             notes[cur] = m.group(2)
-    return max((sum(1 for t in n.split() if BARLINE.match(t)) for n in notes.values()), default=0)
+    return {v: sum(1 for t in n.split() if BARLINE.match(t)) for v, n in notes.items()}
+
+
+def uneven(body: str) -> str | None:
+    """Why a block's voices cannot stand as written, when they do not all have
+    the same bars: barlines run through the system, so a voice with a bar more
+    or less puts every later bar of it out against the others. Says which
+    voices differ, not which are wrong -- that is for the print's barlines."""
+    counts = voice_bars(body)
+    if len(set(counts.values())) < 2:
+        return None
+    (common, most), *rest = Counter(counts.values()).most_common()
+    if rest[0][1] == most:      # no count most voices share: name them all
+        said = ", ".join(f"{v} {n}" for v, n in counts.items())
+    else:
+        said = ", ".join(f"{v} {n}" for v, n in counts.items() if n != common) + f", the others {common}"
+    return (f"the voices have different bars: {said} -- every voice needs "
+            "the bars the print shows here (count its barlines), or its later bars shift")
 
 
 def renumber(blocks: list[Block]) -> None:
@@ -328,7 +352,11 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
             if status != "corrected":
                 flags += [_flag(SYSTEM_NO.sub("", w), "read", p["voices"]) for w in piece["warn"]
                           if system_no(w) == i]
-            flags += [_flag(SYSTEM_NO.sub("", w), "check", p["voices"]) for w in struct if system_no(w) == i]
+            odd = uneven(b.body)
+            if odd:
+                flags.append(_flag(odd, "check", p["voices"]))
+            flags += [_flag(SYSTEM_NO.sub("", w), "check", p["voices"]) for w in struct
+                      if system_no(w) == i and not (odd and WRITTEN_BARS.search(w))]
             for w in carry:
                 bm = AT_BAR.match(w)
                 if bm and a <= int(bm.group(1)) <= z:
@@ -340,7 +368,7 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
                 flags.append(_flag("reviewed on another read -- look again", "layout", []))
             where = shown.get(sid)
             systems.append({"id": sid, "k": i, "page": int(sid.split(".")[0]), "bars": [a, z],
-                            "status": status, "flags": flags, "read": rb.body, "text": b.body,
+                            "status": status, "uneven": bool(odd), "flags": flags, "read": rb.body, "text": b.body,
                             "original": geometry(where) if where else None})
         pieces.append({"n": p["n"], "title": p["title"], "voices": p["voices"], "include": p["include"],
                        "pages": p["pages"], "broken": broken, "systems": systems})
@@ -349,7 +377,7 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
     return {"pieces": pieces, "counts": {
         "systems": len(every), "reviewed": sum(1 for s in every if s["status"]),
         "corrected": sum(1 for s in every if s["status"] == "corrected"),
-        "flagged": len(flagged), "flagged_open": sum(1 for s in flagged if not s["status"])}}
+        "flagged": len(flagged), "flagged_open": sum(1 for s in flagged if not s["status"] or s["uneven"])}}
 
 
 def find(out: Path, plan: dict[str, Any], sid: str) -> tuple[dict[str, Any], int]:
@@ -424,6 +452,9 @@ def notation(out: Path, plan: dict[str, Any], sid: str, body: str | None = None)
     if z < a:
         raise ValueError("no bars: every voice line ends its bars with |")
     problems = [SYSTEM_NO.sub("", w) for w in struct if system_no(w) == i]
+    odd = uneven(split(text)[1][i - 1].body)
+    if odd:      # Gradus measures them against the longest voice, which may be the wrong one
+        problems = [odd, *(p for p in problems if not WRITTEN_BARS.search(p))]
     problems += [w for w in carry if (bm := AT_BAR.match(w)) and a <= int(bm.group(1)) <= z]
     try:
         mei = mei_of(text)
@@ -473,6 +504,9 @@ def mark(out: Path, plan: dict[str, Any], sid: str, action: str, read: str, body
         if body.strip("\n") == current:
             marks[sid] = {"status": "accepted", "read": current, "at": stamp}
         else:
+            odd = uneven(body)
+            if odd:   # it compiles, and shifts the voice's every later bar: never right
+                raise ValueError(f"not saved: {odd}")
             notation(out, plan, sid, body)           # parses, has every voice, compiles -- or says why not
             marks[sid] = {"status": "corrected", "read": current, "text": body.strip("\n"), "at": stamp}
     elif action == "reopen":

@@ -196,3 +196,40 @@ def test_two_syllables_under_one_note_are_an_elision():
     text = work_file([SystemRead(1, toks)], ["S"], "t", [])
     lyr = text.splitlines()[text.splitlines().index(next(x for x in text.splitlines() if x.startswith("S:"))) + 1]
     assert lyr == "> ri- e‿e-"
+
+
+def test_a_barline_too_many_in_one_voice_is_dropped_not_an_empty_bar_given_to_the_others():
+    # three voices read two breve bars; the lowest read a stroke across its staff
+    # (a watermark) as a barline inside its second bar: 2 + 6 quarters, not two bars
+    full = ["n.4", "d.B", "bar", "n.3", "d.B", "bar"]
+    toks = [["clef.G2", "key.0", "time.2/1", *full] for _ in range(3)]
+    toks.append(["clef.G2", "key.0", "time.2/1", "n.4", "d.B", "bar", "n.3", "d.2", "bar",
+                 "n.3", "d.2", "dot", "n.3", "d.4", "n.3", "d.2", "bar"])
+    warn: list[str] = []
+    text = work_file([SystemRead(10, toks)], ["A", "B", "C", "D"], "t", warn)
+    assert "## 1 (bars 10-11)" in text
+    assert voice_line(text, "A").split() == ["A:", "b4/0", "|", "a4", "|"]
+    assert voice_line(text, "D").split() == ["D:", "b4/0", "|", "a4/2", "a4/2.", "a4/4", "a4/2", "|"]
+    assert warn == ["system 1: D has 3 bars, others 2: a barline too many, bar 11 read on into the next"]
+
+
+def test_the_barline_dropped_is_the_one_after_a_short_bar():
+    # 8 | 8 | 4 | 8 for three full bars: the stroke came after the short bar (and
+    # a dot of it read as a note) -- the full bar before it keeps its barline
+    full = ["n.4", "d.B", "bar"] * 3
+    toks = [["clef.G2", "key.0", "time.2/1", *full] for _ in range(2)]
+    toks.append(["clef.G2", "key.0", "time.2/1", "n.4", "d.B", "bar", "n.5", "d.B", "bar",
+                 "n.3", "d.1", "bar", "n.2", "d.1", "n.6", "d.1", "bar"])
+    warn: list[str] = []
+    text = work_file([SystemRead(1, toks)], ["A", "B", "C"], "t", warn)
+    assert voice_line(text, "C").split() == ["C:", "b4/0", "|", "c5", "|", "a4/1", "g4", "|"]
+    assert warn[0].endswith("bar 3 read on into the next")
+
+
+def test_a_tie_in_bar_counts_keeps_the_longer_voices():
+    toks = [["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar", "n.4", "d.1", "bar"],
+            ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar"]]
+    warn: list[str] = []
+    text = work_file([SystemRead(1, toks)], ["A", "B"], "t", warn)
+    assert voice_line(text, "B").split() == ["B:", "b4/1", "|", "r/1", "|"]
+    assert "system 1: B has 1 bars, others 2" in warn

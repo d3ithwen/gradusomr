@@ -319,3 +319,13 @@ def test_a_system_spaced_unlike_the_pattern_gets_its_staff_back_by_its_own_spaci
     run = [St(top=t, space=14.0) for t in (500.0, 690.0, 880.0)]
     assert [round(t) for t in _own_spacing(run, 4, offs, [])] == [1070]
     assert [round(t) for t in _own_spacing(run, 4, offs, [St(top=1075.0, space=14.0)])] == [310]
+
+
+def test_a_system_counts_the_bars_most_voices_read_so_later_systems_keep_their_numbers() -> None:
+    from gradusomr.collection import system_bars
+
+    two = ["clef.G2", "n.4", "d.B", "bar", "n.4", "d.B", "bar"]
+    three = ["clef.G2", "n.4", "d.B", "bar", "n.4", "d.2", "bar", "n.4", "d.2", "dot", "n.4", "d.4", "n.4", "d.2", "bar"]
+    assert system_bars([two, two, two, three]) == 2       # a barline too many in one voice
+    assert system_bars([two, three]) == 3                  # no majority: the longer, as before
+    assert system_bars([]) == 0

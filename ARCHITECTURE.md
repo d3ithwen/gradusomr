@@ -76,6 +76,19 @@ voice (a sign it missed); either is written as an inline `meter:` at that
 barline. All voices agreeing on ONE odd bar is not enough: a homophonic bar is
 easily misread alike in every voice (two SEILS pieces failed that way).
 
+A system has the bars most of its voices read (a tie keeps the longer), and
+the collection numbers bars the same way (`decode.bar_count`). Barlines run
+through a system, so a voice with a bar more read a barline that is not
+there: Donemus's watermark crosses the lowest staff of a page's last system,
+and Lector took its diagonal for a barline three times in the Amour mass.
+That barline is dropped where the two bars it parts best make one: closest
+to the bar's length together, preferring a short bar before it, since a
+barline after a full bar is a real one. Until 2026-11-08 the longest voice
+won, and every other voice got an empty bar. That put the whole system a bar
+out against the print, and a correction of the one voice that was right then
+misaligned the rest of the piece. SEILS rescores the same (99.39%), and Le
+Jeune reads the same.
+
 Why one network and not several: the reading problem here is one staff of
 monophonic vocal music at a time; the decomposition that matters — layout,
 reading, music logic, checking — is already a pipeline, and only the reading
@@ -384,9 +397,15 @@ piece's work file.
   description says how much was proofread.
 - **Checks on a correction.** It must name every voice of the piece, parse,
   and compile. If Gradus still finds a bar that does not add up, the view
-  shows it and asks before saving. If that bar also stops the piece
+  lists the problems and asks before saving. If that bar also stops the piece
   compiling, the system's own problems are given as the reason; text2music
   only trips on it later in the piece.
+- **Voices with different bars are refused.** Such a system compiles, but it
+  shifts every later bar of the odd voices. Gradus measures the voices
+  against the longest one, which may be the wrong one, so the review names
+  the voices that differ and leaves the right count to the print
+  (`review.uneven`). A reviewed system that still differs (a mark from
+  before) goes back into "Flagged, to review".
 
 On Le Jeune, 157 of 208 systems are flagged (423 decoder warnings, 27
 layout notes, 1 carried accidental). The structure check finds nothing,

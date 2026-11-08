@@ -176,3 +176,27 @@ def test_a_correction_is_checked_and_engraved_before_it_is_kept(tmp_path) -> Non
     assert 'data-id="m3"' in shown["svg"] and 'data-id="m4"' in shown["svg"] and 'data-id="m5"' not in shown["svg"]
     rv.mark(tmp_path, plan, "1.2", "correct", read, fixed)
     assert rv.load(tmp_path)["1.2"] | {"at": None} == {"status": "corrected", "read": read, "text": fixed, "at": None}
+
+
+def test_voices_with_different_bars_are_named_and_never_saved(tmp_path) -> None:
+    assert rv.voice_bars("S: c4/1 | d4 |\n> la la\nB: c3/1 |") == {"S": 2, "B": 1}
+    assert rv.uneven("S: c4/1 | d4 |\nB: c3/1 | d3 |") is None
+    assert rv.uneven("S: c4/1 | d4 |\nA: e4/1 | f4 |\nB: c3/1 |") == (
+        "the voices have different bars: B 1, the others 2 -- every voice needs the bars the print "
+        "shows here (count its barlines), or its later bars shift")
+    if not (gradus_server() / "app" / "music" / "text2music.py").exists():
+        pytest.skip("needs the Gradus checkout (text2music)")
+    pytest.importorskip("verovio")
+    from gradusomr.paths import use_gradus
+
+    use_gradus()
+    plan = _print(tmp_path)
+    read = _block(tmp_path, plan, "1.2")
+    # S given a third bar: it compiles, and would put S a bar out for the rest of the piece
+    more = read.replace("b4/2 r/2 |", "b4/2 r/2 | b4/1 |")
+    shown = rv.notation(tmp_path, plan, "1.2", more)
+    assert shown["problems"][0].startswith("the voices have different bars: S 3, B 2 -- ")
+    assert not any("bars written" in p for p in shown["problems"])     # Gradus's, measured on the longest
+    with pytest.raises(ValueError, match="not saved: the voices have different bars"):
+        rv.mark(tmp_path, plan, "1.2", "correct", read, more)
+    assert "1.2" not in rv.load(tmp_path)

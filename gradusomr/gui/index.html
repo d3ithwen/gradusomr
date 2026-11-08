@@ -556,7 +556,8 @@ function rvItems() {
   return out;
 }
 function rvShown(it) {
-  if (R.filter === 'open') return it.s.flags.length > 0 && !it.s.status;
+  // a reviewed system whose voices still differ in bars is not done: it shifts the rest of the piece
+  if (R.filter === 'open') return (it.s.flags.length > 0 && !it.s.status) || it.s.uneven;
   if (R.filter === 'todo') return !it.s.status;
   return true;
 }
@@ -566,7 +567,7 @@ function rvCounts() {
   // a corrected system was wrong as read, though its correction leaves no flag
   const all = R.q.pieces.flatMap(pc => pc.systems), flagged = all.filter(s => s.flags.length || s.status === 'corrected');
   return { systems: all.length, reviewed: all.filter(s => s.status).length, corrected: all.filter(s => s.status === 'corrected').length,
-           flagged: flagged.length, open: flagged.filter(s => !s.status).length };
+           flagged: flagged.length, open: flagged.filter(s => !s.status || s.uneven).length };
 }
 function rvImg(id) { return `/api/original?name=${encodeURIComponent(S.current)}&system=${id}&v=${S.p.version}`; }
 function rvScoreOf(s) {
@@ -644,7 +645,7 @@ function rvListPane() {
     if (it.pc !== last) { pane.append(el('div', { class: 'grp', title: it.pc.title, text: `${it.pc.n} · ${it.pc.title}` })); last = it.pc; }
     const s = it.s;
     pane.append(el('div', { class: 'rv-item' + (s.id === R.cur ? ' on' : ''), onclick: () => rvGo(s.id), title: s.flags.map(f => f.text).join('\n') },
-      el('span', { class: 'dot ' + (s.status || (s.flags.length ? 'flag' : '')) }),
+      el('span', { class: 'dot ' + (s.uneven ? 'flag' : s.status || (s.flags.length ? 'flag' : '')) }),
       el('span', { text: `p. ${s.id}` }),
       el('span', { class: 'm', text: (s.flags.length ? `${s.flags.length} ⚑ · ` : '') + `b. ${s.bars[0]}–${s.bars[1]}` })));
   }
@@ -832,8 +833,8 @@ async function rvSave() {
   const it = rvFind(R.cur), ta = $('#rvText');
   if (!it || !ta || !R.edit) return;
   const s = it.s, text = ta.value;
-  const known = R.edit.result && R.edit.text === text && !R.edit.error ? R.edit.result.problems.length : 0;
-  if (known && !confirm(`Gradus still finds ${known} problem${known > 1 ? 's' : ''} in this system. Save it anyway?`)) return;
+  const known = R.edit.result && R.edit.text === text && !R.edit.error ? R.edit.result.problems : [];
+  if (known.length && !confirm(`Gradus still finds in this system:\n\n${known.map(p => '• ' + p).join('\n')}\n\nSave it anyway?`)) return;
   await act(async () => {
     const r = await api('/api/review', { name: S.current, system: s.id, action: 'correct', read: s.read, text });
     await rvRefreshPiece(it.pc.n);

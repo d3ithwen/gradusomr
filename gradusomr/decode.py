@@ -9,7 +9,10 @@ to learn it:
   and is written on EVERY note it affects (text2music never carries one);
 - editorial ficta stay ficta: `f(#)4`, never folded into the note;
 - a tie makes the next note a hold (`-`), which takes no syllable;
-- a whole-bar rest gets the bar's length, measured from the other voices.
+- a whole-bar rest gets the bar's length, measured from the other voices;
+- a system has the bars most of its voices read: a voice with a barline too
+  many (a stroke across its staff, a watermark) has it dropped where the two
+  bars it parts best make one, and never gives the others an empty bar.
 
     blocks = [SystemRead(first_bar, [[tokens of staff 1], [tokens of staff 2], ...]), ...]
     text = work_file(blocks, voices=["Canto", ...], title="...")
@@ -394,6 +397,59 @@ def fit_bar(bar: Bar, q: Fraction) -> tuple[Bar, Fraction]:
     return out, max(Fraction(0), q - out.quarters)
 
 
+def bar_count(counts: list[int]) -> int:
+    """The bars of a system whose voices read `counts` bars: what most of them
+    read, a tie the longer. Whoever numbers bars counts them so (`even_bars`)."""
+    tally = Counter(counts)
+    if not tally:
+        return 0
+    most = max(tally.values())
+    return max(n for n, k in tally.items() if k == most)
+
+
+def even_bars(staves: list[list[Bar]], where: str, first_bar: int, voices: list[str],
+              warn: list[str]) -> list[list[Bar]]:
+    """A system's voices held to the bar count most of them read (a tie keeps
+    the longer). Barlines run through a system, so a voice with more bars read
+    a barline that is not there: the two bars it parts are read as one, where
+    they make the bar the other voices fill best -- not an empty bar given to
+    every other voice, which puts the whole system (and every later system's
+    bar numbers) a bar out. A voice with fewer bars is filled at the end, as
+    before (`work_file`)."""
+    if len({len(s) for s in staves}) < 2:
+        return staves
+    nbars = bar_count([len(s) for s in staves])
+    out: list[list[Bar]] = []
+    for k, s in enumerate(staves):
+        if len(s) <= nbars:
+            out.append(s)
+            continue
+        others = Counter(b.quarters for i, t in enumerate(staves) if i != k
+                         for b in t if not b.whole_rest and b.quarters > 0)
+        q = others.most_common(1)[0][0] if others else None
+        s = list(s)
+        name = voices[k] if k < len(voices) else f"staff {k + 1}"
+        while len(s) > nbars:
+            j = min(range(len(s) - 1), key=lambda j: _join_cost(s[j], s[j + 1], q))
+            warn.append(f"{where}: {name} has {len(s)} bars, others {nbars}: a barline too many, "
+                        f"bar {first_bar + j} read on into the next")
+            s[j:j + 2] = [Bar(s[j].events + s[j + 1].events, s[j + 1].barline)]
+        out.append(s)
+    return out
+
+
+def _join_cost(a: Bar, b: Bar, q: Fraction | None) -> tuple[int, Fraction, bool, Fraction]:
+    """How badly two neighbouring bars make one: (a whole-bar rest or a double
+    or repeat barline between them, how far they miss the bar together, whether
+    the first is already full -- a barline after a full bar is a real one --,
+    minus how far each misses it alone)."""
+    hard = int(a.whole_rest or b.whole_rest) + int(a.barline not in ("bar", ""))
+    if q is None:
+        return hard, a.quarters + b.quarters, False, Fraction(0)
+    return (hard, abs(a.quarters + b.quarters - q), a.quarters >= q,
+            -(abs(a.quarters - q) + abs(b.quarters - q)))
+
+
 IMPLICIT_RUN = 3   # bars in a row that every voice fills alike with a new length: a time sign not read
 
 
@@ -481,7 +537,8 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
     warn = warnings if warnings is not None else []
     nst = max((len(b.staves) for b in blocks), default=0)
     voices = voices or DEFAULT_VOICES.get(nst, [f"V{k + 1}" for k in range(nst)])
-    parsed = [[parse_tokens(t) for t in b.staves] for b in blocks]
+    parsed = [even_bars([parse_tokens(t) for t in b.staves], f"system {n}", b.first_bar,
+                        voices, warn) for n, b in enumerate(blocks, 1)]
     # header from the first system: clefs, signature, meter
     states = [VoiceState() for _ in range(nst)]
     clefs, key, time_tok = [], "key.0", None

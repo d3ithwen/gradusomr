@@ -54,7 +54,7 @@ from typing import Any
 
 import numpy as np
 
-from gradusomr.decode import DEFAULT_VOICES, SystemRead, parse_tokens, work_file
+from gradusomr.decode import DEFAULT_VOICES, SystemRead, bar_count, parse_tokens, work_file
 from gradusomr.layout_fit import lines_at, systems_of
 from gradusomr.paths import runs_dir, use_gradus
 
@@ -542,8 +542,13 @@ def _blocks(systems: list[Sys], reads: dict[str, list[list[str]]]) -> list[Syste
     for s in systems:
         staves = reads.get(s.id, [[] for _ in range(s.count)])
         blocks.append(SystemRead(bar, staves))
-        bar += max((len(parse_tokens(t)) for t in staves), default=0)
+        bar += system_bars(staves)
     return blocks
+
+
+def system_bars(staves: list[list[str]]) -> int:
+    """A system's bars as the decoder writes them (what most voices read)."""
+    return bar_count([len(parse_tokens(t)) for t in staves])
 
 
 def write_piece(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]], title: str) -> tuple[str, list[str]]:
@@ -568,7 +573,7 @@ def _count(p: Piece, run: list[Sys], reads: dict[str, list[list[str]]]) -> None:
     p.pages = _pages(run)
     p.incipit = incipit(text)
     p.meter, p.clefs = _header(text, "meter"), _header(text, "clefs")
-    p.bars = sum(max((len(parse_tokens(t)) for t in reads.get(s.id, [])), default=0) for s in run)
+    p.bars = sum(system_bars(reads.get(s.id, [])) for s in run)
     p.notes = []
     if p.staves > MAX_VOICES:
         p.notes.append(f"{p.staves} voices: text2music takes at most {MAX_VOICES} -- not importable as it stands")
