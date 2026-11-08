@@ -4,6 +4,8 @@ read, for import into Gradus as ONE collection.
     python -m gradusomr.collection plan PRINT.pdf --out DIR [--clean] [--pages 7-69]
         [--title "Missa Amour au cueur"] [--composer "Jean Guyot de Chatelet"]
     python -m gradusomr.collection build DIR      # after reviewing DIR/plan.json
+    python -m gradusomr.collection views DIR      # page views for a plan made before they were stored
+    python -m gradusomr.gui                       # the same in a window: propose, review, build, import
 
 plan:
 1. SYSTEMS -- every system of every page: Gradus's staves, grouped by what
@@ -361,6 +363,30 @@ def _pages(systems: list[Sys]) -> str:
     return str(a) if a == b else f"{a}-{b}"
 
 
+def _count(p: Piece, run: list[Sys], reads: dict[str, list[list[str]]]) -> None:
+    """What a piece's systems hold: pages, incipit, meter, clefs, bars, notes."""
+    text, warn = write_piece(p, run, reads, p.title)
+    p.pages = _pages(run)
+    p.incipit = incipit(text)
+    p.meter, p.clefs = _header(text, "meter"), _header(text, "clefs")
+    p.bars = sum(max((len(parse_tokens(t)) for t in reads.get(s.id, [])), default=0) for s in run)
+    p.notes = []
+    if p.staves > MAX_VOICES:
+        p.notes.append(f"{p.staves} voices: text2music takes at most {MAX_VOICES} -- not importable as it stands")
+    if warn:
+        p.notes.append(f"{len(warn)} decoder warnings (its warnings.txt)")
+
+
+def _name(text: str, mass: bool) -> str | None:
+    """A piece's title from its incipit: the Ordinary's name in a mass. A
+    section printed apart (fewer voices) is filed as Gradus files the
+    Palestrina masses' sections: "Sanctus (Pleni sunt caeli)"."""
+    h = ordinary(text) if mass else None
+    if h:
+        return h[1] if h[0] == h[1] else f"{h[0]} ({h[1]})"
+    return text or None
+
+
 def propose(systems: list[Sys], reads: dict[str, list[list[str]]], collection_title: str
             ) -> tuple[list[Piece], str]:
     """The pieces, and the collection's kind: "mass" when its pieces open the Ordinary."""
@@ -373,15 +399,9 @@ def propose(systems: list[Sys], reads: dict[str, list[list[str]]], collection_ti
         s0 = run[0]
         p = Piece(n, f"Piece {n}", s0.id, run[-1].id, s0.count, voice_names(s0.groups, s0.count),
                   _pages(run), why=why)
-        text, warn = write_piece(p, run, reads, p.title)
-        p.incipit = incipit(text)
-        p.meter, p.clefs = _header(text, "meter"), _header(text, "clefs")
-        p.bars = sum(max((len(parse_tokens(t)) for t in reads.get(s.id, [])), default=0) for s in run)
+        _count(p, run, reads)
         if p.staves > MAX_VOICES:
             p.include = False
-            p.notes.append(f"{p.staves} voices: text2music takes at most {MAX_VOICES} -- not importable as it stands")
-        if warn:
-            p.notes.append(f"{len(warn)} decoder warnings (see pieces/{n:02d}/warnings.txt)")
         for k, swhy in secs:
             if i <= k < j:
                 p.sections.append({"at": systems[k].id, "why": swhy})
@@ -389,13 +409,8 @@ def propose(systems: list[Sys], reads: dict[str, list[list[str]]], collection_ti
     # names: the Ordinary's when the pieces open it, else the incipit
     hits = [ordinary(p.incipit) for p in pieces]
     mass = sum(1 for h in hits if h and h[0] == h[1]) >= 2
-    for p, h in zip(pieces, hits):
-        if mass and h:
-            # a section printed apart (fewer voices) is filed as Gradus files the
-            # Palestrina masses' sections: "Sanctus (Pleni sunt caeli)"
-            p.title = h[1] if h[0] == h[1] else f"{h[0]} ({h[1]})"
-        elif p.incipit:
-            p.title = p.incipit
+    for p in pieces:
+        p.title = _name(p.incipit, mass) or p.title
     if mass:
         for p in pieces:
             for sec in p.sections:
@@ -414,22 +429,52 @@ def reads_text(at: str, systems: list[Sys], reads: dict[str, list[list[str]]], p
 
 
 # --- 5. write --------------------------------------------------------------------
+# a piece's colour on the page maps; no grey, which marks a piece left out
 COLOURS = [(31, 119, 180), (255, 127, 14), (44, 160, 44), (214, 39, 40), (148, 103, 189),
-           (140, 86, 75), (227, 119, 194), (127, 127, 127), (188, 189, 34), (23, 190, 207)]
+           (140, 86, 75), (227, 119, 194), (0, 128, 128), (188, 189, 34), (23, 190, 207)]
 
 
-def page_map(path: Path, images: dict[int, Any], systems: list[Sys], pieces: list[Piece], cols: int = 10) -> None:
+VIEW_H = 1100      # px: the height of the stored page views (pages/pNNN.jpg)
+
+
+def save_views(out: Path, images: dict[int, Any], systems: list[Sys]) -> dict[str, list[float]]:
+    """Every page as a small image, `pages/pNNN.jpg`, and each system's box on
+    its page as fractions of the page: {system id: [left, top, right, bottom]}.
+    The page map and the GUI draw from these, so a plan edited later is drawn
+    again without the print."""
+    d = out / "pages"
+    d.mkdir(parents=True, exist_ok=True)
+    for no, img in images.items():
+        w, h = img.size
+        img.convert("L").resize((max(1, round(w * VIEW_H / h)), VIEW_H)).save(d / f"p{no:03d}.jpg", quality=85)
+    boxes: dict[str, list[float]] = {}
+    for s in systems:
+        w, h = images[s.page].size
+        top = max(0.0, s.staves[0].top - 1.5 * s.sp)
+        bot = min(float(h), s.staves[-1].bottom + 1.5 * s.sp)
+        boxes[s.id] = [round(min(st.x0 for st in s.staves) / w, 4), round(top / h, 4),
+                       round(max(st.x1 for st in s.staves) / w, 4), round(bot / h, 4)]
+    return boxes
+
+
+def owners(plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """{system id: the piece it belongs to}."""
+    ids = [s["id"] for s in plan["systems"]]
+    out: dict[str, dict[str, Any]] = {}
+    for p in plan["pieces"]:
+        for sid in ids[ids.index(p["first"]): ids.index(p["last"]) + 1]:
+            out[sid] = p
+    return out
+
+
+def page_map(path: Path, views: dict[int, Any], plan: dict[str, Any], cols: int = 10) -> None:
+    """Every page, each system outlined in its piece's colour (grey: left out)."""
     from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415
 
-    ids = [s.id for s in systems]
-    owner: dict[str, Piece] = {}
-    for p in pieces:
-        for s in systems[ids.index(p.first): ids.index(p.last) + 1]:
-            owner[s.id] = p
-    pages = sorted(images)
-    w0, h0 = images[pages[0]].size
-    scale = 200 / h0
-    tw, th = int(w0 * scale), 200
+    owner = owners(plan)
+    pages = sorted(views)
+    w0, h0 = views[pages[0]].size
+    tw, th = int(w0 * 200 / h0), 200
     rows = (len(pages) + cols - 1) // cols
     sheet = Image.new("RGB", (cols * (tw + 6), rows * (th + 22)), "white")
     draw = ImageDraw.Draw(sheet)
@@ -440,18 +485,102 @@ def page_map(path: Path, images: dict[int, Any], systems: list[Sys], pieces: lis
         font = big = ImageFont.load_default()
     for k, no in enumerate(pages):
         x, y = (k % cols) * (tw + 6) + 3, (k // cols) * (th + 22) + 3
-        sheet.paste(images[no].convert("RGB").resize((tw, th)), (x, y))
+        sheet.paste(views[no].convert("RGB").resize((tw, th)), (x, y))
         draw.text((x + 2, y + th + 2), f"p. {no}", fill=(60, 60, 60), font=font)
-        for s in (s for s in systems if s.page == no):
-            p = owner.get(s.id)
-            col = COLOURS[(p.n - 1) % len(COLOURS)] if p else (0, 0, 0)
-            top = s.staves[0].top - 1.5 * s.sp
-            bot = s.staves[-1].bottom + 1.5 * s.sp
-            box = (x + 2, y + top * scale, x + tw - 2, y + bot * scale)
-            draw.rectangle(box, outline=col if p and p.include else (170, 170, 170), width=3)
-            if p and s.id == p.first:
-                draw.text((x + 6, y + top * scale - 2), str(p.n), fill=col, font=big)
+        for s in plan["systems"]:
+            if int(s["id"].split(".")[0]) != no or "box" not in s:
+                continue
+            p = owner.get(s["id"])
+            col = COLOURS[(p["n"] - 1) % len(COLOURS)] if p else (0, 0, 0)
+            top, bot = s["box"][1] * th, s["box"][3] * th
+            draw.rectangle((x + 2, y + top, x + tw - 2, y + bot), outline=col if p and p["include"] else (170, 170, 170),
+                           width=3)
+            if p and s["id"] == p["first"]:
+                draw.text((x + 6, y + top - 2), str(p["n"]), fill=col, font=big)
     sheet.save(path)
+
+
+def load_views(out: Path) -> dict[int, Any]:
+    from PIL import Image  # noqa: PLC0415
+
+    return {int(f.stem[1:]): Image.open(f) for f in sorted((out / "pages").glob("p*.jpg"))}
+
+
+def save_plan(out: Path, plan: dict[str, Any]) -> None:
+    """plan.json, pagemap.md and (with page views) pagemap.png, as the plan now stands."""
+    (out / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "pagemap.md").write_text(pagemap_md(plan), encoding="utf-8")
+    views = load_views(out)
+    if views and all("box" in s for s in plan["systems"]):
+        page_map(out / "pagemap.png", views, plan)
+
+
+# --- re-cutting a plan by hand (the GUI) ----------------------------------------------
+def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
+    """The plan with its pieces beginning at `starts` (system ids). A piece
+    keeps what the user set (title, include, voices) where it still starts at
+    the same system; a new one is named from its text. A piece start dropped
+    becomes a section of the piece before. Raises ValueError where a piece
+    would hold systems of different staff counts."""
+    systems = _systems_from_plan(plan)
+    ids = [s.id for s in systems]
+    unknown = [s for s in starts if s not in ids]
+    if unknown:
+        raise ValueError(f"not systems of this print: {', '.join(unknown)}")
+    starts = sorted(set(starts) | {ids[0]}, key=ids.index)
+    reads = json.loads((out / "reads.json").read_text(encoding="utf-8"))
+    by_first = {p["first"]: p for p in plan["pieces"]}
+    sections = {sec["at"]: sec for p in plan["pieces"] for sec in p["sections"]}
+    # the sections the plan found, kept so a section split off and joined again is itself again
+    found = plan.get("found_sections") or dict(sections)
+    for p in plan["pieces"]:
+        if p["first"] not in starts:     # joined to the piece before: now a section of it
+            sections[p["first"]] = found.get(p["first"]) or {
+                "at": p["first"], "why": "joined to the piece before by hand", "name": p["title"], "title": p["title"]}
+    mass = plan["kind"] == "mass"
+    cut = [ids.index(s) for s in starts] + [len(ids)]
+    pieces: list[dict[str, Any]] = []
+    for n, (i, j) in enumerate(zip(cut, cut[1:]), 1):
+        run = systems[i:j]
+        counts = sorted({s.count for s in run})
+        if len(counts) > 1:
+            raise ValueError(f"systems {run[0].id}–{run[-1].id} have {counts} staves: a piece keeps one number "
+                             "of voices, so it must start where they change")
+        old = by_first.get(run[0].id)
+        p = Piece(n, old["title"] if old else f"Piece {n}", run[0].id, run[-1].id, run[0].count,
+                  old["voices"] if old and old["staves"] == run[0].count else voice_names(run[0].groups, run[0].count),
+                  include=old["include"] if old else run[0].count <= MAX_VOICES,
+                  why=old["why"] if old else "set by hand")
+        _count(p, run, reads)
+        if not old:
+            sec = sections.get(p.first, {})
+            p.title = sec.get("title") or _name(sec.get("name") or p.incipit, mass) or p.title
+        p.sections = [sections[s.id] for s in run[1:] if s.id in sections]
+        pieces.append(p.__dict__)
+    return {**plan, "pieces": pieces, "found_sections": found}
+
+
+def edit(plan: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
+    """The plan with the user's edits: the collection's title, composer and
+    kind; each piece's title and include (by its number)."""
+    plan = {**plan, "pieces": [dict(p) for p in plan["pieces"]]}
+    for key in ("title", "composer", "kind"):
+        if key in changes:
+            plan[key] = changes[key]
+    if plan["kind"] not in ("mass", "collection"):
+        raise ValueError(f"kind must be mass or collection, not {plan['kind']!r}")
+    by_n = {p["n"]: p for p in plan["pieces"]}
+    for ch in changes.get("pieces", []):
+        p = by_n.get(ch.get("n"))
+        if p is None:
+            raise ValueError(f"no piece {ch.get('n')}")
+        if "title" in ch:
+            if not str(ch["title"]).strip():
+                raise ValueError(f"piece {p['n']} needs a title")
+            p["title"] = str(ch["title"]).strip()
+        if "include" in ch:
+            p["include"] = bool(ch["include"])
+    return plan
 
 
 def pagemap_md(plan: dict[str, Any]) -> str:
@@ -500,23 +629,45 @@ def plan_main(a: argparse.Namespace) -> int:
     reads = read_segments(lay, segs, pr, out, ckpt, a.device, log)
     title = a.title or _pdf_title(pdf)
     pieces, kind = propose(systems, reads, title)
+    boxes = save_views(out, images, systems)
     plan = {
-        "source": str(pdf), "clean": a.clean, "pages": a.pages,
+        "source": str(pdf.resolve()), "clean": a.clean, "pages": a.pages,
         "title": title, "composer": a.composer, "kind": kind,
         "front_matter": empty,
         "systems": [{"id": s.id, "staves": s.count, "found": len(s.staves),
-                     "groups": s.groups, "indent": g["indent"]}
+                     "groups": s.groups, "indent": g["indent"], "box": boxes[s.id]}
                     for s, g in zip(systems, signals(systems, reads))],
         "pieces": [p.__dict__ for p in pieces],
         "log": log,
     }
-    (out / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "reads.json").write_text(json.dumps(reads, ensure_ascii=False), encoding="utf-8")
-    page_map(out / "pagemap.png", images, systems, pieces)
-    (out / "pagemap.md").write_text(pagemap_md(plan), encoding="utf-8")
+    save_plan(out, plan)
     write_works(out, plan, systems, reads)
     print(pagemap_md(plan))
     print(f"wrote {out / 'plan.json'}, {out / 'pagemap.md'}, {out / 'pagemap.png'}")
+    return 0
+
+
+def views_main(a: argparse.Namespace) -> int:
+    """Page views and system boxes for a plan made before they were stored:
+    the systems are found again (no reading) and must be the plan's."""
+    use_gradus()
+    from scripts.omr import layout as lay  # noqa: PLC0415
+
+    out: Path = a.dir
+    plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
+    pdf = Path(plan["source"])
+    pr = Print(pdf, lay.parse_pages(plan["pages"]) or _all_pages(pdf))
+    if plan["clean"]:
+        pr.cleaned = {p: out / "clean" / f"{pdf.stem}-p{p:02d}.png" for p in pr.pages}
+    systems, _, images = find_systems(lay, pr)
+    if [s.id for s in systems] != [s["id"] for s in plan["systems"]]:
+        raise SystemExit("the systems found now are not the plan's -- make the plan again")
+    boxes = save_views(out, images, systems)
+    for s in plan["systems"]:
+        s["box"] = boxes[s["id"]]
+    save_plan(out, plan)
+    print(f"wrote {len(images)} page views to {out / 'pages'} and {out / 'pagemap.png'}")
     return 0
 
 
@@ -549,10 +700,14 @@ def _systems_from_plan(plan: dict[str, Any]) -> list[Sys]:
 
 def write_works(out: Path, plan: dict[str, Any], systems: list[Sys] | None = None,
                 reads: dict[str, list[list[str]]] | None = None) -> list[tuple[dict[str, Any], Path]]:
-    """One work file per piece of the plan: pieces/NN-slug/work.txt."""
+    """One work file per piece of the plan: pieces/NN-slug/work.txt (the
+    folder is written afresh: a piece re-cut must not leave its old files)."""
+    import shutil  # noqa: PLC0415
+
     systems = systems or _systems_from_plan(plan)
     reads = reads if reads is not None else json.loads((out / "reads.json").read_text(encoding="utf-8"))
     ids = [s.id for s in systems]
+    shutil.rmtree(out / "pieces", ignore_errors=True)
     done = []
     for p in plan["pieces"]:
         if p["first"] not in ids or p["last"] not in ids:
@@ -641,8 +796,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--epoch", default="Renaissance")
     p.add_argument("--license", default="Modern edition: rights with its publisher -- a private transcription for study")
     p.add_argument("--visibility", choices=("PRIVATE", "PUBLIC"), default="PRIVATE")
+    p = sub.add_parser("views", help="page views + system boxes for a plan made before they were stored")
+    p.add_argument("dir", type=Path)
     a = ap.parse_args(argv)
-    return plan_main(a) if a.cmd == "plan" else build_main(a)
+    return {"plan": plan_main, "build": build_main, "views": views_main}[a.cmd](a)
 
 
 if __name__ == "__main__":

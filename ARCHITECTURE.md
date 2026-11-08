@@ -247,6 +247,27 @@ Châtelet), 70 pages, à 8 with sections à 6 and à 4 and an *Agnus Dei* à 12.
   are for the proofreading to look at.
 - SEILS is unchanged at 23318/23460 notes exact (99.39 %).
 
+**The GUI** (`gradusomr/gui/`) runs the same steps in a window. The review is
+the part a CLI did badly: a boundary was a `page.system` string to edit in
+JSON.
+- `plan` now stores the pages as small images (`pages/pNNN.jpg`) and each
+  system's box on its page. So the page map can be drawn again after an edit,
+  without the print: in `pagemap.png`, and live in the GUI.
+- `recut` re-derives the pieces from a list of start systems, with no new
+  reading:
+  - A piece keeps what the user set (title, include) for as long as it
+    starts where it did.
+  - A piece start dropped becomes a section of the piece before; a section
+    split off and joined back is the section it was.
+  - A piece of two staff counts is refused.
+- The server is the standard library's, bound to 127.0.0.1. It answers only
+  requests with its own header and Host, so a web page elsewhere cannot drive
+  it.
+- The long steps run as the same CLI commands, one at a time.
+- The Gradus import pipes the MEI over SSH to the pod and runs
+  `scripts.omr import` there. The reading stays on this PC; the pod only
+  files the scores.
+
 ## Next
 
 - Real scans: the decisive test is a printed edition (the Donemus Marenzio of

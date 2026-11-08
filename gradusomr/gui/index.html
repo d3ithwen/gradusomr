@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gradus OMR</title>
+<style>
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --ink: #1f2328; --muted: #6a6f76; --line: #e2e0db;
+  --accent: #2f5d8a; --accent-ink: #ffffff; --warn: #a15c00; --bad: #b42318; --ok: #2e7d32;
+  --soft: #eef2f6; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.04);
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181c; --panel: #1f2227; --ink: #e6e6e3; --muted: #9aa0a6; --line: #33373e;
+    --accent: #7aa7d6; --accent-ink: #0f1720; --warn: #e0a64a; --bad: #f08a80; --ok: #7cc47f;
+    --soft: #262b33; --shadow: none; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line);
+  background: var(--panel); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+header .sub { color: var(--muted); }
+header .spacer { flex: 1; }
+.pill { border-radius: 999px; padding: 3px 10px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); cursor: pointer; background: transparent; }
+.pill.run { color: var(--accent); border-color: var(--accent); }
+.pill.fail { color: var(--bad); border-color: var(--bad); }
+.pill.done { color: var(--ok); border-color: var(--ok); }
+.layout { display: grid; grid-template-columns: 300px 1fr; gap: 20px; padding: 20px; padding-bottom: 80px; max-width: 1700px; margin: 0 auto; }
+.layout > * { min-width: 0; }
+@media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; box-shadow: var(--shadow); margin-bottom: 16px; }
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+.card h3 { font-size: 14px; margin: 0 0 8px; }
+label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+label.check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
+input[type=text], select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; }
+input[type=text]:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); border-color: var(--accent); }
+button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.link { border: none; background: none; color: var(--accent); padding: 0; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row.end { justify-content: flex-end; }
+.hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+.drop { margin-top: 10px; border: 1.5px dashed var(--line); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); font-size: 12px; }
+.drop.over { border-color: var(--accent); color: var(--accent); background: var(--soft); }
+#projects { list-style: none; padding: 0; margin: 0; }
+#projects li { padding: 9px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+#projects li:hover { background: var(--soft); }
+#projects li.on { background: var(--soft); border-color: var(--line); }
+#projects .t { font-weight: 600; }
+#projects .m { color: var(--muted); font-size: 12px; }
+.empty { color: var(--muted); text-align: center; padding: 60px 20px; }
+.titlebar { display: grid; grid-template-columns: 1fr 260px 150px; gap: 12px; align-items: end; }
+.titlebar input.big { font-size: 20px; font-weight: 600; padding: 6px 9px; }
+@media (max-width: 1100px) { .titlebar { grid-template-columns: 1fr; } }
+.summary { color: var(--muted); margin-top: 10px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; }
+td.num { font-variant-numeric: tabular-nums; }
+td input[type=text] { padding: 5px 7px; }
+tr.off td { color: var(--muted); }
+tr.off td input[type=text] { color: var(--muted); }
+.sw { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: #fff; font-weight: 700; font-size: 12px; }
+.note { font-size: 12px; color: var(--muted); }
+.note.warn { color: var(--warn); }
+.secs { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.map { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.page { margin: 0; }
+.sheet { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.sheet img { display: block; width: 100%; height: auto; }
+.page.blank .sheet { opacity: .55; }
+.box { position: absolute; border: 2.5px solid var(--c); background: color-mix(in srgb, var(--c) 9%, transparent); cursor: pointer; border-radius: 2px; }
+.box:hover { background: color-mix(in srgb, var(--c) 22%, transparent); }
+.box.off { --c: #9a9a9a !important; border-style: dashed; }
+.box .n { position: absolute; left: -2px; top: -2px; transform: translateY(-60%); background: var(--c); color: #fff; font-weight: 700; font-size: 12px; padding: 0 6px; border-radius: 4px; line-height: 18px; }
+.box .s { position: absolute; left: 3px; top: 2px; font-size: 10px; color: var(--c); font-weight: 700; background: rgba(255,255,255,.85); padding: 0 3px; border-radius: 3px; }
+.page figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 1200px) { .grid2 { grid-template-columns: 1fr; } }
+.files { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.files li { padding: 4px 0; border-bottom: 1px dashed var(--line); display: flex; justify-content: space-between; gap: 10px; }
+.files .m { color: var(--muted); white-space: nowrap; }
+.banner { padding: 8px 12px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); font-size: 13px; margin: 10px 0 0; }
+#drawer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); z-index: 6; box-shadow: 0 -4px 16px rgba(0,0,0,.06); }
+#drawer .bar { display: flex; align-items: center; gap: 10px; padding: 8px 20px; cursor: pointer; }
+#drawer .bar b { font-weight: 600; }
+#drawer pre { margin: 0; padding: 10px 20px 14px; height: 260px; overflow: auto; font: 12px/1.45 var(--mono); background: var(--bg); border-top: 1px solid var(--line); white-space: pre-wrap; }
+#drawer.closed pre { display: none; }
+#toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; max-width: 80vw; }
+#toast.on { opacity: .95; }
+#toast.bad { background: var(--bad); color: #fff; }
+#lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 8; padding: 20px; }
+#lightbox.on { display: flex; }
+#lightbox .page { width: min(820px, 90vw); max-height: 94vh; overflow: auto; background: var(--panel); padding: 12px; border-radius: 10px; }
+.saved { font-size: 12px; color: var(--ok); opacity: 0; transition: opacity .3s; }
+.saved.on { opacity: 1; }
+code { font-family: var(--mono); font-size: 12px; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gradus OMR</h1><span class="sub">a print → a Gradus collection</span>
+  <span class="spacer"></span>
+  <button id="jobPill" class="pill" title="Show the log">idle</button>
+</header>
+
+<div class="layout">
+  <aside>
+    <section class="card">
+      <h2>Read a new print</h2>
+      <label for="src">PDF</label>
+      <select id="src"></select>
+      <div id="drop" class="drop">or drop a PDF here</div>
+      <label for="newName">Folder name</label>
+      <input type="text" id="newName" placeholder="e.g. amour">
+      <label for="newTitle">Collection title</label>
+      <input type="text" id="newTitle" placeholder="from the PDF">
+      <label for="newComposer">Composer</label>
+      <input type="text" id="newComposer">
+      <label for="newPages">Pages</label>
+      <input type="text" id="newPages" placeholder="all, or e.g. 7-69">
+      <label class="check"><input type="checkbox" id="newClean"> A scan: clean the pages first</label>
+      <div class="row" style="margin-top:14px"><button id="planBtn" class="primary">Read and propose the split</button></div>
+      <p class="hint">Lector reads every system on the GPU; a 70-page mass takes a few minutes.</p>
+    </section>
+    <section class="card">
+      <h2>Prints</h2>
+      <ul id="projects"></ul>
+    </section>
+  </aside>
+
+  <main id="view"><div class="card empty">Choose a print on the left, or read a new one.</div></main>
+</div>
+
+<div id="drawer" class="closed">
+  <div class="bar" id="drawerBar"><b id="jobLabel">No job yet</b><span id="jobMeta" class="note"></span>
+    <span class="spacer" style="flex:1"></span><button id="stopBtn" style="display:none">Stop</button><span class="note" id="drawerToggle">show log ▴</span></div>
+  <pre id="log"></pre>
+</div>
+<div id="toast"></div>
+<div id="lightbox"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const S = { state: null, p: null, current: null, job: null, lastJob: null };
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'text') e.textContent = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+}
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Gradusomr': '1' }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+let toastTimer;
+function toast(msg, bad = false) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'on' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', bad ? 6000 : 3500);
+}
+async function act(fn) { try { return await fn(); } catch (e) { toast(e.message, true); } }
+
+// --- sidebar ------------------------------------------------------------------
+function slug(name) { return name.replace(/\.pdf$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'print'; }
+
+function renderSide() {
+  const st = S.state;
+  const src = $('#src'), keep = src.value;
+  src.replaceChildren(el('option', { value: '' , text: st.prints.length ? 'Choose a PDF…' : 'No PDFs in scans/ yet' }),
+    ...st.prints.map(p => el('option', { value: p.path, text: p.name })));
+  if ([...src.options].some(o => o.value === keep)) src.value = keep;
+  const ul = $('#projects');
+  ul.replaceChildren(...(st.projects.length ? st.projects.map(p => el('li', { class: p.name === S.current ? 'on' : '', onclick: () => openProject(p.name) },
+    el('div', { class: 't', text: p.title || p.name }),
+    el('div', { class: 'm', text: `${p.name} · ${p.kind} · ${p.included}/${p.pieces} pieces${p.built ? ' · built' : ''}` }))) :
+    [el('li', { class: 'm', text: 'None yet.' })]));
+}
+
+$('#src').addEventListener('change', e => {
+  const opt = e.target.selectedOptions[0];
+  if (opt && opt.value && !$('#newName').value) $('#newName').value = slug(opt.textContent);
+});
+
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => act(async () => {
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  drop.textContent = `copying ${f.name}…`;
+  const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'X-Gradusomr': '1' }, body: f });
+  const j = await r.json();
+  drop.textContent = 'or drop a PDF here';
+  if (!r.ok) throw new Error(j.error);
+  await refresh();
+  $('#src').value = j.path;
+  if (!$('#newName').value) $('#newName').value = slug(f.name);
+  toast(`${f.name} is in scans/`);
+}));
+
+$('#planBtn').addEventListener('click', () => act(async () => {
+  const name = $('#newName').value.trim();
+  const body = { source: $('#src').value, name, title: $('#newTitle').value, composer: $('#newComposer').value,
+                 pages: $('#newPages').value, clean: $('#newClean').checked };
+  if (!body.source) throw new Error('choose a PDF first');
+  if (S.state.projects.some(p => p.name === name)) {
+    if (!confirm(`“${name}” has a plan already. Read the print again and replace it?`)) return;
+    body.replace = true;
+  }
+  S.job = await api('/api/plan', body);
+  S.openWhenDone = name;
+  openDrawer(true); pollJob();
+}));
+
+// --- the project --------------------------------------------------------------
+async function openProject(name, quiet = false) {
+  try { S.p = await api('/api/project?name=' + encodeURIComponent(name)); }
+  catch (e) { if (!quiet) toast(e.message, true); return; }
+  S.current = name; renderSide(); renderProject();
+}
+
+function colourOf(p) { return S.p.colours[(p.n - 1) % S.p.colours.length]; }
+function pageOf(id) { return +id.split('.')[0]; }
+
+function renderProject() {
+  const { plan, built } = S.p;
+  const view = $('#view');
+  const inc = plan.pieces.filter(p => p.include).length;
+  const pages = plan.systems.length ? `pages ${pageOf(plan.systems[0].id)}–${pageOf(plan.systems.at(-1).id)}` : '';
+  const savedTag = el('span', { class: 'saved', id: 'savedTag', text: 'saved' });
+
+  const title = el('input', { type: 'text', class: 'big', value: plan.title || '', 'aria-label': 'Collection title', onchange: e => save({ title: e.target.value }) });
+  const composer = el('input', { type: 'text', value: plan.composer || '', placeholder: 'Composer', onchange: e => save({ composer: e.target.value }) });
+  const kind = el('select', { 'aria-label': 'Kind of collection', onchange: e => save({ kind: e.target.value }) },
+    el('option', { value: 'mass', text: 'A mass (WORK)' }), el('option', { value: 'collection', text: 'A book (DATASET)' }));
+  kind.value = plan.kind;
+
+  view.replaceChildren(
+    el('section', { class: 'card' },
+      el('div', { class: 'titlebar' },
+        el('div', {}, el('label', { text: 'Collection' }), title),
+        el('div', {}, el('label', { text: 'Composer' }), composer),
+        el('div', {}, el('label', { text: 'Kind' }), kind)),
+      el('div', { class: 'summary' },
+        `${plan.pieces.length} pieces, ${inc} to import · ${pages}`,
+        plan.front_matter.length ? ` · no music on p. ${plan.front_matter.join(', ')}` : '', ' ', savedTag),
+      el('div', { class: 'row', style: { marginTop: '10px' } },
+        el('button', { onclick: () => openFile('source'), text: 'Open the PDF' }),
+        el('button', { onclick: () => openFile('folder'), text: 'Open the folder' }))),
+    piecesCard(plan),
+    mapCard(),
+    el('div', { class: 'grid2' }, buildCard(plan, built), importCard(built)));
+}
+
+function piecesCard(plan) {
+  const rows = plan.pieces.map(p => {
+    const notes = [];
+    if (p.why) notes.push(el('div', { class: 'note', text: 'starts here: ' + p.why }));
+    for (const n of p.notes) if (!/decoder warnings/.test(n)) notes.push(el('div', { class: 'note warn', text: n }));
+    if (p.warnings) notes.push(el('div', { class: 'note' }, `${p.warnings} decoder warnings · `,
+      el('button', { class: 'link', onclick: () => openFile('piece', p.n), text: 'open the work file' })));
+    const secs = p.sections.length ? el('div', { class: 'secs', text: 'sections: ' + p.sections.map(s => `${s.name || 'section'} (${s.at})`).join(', ') }) : null;
+    return el('tr', { class: p.include ? '' : 'off' },
+      el('td', {}, el('span', { class: 'sw', style: { background: p.include ? colourOf(p) : '#9a9a9a' }, text: p.n })),
+      el('td', { style: { minWidth: '240px' } },
+        el('input', { type: 'text', value: p.title, 'aria-label': `Title of piece ${p.n}`, onchange: e => save({ pieces: [{ n: p.n, title: e.target.value }] }) }), secs),
+      el('td', { class: 'num', text: p.pages }),
+      el('td', { class: 'num', text: `${p.first}–${p.last}` }),
+      el('td', { class: 'num', text: p.staves }),
+      el('td', { class: 'num', text: p.bars }),
+      el('td', { class: 'num', text: p.meter }),
+      el('td', {}, el('input', { type: 'checkbox', checked: p.include, 'aria-label': `Import piece ${p.n}`, onchange: e => save({ pieces: [{ n: p.n, include: e.target.checked }] }) })),
+      el('td', {}, notes));
+  });
+  return el('section', { class: 'card' },
+    el('h2', { text: 'Pieces' }),
+    el('div', { style: { overflowX: 'auto' } }, el('table', {},
+      el('thead', {}, el('tr', {}, ...['#', 'Title', 'Pages', 'Systems', 'Voices', 'Bars', 'Meter', 'Import', ''].map(h => el('th', { text: h })))),
+      el('tbody', {}, rows))),
+    el('p', { class: 'hint', text: 'Titles and Import save as you change them. To move where a piece starts, click the systems in the page map.' }));
+}
+
+function mapCard() {
+  const { plan, views, pages } = S.p;
+  if (!views) {
+    return el('section', { class: 'card' }, el('h2', { text: 'Page map' }),
+      el('p', { text: 'This plan was made before page views were stored, so the map below is a picture only.' }),
+      el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => act(async () => { S.job = await api('/api/views', { name: S.current }); openDrawer(true); pollJob(); }), text: 'Make page views (about 10 s)' })),
+      el('img', { src: `/files/${S.current}/pagemap.png?v=${S.p.version}`, style: { width: '100%', marginTop: '12px' } }));
+  }
+  const legend = el('div', { class: 'legend' }, plan.pieces.map(p =>
+    el('span', {}, el('i', { style: { background: p.include ? colourOf(p) : '#9a9a9a' } }), `${p.n} ${p.title}`)));
+  const map = el('div', { class: 'map' }, pages.map(no => pageFigure(no, false)));
+  return el('section', { class: 'card' }, el('h2', { text: 'Page map' }),
+    el('p', { class: 'hint', style: { marginTop: 0, marginBottom: '10px' }, text: 'Each system is outlined in its piece’s colour (grey, dashed: not imported). Click a system to start a new piece there; click a piece’s first system to join it to the piece before. Click a page number to see the page large.' }),
+    legend, map);
+}
+
+function pageFigure(no, large) {
+  const { plan } = S.p;
+  const owner = {}, starts = new Set(plan.pieces.map(p => p.first)), secAt = {};
+  const ids = plan.systems.map(s => s.id);
+  for (const p of plan.pieces) {
+    for (const id of ids.slice(ids.indexOf(p.first), ids.indexOf(p.last) + 1)) owner[id] = p;
+    for (const s of p.sections) secAt[s.at] = s;
+  }
+  const systems = plan.systems.filter(s => pageOf(s.id) === no);
+  const sheet = el('div', { class: 'sheet' }, el('img', { src: `/files/${S.current}/pages/p${String(no).padStart(3, '0')}.jpg`, loading: 'lazy', alt: `page ${no}` }));
+  for (const s of systems) {
+    const p = owner[s.id];
+    const [x0, y0, x1, y1] = s.box;
+    const first = starts.has(s.id);
+    const tip = `${s.id} · ${s.staves} staves · ${p ? p.n + ' ' + p.title : ''}\n` +
+      (s.id === ids[0] ? 'The first system always starts a piece.' : first ? 'Click: join this piece to the one before.' : 'Click: start a new piece here.');
+    const box = el('div', { class: 'box' + (p && p.include ? '' : ' off'), title: tip,
+      style: { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%`, '--c': p ? colourOf(p) : '#000' },
+      onclick: () => toggleStart(s.id) });
+    box.style.setProperty('--c', p ? colourOf(p) : '#000');
+    if (first && p) box.append(el('span', { class: 'n', text: p.n }));
+    else if (secAt[s.id]) box.append(el('span', { class: 's', text: '§ ' + (secAt[s.id].name || '') }));
+    sheet.append(box);
+  }
+  const cap = el('figcaption', {},
+    large ? el('span', { text: `p. ${no}` }) : el('button', { class: 'link', text: `p. ${no}`, onclick: () => showLarge(no) }),
+    el('span', { text: systems.length ? `${systems.length} system${systems.length > 1 ? 's' : ''}` : 'no music' }));
+  return el('figure', { class: 'page' + (systems.length ? '' : ' blank') }, sheet, cap);
+}
+
+function showLarge(no) {
+  const lb = $('#lightbox');
+  lb.replaceChildren(pageFigure(no, true));
+  lb.classList.add('on');
+  lb.dataset.page = no;
+}
+$('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox') e.target.classList.remove('on'); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#lightbox').classList.remove('on'); });
+
+async function toggleStart(id) {
+  const plan = S.p.plan;
+  const ids = plan.systems.map(s => s.id);
+  if (id === ids[0]) return toast('The first system always starts a piece.');
+  const starts = plan.pieces.map(p => p.first);
+  const joining = starts.includes(id);
+  const next = joining ? starts.filter(s => s !== id) : [...starts, id];
+  await act(async () => {
+    S.p = await api('/api/cut', { name: S.current, starts: next });
+    renderProject(); renderSide();
+    if ($('#lightbox').classList.contains('on')) showLarge(+$('#lightbox').dataset.page);
+    toast(joining ? `Joined the piece at ${id} to the one before. Click it again to split it off.` : `A new piece starts at ${id}. Click it again to undo.`);
+  });
+}
+
+async function save(changes) {
+  await act(async () => {
+    S.p = await api('/api/save', { name: S.current, ...changes });
+    renderProject(); renderSide();
+    const t = $('#savedTag'); if (t) { t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 1500); }
+  });
+}
+
+function openFile(what, n) { act(() => api('/api/open', { name: S.current, what, n })); }
+
+function buildCard(plan, built) {
+  const epoch = el('input', { type: 'text', id: 'bEpoch', 'aria-label': 'Epoch', value: 'Renaissance' });
+  const vis = el('select', { id: 'bVis', 'aria-label': 'Who sees it in Gradus' }, el('option', { value: 'PRIVATE', text: 'Private (only you)' }), el('option', { value: 'PUBLIC', text: 'Public' }));
+  const lic = el('input', { type: 'text', id: 'bLic', 'aria-label': 'Licence', value: 'Modern edition: rights with its publisher -- a private transcription for study' });
+  const files = built ? el('ul', { class: 'files' }, built.pieces.map(p => el('li', {}, el('span', { text: p.title }), el('span', { class: 'm', text: `pp. ${p.pages} · ${p.voices} v. · ${p.bars} bars` })))) : null;
+  return el('section', { class: 'card' },
+    el('h2', { text: '1 · Build' }),
+    el('p', { class: 'hint', style: { marginTop: 0 }, text: 'Writes every included piece as checked MEI, ready for Gradus.' }),
+    el('label', { text: 'Epoch' }), epoch,
+    el('label', { text: 'Who sees it in Gradus' }), vis,
+    el('label', { text: 'Licence' }), lic,
+    el('div', { class: 'row', style: { marginTop: '14px' } },
+      el('button', { class: 'primary', onclick: () => act(async () => {
+        S.job = await api('/api/build', { name: S.current, epoch: epoch.value, visibility: vis.value, license: lic.value });
+        openDrawer(true); pollJob(); }), text: built ? 'Build again' : 'Build the MEI' }),
+      built ? el('button', { onclick: () => openFile('import'), text: 'Open the MEI folder' }) : null),
+    built ? el('div', {},
+      built.stale ? el('div', { class: 'banner', text: 'The plan changed after this build: build again before importing.' }) : null,
+      el('p', { class: 'hint', text: `Built: ${built.pieces.length} pieces as a ${built.kind} collection “${built.name}”, ${built.visibility.toLowerCase()}.` }),
+      files) : null);
+}
+
+function importCard(built) {
+  const st = S.state.settings;
+  const ssh = el('input', { type: 'text', 'aria-label': 'Gradus server (SSH)', value: st.ssh, placeholder: 'srv-…@ssh.oregon.render.com' });
+  const owner = el('input', { type: 'text', 'aria-label': 'Your Gradus account', value: st.owner, placeholder: 'your Gradus account id (a UUID)' });
+  const keep = () => act(async () => { S.state.settings = await api('/api/settings', { ssh: ssh.value, owner: owner.value }); });
+  ssh.addEventListener('change', keep); owner.addEventListener('change', keep);
+  const ready = built && !built.stale;
+  return el('section', { class: 'card' },
+    el('h2', { text: '2 · Into Gradus' }),
+    el('div', { class: 'row' },
+      el('button', { disabled: !ready || !S.state.gradus_ok, title: S.state.gradus_ok ? '' : 'no Gradus checkout at ' + S.state.gradus,
+        onclick: () => act(async () => { S.job = await api('/api/dryrun', { name: S.current }); openDrawer(true); pollJob(); }),
+        text: 'Check with Gradus (dry run)' })),
+    el('p', { class: 'hint', text: 'Lists what Gradus would file, with the local Gradus code; nothing is written.' }),
+    el('label', { text: 'Gradus server (SSH)' }), ssh,
+    el('p', { class: 'hint', text: 'Render dashboard → gradus-api → Connect → SSH. Your key must be in the SSH agent.' }),
+    el('label', { text: 'Your Gradus account' }), owner,
+    el('div', { class: 'row', style: { marginTop: '14px' } },
+      el('button', { onclick: () => act(async () => { await keep(); S.job = await api('/api/accounts', {}); openDrawer(true); pollJob(); }), text: 'Find accounts' }),
+      el('button', { class: 'primary', disabled: !ready, onclick: () => act(async () => {
+        await keep();
+        if (!confirm(`File ${built.pieces.length} pieces into Gradus as the ${built.kind} collection “${built.name}” (${built.visibility.toLowerCase()})?\n\nThis writes to the live Gradus database.`)) return;
+        S.job = await api('/api/import', { name: S.current }); openDrawer(true); pollJob(); }), text: 'Import into Gradus' })),
+    el('p', { class: 'hint', text: 'Copies the MEI to the server and files them there; running it again updates the same pieces.' }));
+}
+
+// --- the job drawer -----------------------------------------------------------
+function openDrawer(open) {
+  $('#drawer').classList.toggle('closed', !open);
+  $('#drawerToggle').textContent = open ? 'hide log ▾' : 'show log ▴';
+}
+$('#drawerBar').addEventListener('click', e => { if (e.target.id !== 'stopBtn') openDrawer($('#drawer').classList.contains('closed')); });
+$('#jobPill').addEventListener('click', () => openDrawer(true));
+$('#stopBtn').addEventListener('click', () => act(async () => { if (confirm('Stop this job?')) { await api('/api/stop', {}); } }));
+
+function renderJob(job) {
+  const pill = $('#jobPill');
+  if (!job) { pill.textContent = 'idle'; pill.className = 'pill'; return; }
+  const status = job.running ? 'working' : job.code === 0 ? 'done' : `failed (${job.code})`;
+  pill.textContent = `${job.label}: ${status}`;
+  pill.className = 'pill ' + (job.running ? 'run' : job.code === 0 ? 'done' : 'fail');
+  $('#jobLabel').textContent = job.label;
+  $('#jobMeta').textContent = `${status} · ${job.seconds} s`;
+  $('#stopBtn').style.display = job.running ? '' : 'none';
+  const pre = $('#log'), atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+  pre.textContent = job.lines.join('\n');
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
+}
+
+let polling = false;
+async function pollJob() {
+  if (polling) return;
+  polling = true;
+  try {
+    while (true) {
+      const st = await api('/api/state');
+      S.state = st;
+      renderJob(st.job);
+      if (!st.job || !st.job.running) break;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    const job = S.state.job;
+    renderSide();
+    if (job) {
+      if (job.code === 0) toast(`${job.label}: done`); else toast(`${job.label}: failed — see the log`, true);
+      const target = S.openWhenDone && job.code === 0 ? S.openWhenDone : S.current;
+      S.openWhenDone = null;
+      if (target) await openProject(target, true);
+    }
+  } finally { polling = false; }
+}
+
+async function refresh() {
+  S.state = await api('/api/state');
+  renderSide(); renderJob(S.state.job);
+  if (S.state.job && S.state.job.running) pollJob();
+}
+refresh().then(() => { if (!S.current && S.state.projects.length) openProject(S.state.projects[0].name, true); });
+</script>
+</body>
+</html>

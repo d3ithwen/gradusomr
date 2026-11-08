@@ -98,3 +98,70 @@ def test_indents_are_deep_against_the_deepest_and_shallow_below_it() -> None:
     sig = signals(systems, {})
     assert [g["deep"] for g in sig] == [True, False, False, False, False]
     assert [g["shallow"] for g in sig] == [False, False, False, True, False]
+
+
+def _plan_dir(tmp_path):
+    """A print of 6 systems: two 4-voice pieces (the second with a section at 2.1), then a 3-voice one."""
+    import json
+
+    sys_ids = ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2"]
+    counts = [4, 4, 4, 4, 3, 3]
+    staff = ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar"]
+    reads = {i: [list(staff) for _ in range(c)] for i, c in zip(sys_ids, counts)}
+    piece = {"include": True, "why": "", "incipit": "", "bars": 0, "meter": "", "clefs": "", "notes": [], "pages": ""}
+    plan = {
+        "source": "x.pdf", "clean": False, "pages": None, "title": "Book", "composer": None, "kind": "collection",
+        "front_matter": [],
+        "systems": [{"id": i, "staves": c, "found": c, "groups": [c], "indent": 0.0, "box": [0, 0, 1, 0.1]}
+                    for i, c in zip(sys_ids, counts)],
+        "pieces": [
+            {**piece, "n": 1, "title": "Alpha", "first": "1.1", "last": "1.2", "staves": 4, "voices": ["S", "A", "T", "B"],
+             "sections": []},
+            {**piece, "n": 2, "title": "Beta", "first": "2.1", "last": "2.2", "staves": 4, "voices": ["S", "A", "T", "B"],
+             "sections": [{"at": "2.2", "why": "indented 4.0 spaces", "name": "Secunda pars"}]},
+            {**piece, "n": 3, "title": "Gamma", "first": "3.1", "last": "3.2", "staves": 3, "voices": ["S", "T", "B"],
+             "sections": []},
+        ],
+    }
+    (tmp_path / "reads.json").write_text(json.dumps(reads), encoding="utf-8")
+    return plan
+
+
+def test_recut_splits_at_a_section_and_joins_it_back(tmp_path) -> None:
+    from gradusomr.collection import recut
+
+    plan = _plan_dir(tmp_path)
+    split = recut(tmp_path, plan, ["1.1", "2.1", "2.2", "3.1"])
+    assert [(p["n"], p["first"], p["last"]) for p in split["pieces"]] == [(1, "1.1", "1.2"), (2, "2.1", "2.1"),
+                                                                         (3, "2.2", "2.2"), (4, "3.1", "3.2")]
+    assert split["pieces"][1]["title"] == "Beta" and split["pieces"][1]["sections"] == []
+    assert split["pieces"][2]["title"] == "Secunda pars" and split["pieces"][2]["why"] == "set by hand"
+    assert split["pieces"][3]["title"] == "Gamma" and split["pieces"][3]["bars"] == 2
+    back = recut(tmp_path, split, ["1.1", "2.1", "3.1"])
+    assert back["pieces"][1]["sections"] == plan["pieces"][1]["sections"]      # the section it was
+
+
+def test_recut_joins_a_piece_and_keeps_what_the_user_set(tmp_path) -> None:
+    from gradusomr.collection import edit, recut
+
+    plan = edit(_plan_dir(tmp_path), {"pieces": [{"n": 1, "title": "Alpha (edited)", "include": False}]})
+    joined = recut(tmp_path, plan, ["1.1", "3.1"])
+    assert [p["title"] for p in joined["pieces"]] == ["Alpha (edited)", "Gamma"]
+    assert joined["pieces"][0]["include"] is False and joined["pieces"][0]["last"] == "2.2"
+    assert joined["pieces"][0]["sections"][0] == {"at": "2.1", "why": "joined to the piece before by hand",
+                                                  "name": "Beta", "title": "Beta"}
+    assert recut(tmp_path, joined, ["1.1", "2.1", "3.1"])["pieces"][1]["title"] == "Beta"
+
+
+def test_recut_refuses_a_piece_of_two_staff_counts(tmp_path) -> None:
+    import pytest
+
+    from gradusomr.collection import edit, recut
+
+    plan = _plan_dir(tmp_path)
+    with pytest.raises(ValueError, match="one number"):
+        recut(tmp_path, plan, ["1.1", "2.1"])
+    with pytest.raises(ValueError, match="not systems"):
+        recut(tmp_path, plan, ["1.1", "9.9"])
+    with pytest.raises(ValueError, match="needs a title"):
+        edit(plan, {"pieces": [{"n": 1, "title": "  "}]})

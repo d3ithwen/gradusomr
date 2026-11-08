@@ -32,6 +32,7 @@ python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --staves
 python -m gradusomr.infer SCAN.pdf --out scratch\omr\scan --pages 2-4 --staves 5 --clean   # a scan: clean the pages first
 python -m gradusomr.collection plan MASS.pdf --out scans\out\mass --title "Missa …" --composer "…"   # a whole print
 python -m gradusomr.collection build scans\out\mass                # after reviewing plan.json
+python -m gradusomr.gui                                            # the same in a window (or gui.cmd)
 python -m pytest tests
 ```
 
@@ -60,6 +61,27 @@ A whole print (a mass, a book of madrigals) goes through `collection`:
    DATASET for a book):
    `python -m scripts.omr import DIR\import` (cwd `gradus/server`).
 
+### The GUI
+
+Double-click `gui.cmd` (or `python -m gradusomr.gui`). It opens a page at
+http://127.0.0.1:8770 that runs the same steps:
+
+- **Read a new print:** choose a PDF from `scans/` (or drop one in), then
+  "Read and propose the split".
+- **Review:** retitle pieces and choose which to import in the table. In the
+  page map, click a system to start a new piece there, or click a piece's
+  first system to join it to the piece before. Click a page number to see the
+  page large.
+- **Build** the MEI.
+- **Check with Gradus** runs the dry run with the local Gradus checkout.
+- **Import into Gradus** copies the MEI to the Gradus server over SSH and
+  files them there. It needs the server's SSH target (Render dashboard →
+  gradus-api → Connect → SSH) and your Gradus account id ("Find accounts"
+  lists them). Both are kept in `%LOCALAPPDATA%\gradusomr\gui.json`.
+
+One long step runs at a time; its output is in the log at the bottom. The
+page answers only on 127.0.0.1 and only to itself.
+
 ## Layout of the repo
 
 | Path | What |
@@ -75,6 +97,7 @@ A whole print (a mass, a book of madrigals) goes through `collection`:
 | `gradusomr/layout_fit.py` | Gradus's staff/barline detection, systems fitted to the score's staff pattern |
 | `gradusomr/scan.py` | `--clean`: flatten, binarize, deskew, dewarp a scanned page |
 | `gradusomr/collection.py` | a whole print: pieces proposed (page map), read, built for import as one collection |
+| `gradusomr/gui/` | the local GUI over `collection` (standard-library server + one page) |
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` |
 | `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |
 
