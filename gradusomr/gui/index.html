@@ -330,7 +330,7 @@ function pageFigure(no, large) {
     for (const s of p.sections) secAt[s.at] = s;
   }
   const systems = plan.systems.filter(s => pageOf(s.id) === no);
-  const sheet = el('div', { class: 'sheet' }, el('img', { src: `/files/${S.current}/pages/p${String(no).padStart(3, '0')}.jpg`, loading: 'lazy', alt: `page ${no}` }));
+  const sheet = el('div', { class: 'sheet', style: { aspectRatio: String(S.p.aspect) } }, el('img', { src: `/files/${S.current}/pages/p${String(no).padStart(3, '0')}.jpg`, loading: 'lazy', alt: `page ${no}` }));
   for (const s of systems) {
     const p = owner[s.id];
     const [x0, y0, x1, y1] = s.box;

@@ -168,7 +168,13 @@ def project(name: str) -> dict[str, Any]:
         w = d / "pieces" / p["dir"] / "warnings.txt" if p["dir"] else None
         p["warnings"] = sum(1 for x in w.read_text(encoding="utf-8").splitlines() if x.strip()) if w and w.exists() else None
     pages = sorted(int(f.stem[1:]) for f in (d / "pages").glob("p*.jpg"))
-    return {"name": name, "plan": plan, "built": built, "pages": pages,
+    aspect = 0.75
+    if pages:
+        from PIL import Image  # noqa: PLC0415 -- reads the header only
+
+        with Image.open(d / "pages" / f"p{pages[0]:03d}.jpg") as im:
+            aspect = im.size[0] / im.size[1]
+    return {"name": name, "plan": plan, "built": built, "pages": pages, "aspect": aspect,
             "views": bool(pages) and all("box" in s for s in plan["systems"]),
             "colours": ["#%02x%02x%02x" % c for c in col.COLOURS],
             "version": (d / "plan.json").stat().st_mtime}
