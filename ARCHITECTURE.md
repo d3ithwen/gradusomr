@@ -181,6 +181,72 @@ These are Gradus-side limitations worth fixing in Gradus itself (proposed, not
 done): grey-ink and bowed scans, staves dropped under a watermark, grouping by
 count after a dropped staff.
 
+## A whole print: one collection (2026-11-08)
+
+`collection.py` takes a print of several pieces (a mass, a book of madrigals)
+to ONE Gradus collection, proposing the split for the user to review first:
+
+1. **Systems across the whole print.** Gradus's systems by connection, then
+   groups joined again where only their barlines line up. A double choir is
+   bracketed and barred choir by choir, so connection gives two groups of 4
+   where the print has one system of 8. Its bars line up (only the barlines
+   inside the system count, and one group may miss a barline hidden under a
+   note); two systems' bars almost never do. A page without staves is front
+   or back matter.
+2. **Segments by staff count.** A mass changes scoring inside a movement
+   (*Pleni à 6*, *Benedictus à 4*, *Agnus Dei à 12* in a mass *à 8*). Each
+   run of one staff count is laid out by `layout_fit` with that count, then
+   read.
+3. **Boundaries, each with its reason.**
+   - A new piece starts where the staff count changes, or at a deep indent:
+     the first system of a piece carries the voice names in full.
+   - A section starts inside its piece at a shallow indent (short names), or
+     at a final barline followed by a new time signature.
+
+   Indents are measured against the deepest in the print, so a book whose
+   pieces all open alike has one level.
+4. **Names from the text.** The first words sung (the first voice with text
+   in the first system with any, followed on). When two or more pieces open
+   a movement of the Ordinary, the print is a mass:
+   - Its movements are named by their choir incipits (*Et in terra* →
+     Gloria, *Patrem* → Credo).
+   - A section printed with other voices gets the Palestrina datasets' form,
+     "Sanctus (Pleni sunt caeli)".
+5. **The proposal** is `plan.json`, which the user edits: titles,
+   boundaries as `page.system`, `include`. It comes with a page map as a
+   table (`pagemap.md`) and as a picture (`pagemap.png`, every page with each
+   system outlined in its piece's colour). `build` writes the work files and
+   MEI, plus `import/collection.json`, which Gradus's `scripts.omr import`
+   files as a WORK (mass) or DATASET (book) collection.
+
+The fitting got 20× faster on the way, with the same placements:
+- The staff pattern is judged on 8 pages spread through the print.
+- A placement that cannot beat the best so far is pruned before its empty
+  slots are scored.
+- The five-line comb is vectorized and cached.
+- The stretch fit is closed form.
+
+A 45-page segment had taken minutes.
+
+Two decoder fixes came out of the first mass:
+- A bar of a breve's length that is read as one plain whole note is a breve,
+  usually the final or a tied breve, and is no longer padded with a rest.
+- Two syllables under one note are kept as an elision (`e‿e`), not run
+  together.
+
+**Result.** The test print was the Donemus *Missa Amour au cueur* (Guyot de
+Châtelet), 70 pages, à 8 with sections à 6 and à 4 and an *Agnus Dei* à 12.
+- The plan found the edition's own division: 8 pieces with the Christe,
+  Qui tollis and Crucifixus kept as sections, and front and back matter
+  (pp. 1–6, 70) left out.
+- The 12-voice *Agnus* is proposed but not included, because text2music takes
+  at most 8 voices.
+- 7 pieces compiled to MEI with no structure or carry problems.
+- The decoder left 439 warnings across the 7 pieces' 461 bars. 240 of them
+  are the breve rule at work. The rest (139 "rest added" and smaller kinds)
+  are for the proofreading to look at.
+- SEILS is unchanged at 23318/23460 notes exact (99.39 %).
+
 ## Next
 
 - Real scans: the decisive test is a printed edition (the Donemus Marenzio of

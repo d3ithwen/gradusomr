@@ -172,3 +172,27 @@ def test_a_printed_natural_cancelling_the_bar_s_sharp_is_written():
     toks = [["clef.G2", "key.0", "acc.s", "n.-1", "d.4", "acc.n", "n.-1", "d.4", "n.0", "d.2", "bar"]]
     line = next(x for x in work_file([SystemRead(1, toks)], ["S"]).splitlines() if x.startswith("S:"))
     assert line == "S: d#4/4 dn4 e4/2 |"
+
+
+def test_a_lone_whole_note_in_a_breve_bar_is_a_breve():
+    from gradusomr.decode import SystemRead, work_file
+
+    # 2/1 bars (8 quarters): the final |o| breve read as a whole note
+    toks = [["clef.G2", "key.0", "time.2/1", "n.4", "d.1", "n.5", "d.1", "bar", "n.4", "d.1", "bar.end"],
+            ["clef.G2", "key.0", "time.2/1", "n.2", "d.1", "r", "d.1", "bar", "n.2", "d.1", "r", "d.1", "bar.end"]]
+    warn: list[str] = []
+    text = work_file([SystemRead(1, toks)], ["A", "B"], "t", warn)
+    assert next(x for x in text.splitlines() if x.startswith("A:")).split()[-2:] == ["b4/0", "||"]
+    # a whole note with its rest read is left as printed
+    assert next(x for x in text.splitlines() if x.startswith("B:")).split()[-3:] == ["g4", "r", "||"]
+    assert any("read as a breve" in w for w in warn)
+
+
+def test_two_syllables_under_one_note_are_an_elision():
+    from gradusomr.decode import SystemRead, work_file
+
+    toks = [["clef.G2", "key.0", "time.C", "n.4", "d.2", "ly", "c.ri", "ly.-", "n.4", "d.2",
+             "ly", "c.e", "c. ", "c.e", "ly.-", "bar"]]
+    text = work_file([SystemRead(1, toks)], ["S"], "t", [])
+    lyr = text.splitlines()[text.splitlines().index(next(x for x in text.splitlines() if x.startswith("S:"))) + 1]
+    assert lyr == "> ri- e‿e-"

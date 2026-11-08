@@ -344,7 +344,9 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
 def _lyric(e: Event, st: VoiceState) -> str:
     if e.syl:
         st.any_syl = True
-        text = e.syl.replace(" ", "")
+        # two syllables printed under one note (Kyri-e e-leison) are one
+        # token joined by text2music's elision mark
+        text = "‿".join(e.syl.split())
         return text + ("-" if e.cont else "")
     return "_" if st.any_syl else "*"
 
@@ -382,6 +384,12 @@ def fit_bar(bar: Bar, q: Fraction) -> tuple[Bar, Fraction]:
             events[i] = replace(events[i], dur=fits[0], dots=fits[1], dur_set=True)
         else:
             events.pop(i)
+    timed = [i for i, e in enumerate(events) if e.kind in ("note", "rest") and not e.grace]
+    if q == 8 and len(timed) == 1 and events[timed[0]].kind == "note" \
+            and events[timed[0]].dur == "1" and not events[timed[0]].dots and not events[timed[0]].tup:
+        # a breve bar of ONE whole note: an edition's |o| breve (at a cadence,
+        # tied over) read as a whole -- not a whole and a rest nobody printed
+        events[timed[0]] = replace(events[timed[0]], dur="B", dots=0, dur_set=True)
     out = Bar(events, bar.barline)
     return out, max(Fraction(0), q - out.quarters)
 
@@ -520,6 +528,8 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
                     warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last events dropped")
                 elif bar.quarters < bars[j].quarters:
                     warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last note held to the barline")
+                elif bar.quarters > bars[j].quarters:
+                    warn.append(f"{where} read {bars[j].quarters} quarters for {q}: one note, read as a breve")
                 elif short:
                     warn.append(f"{where} read {bars[j].quarters} quarters for {q}: rest added")
                 nt, ly = bar_t2m(bar, st, q, warn, f"{n}/{k}")

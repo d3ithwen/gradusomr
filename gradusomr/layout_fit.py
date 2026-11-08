@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import itertools
 import json
-from dataclasses import asdict, dataclass
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ MISS = 3.0        # cost of an empty slot, in staff spaces of offset error
 MAX_ERR = 2.0     # a staff further than this many spaces from its slot does not sit on it
 STRETCH = 0.15    # how much an engraver's staff spacing varies from system to system
 COMB = 2.0        # credit for an empty slot where five lines ARE printed (a staff the layout refused)
+SAMPLE = 8        # pages a staff pattern is judged on
 
 
 @dataclass
@@ -38,6 +40,8 @@ class Sheet:
     """A page as the fit sees it: its staves and how inked each pixel row is."""
     staves: list[Any]
     prof: np.ndarray
+    seen: dict[tuple[int, int, float], tuple[float, float]] = field(default_factory=dict)
+    fixed: list[Any] = field(default_factory=list)      # staves of the page's whole systems: no slot lies on them
 
     @classmethod
     def of(cls, ink: np.ndarray, staves: list[Any]) -> Sheet:
@@ -48,20 +52,63 @@ class Sheet:
 
     def comb(self, top: float, sp: float, reach: float = 1.0) -> tuple[float, float]:
         """(how well five lines one space apart are printed near `top`, 0..1; where)."""
-        best, best_y = 0.0, top
-        for y in np.arange(top - reach * sp, top + reach * sp + 0.5, 0.5):
-            rows = [int(round(y + i * sp)) for i in range(5)]
-            if rows[0] < 1 or rows[-1] >= len(self.prof) - 1:
-                continue
-            score = float(np.mean([self.prof[r - 1:r + 2].max() for r in rows]))
-            if score > best:
-                best, best_y = score, float(y)
-        return best, best_y
+        key = (round(top * 2), round(sp * 10), reach)
+        if key not in self.seen:
+            self.seen[key] = self._comb(top, sp, reach)
+        return self.seen[key]
+
+    def _comb(self, top: float, sp: float, reach: float) -> tuple[float, float]:
+        p = self.prof
+        near = np.maximum(np.maximum(p[:-2], p[1:-1]), p[2:])        # near[r - 1] = max of rows r-1..r+1
+        ys = np.arange(top - reach * sp, top + reach * sp + 0.5, 0.5)
+        rows = np.rint(ys[:, None] + np.arange(5) * sp).astype(int)
+        ok = (rows[:, 0] >= 1) & (rows[:, -1] < len(p) - 1)
+        if not ok.any():
+            return 0.0, top
+        scores = near[rows[ok] - 1].mean(axis=1)
+        k = int(np.argmax(scores))                                     # the first of equal best, as before
+        return (float(scores[k]), float(ys[ok][k])) if scores[k] > 0 else (0.0, top)
 
 
 def _offsets(g: list[Any]) -> list[float]:
     sp = float(np.median([x.space for x in g]))
     return [(s.top - g[0].top) / sp for s in g]
+
+
+ALIGN = 4         # px: two groups' barlines this close are the same barline
+
+
+def _one_system(lay: Any, ink: np.ndarray, a: list[Any], b: list[Any]) -> bool:
+    """Two connected groups that are one system: same start and end, and every
+    barline of the shorter list has its twin in the other (a double choir is
+    bracketed and barred choir by choir, so nothing in the gap joins them --
+    but its bars line up; two systems' bars almost never do)."""
+    sp = float(np.median([s.space for s in a + b]))
+    for edge in ("x0", "x1"):
+        if abs(float(np.median([getattr(s, edge) for s in a])) - float(np.median([getattr(s, edge) for s in b]))) > 1.5 * sp:
+            return False
+    end = min(float(np.median([s.x1 for s in g])) for g in (a, b)) - 2 * sp   # a justified system's closing line always agrees
+    ba = [x for x in lay.find_barlines(ink, a)[0] if x < end]
+    bb = [x for x in lay.find_barlines(ink, b)[0] if x < end]
+    short, other = (ba, bb) if len(ba) <= len(bb) else (bb, ba)
+    # a barline under a note, or the thin stroke of a final double bar, can go
+    # unseen in one group: allow a few missing, never a misplaced one
+    if len(short) < 2 or len(other) - len(short) > max(1, len(short) // 2):
+        return False
+    return all(any(abs(x - y) <= ALIGN for y in other) for x in short)
+
+
+def systems_of(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[list[Any]]:
+    """Gradus's systems by connection, with the groups of one system joined
+    again where only their aligned barlines show they belong together."""
+    groups = lay.group_systems(ink, staves, None)
+    out: list[list[Any]] = []
+    for g in groups:
+        if out and _one_system(lay, ink, out[-1], g):
+            out[-1] = out[-1] + g
+        else:
+            out.append(list(g))
+    return out
 
 
 def page_cost(sheet: Sheet, offs: list[float]) -> float:
@@ -73,20 +120,24 @@ def pattern(lay: Any, pages: list[tuple[np.ndarray, list[Any]]], want: int | Non
     candidates -- every run of that many staves found in a row, and the systems
     connection finds whole -- the one that lays every page's staves with the
     fewest empty slots (on a scan, connection alone is not to be trusted)."""
-    groups = [g for ink, staves in pages for g in lay.group_systems(ink, staves, None)]
+    groups = [g for ink, staves in pages for g in systems_of(lay, ink, staves)]
     sizes = [len(g) for g in groups]
     if not sizes:
         return None
     n = want or max(set(sizes), key=sizes.count)
+    step = max(1, len(pages) // SAMPLE)                # a long print: judge on pages spread through it
+    sample = pages[::step]
     cands = [_offsets(g) for g in groups if len(g) == n]
-    cands += [_offsets(st[i:i + n]) for _, st in pages for i in range(len(st) - n + 1)]
+    cands += [_offsets(st[i:i + n]) for _, st in sample for i in range(len(st) - n + 1)]
     if not cands:
         return None
     seen: list[list[float]] = []
     for c in cands:                                   # near-duplicates cost the same: try one
         if not any(max(abs(a - b) for a, b in zip(c, s)) < 0.3 for s in seen):
             seen.append(c)
-    sheets = [Sheet.of(ink, st) for ink, st in pages]
+    if len(seen) == 1:
+        return n, seen[0]
+    sheets = [Sheet.of(ink, st) for ink, st in sample]
     best = min(seen, key=lambda c: sum(page_cost(s, c) for s in sheets))
     return n, best
 
@@ -95,9 +146,13 @@ def _fit(tops: list[float], offs: list[float]) -> tuple[float, float]:
     """top = a + b * offset: the shift, and a stretch the engraver's spacing allows."""
     if len(tops) < 2:
         return tops[0] - offs[0], 1.0
-    b = float(np.polyfit(offs, tops, 1)[0])
+    mo, mt = sum(offs) / len(offs), sum(tops) / len(tops)                # least squares, closed form
+    var = sum((o - mo) ** 2 for o in offs)
+    b = sum((o - mo) * (t - mt) for o, t in zip(offs, tops)) / var if var else 1.0
     b = min(max(b, 1 - STRETCH), 1 + STRETCH)
-    return float(np.median([t - b * o for t, o in zip(tops, offs)])), b
+    rest = sorted(t - b * o for t, o in zip(tops, offs))
+    h = len(rest) // 2
+    return (rest[h] if len(rest) % 2 else (rest[h - 1] + rest[h]) / 2), b
 
 
 def _place(run: list[Any], offs: list[float], sheet: Sheet | None = None
@@ -109,7 +164,7 @@ def _place(run: list[Any], offs: list[float], sheet: Sheet | None = None
     tells "the first staff is missing" from "the last one is"."""
     sp = float(np.median([s.space for s in run]))
     tops = [s.top / sp for s in run]
-    others = [s for s in sheet.staves if all(s is not r for r in run)] if sheet else []
+    others = [s for s in [*sheet.staves, *sheet.fixed] if all(s is not r for r in run)] if sheet else []
     best: tuple[float, tuple[int, ...], tuple[float, float]] = (float("inf"), (), (0.0, 1.0))
     for slots in itertools.combinations(range(len(offs)), len(run)):
         a, b = _fit(tops, [offs[k] for k in slots])
@@ -117,6 +172,8 @@ def _place(run: list[Any], offs: list[float], sheet: Sheet | None = None
         if max(errs) > MAX_ERR:
             continue
         cost = sum(errs)
+        if cost + (len(offs) - len(run)) * (MISS - COMB) >= best[0]:
+            continue                        # cannot beat the best even if every empty slot is printed
         ok = True
         for k in (k for k in range(len(offs)) if k not in slots):
             y = (a + b * offs[k]) * sp
@@ -154,8 +211,39 @@ def fit_systems(sheet: Sheet, offs: list[float]) -> list[tuple[list[Any], tuple[
     return out[::-1]
 
 
+def page_systems(lay: Any, ink: np.ndarray, sheet: Sheet, offs: list[float]
+                 ) -> list[tuple[list[Any], tuple[int, ...], tuple[float, float]]]:
+    """A page's systems: a group connection (or aligned barlines) finds whole
+    is taken as it stands -- its spacing may be its own (the first system of
+    a piece, with a title above, is often spaced wider) -- and only the
+    groups that are short of the pattern are fitted to it."""
+    k = len(offs)
+    out: list[tuple[list[Any], tuple[int, ...], tuple[float, float]]] = []
+    pending: list[Any] = []
+
+    def flush() -> None:
+        if pending:
+            rest = Sheet(list(pending), sheet.prof, sheet.seen,
+                         fixed=[s for s in sheet.staves if all(s is not p for p in pending)])
+            out.extend(fit_systems(rest, offs))
+            pending.clear()
+
+    for g in systems_of(lay, ink, sheet.staves):
+        if len(g) == k:
+            flush()
+            sp = float(np.median([s.space for s in g]))
+            out.append((g, tuple(range(k)), _fit([s.top / sp for s in g], offs)))
+        else:
+            pending.extend(g)
+    flush()
+    return out
+
+
 def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, want: int | None,
-           first_bar: int, log: list[str]) -> dict[str, Any]:
+           first_bar: int, log: list[str],
+           keep: Callable[[int, Any], bool] | None = None) -> dict[str, Any]:
+    """`keep(page, staff)` limits a page to some of its staves (one piece of a
+    print whose page it shares with another)."""
     from PIL import Image  # noqa: PLC0415
 
     out.mkdir(parents=True, exist_ok=True)
@@ -170,6 +258,8 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
         overviews.append(ov_name)
         ink = np.asarray(img) < lay.INK
         staves, page_notes = lay.find_staves(ink)
+        if keep is not None:
+            staves = [s for s in staves if keep(page_no, s)]
         notes += [f"page {page_no}: {x}" for x in page_notes]
         if not staves:
             notes.append(f"page {page_no}: no staves")
@@ -183,7 +273,7 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
     bar = first_bar
     for page_no, img, ink, staves in loaded:
         sheet = Sheet.of(ink, staves)
-        for run, slots, shift in fit_systems(sheet, offs) if staves else []:
+        for run, slots, shift in page_systems(lay, ink, sheet, offs) if staves else []:
             sp = float(np.median([s.space for s in run]))
             x0 = int(np.median([s.x0 for s in run]))
             x1 = int(np.median([s.x1 for s in run]))

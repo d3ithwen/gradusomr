@@ -30,6 +30,8 @@ python -m gradusomr.chain --wait <pid> ...                       # the plan unat
 python -m gradusomr.evaluate --ckpt <data>\runs\lector-v1\best.pt --source seils   # end to end, held out
 python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --staves 5 --voices Canto Alto Tenore Quinto Basso
 python -m gradusomr.infer SCAN.pdf --out scratch\omr\scan --pages 2-4 --staves 5 --clean   # a scan: clean the pages first
+python -m gradusomr.collection plan MASS.pdf --out scans\out\mass --title "Missa …" --composer "…"   # a whole print
+python -m gradusomr.collection build scans\out\mass                # after reviewing plan.json
 python -m pytest tests
 ```
 
@@ -38,6 +40,25 @@ own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`). It reads
 with `lector-v2` by default. Give `--staves` (staves per system): systems are
 fitted to that pattern, so a staff the layout cannot see is put back in its
 place. Real PDFs go in `scans/` (git-ignored).
+
+A whole print (a mass, a book of madrigals) goes through `collection`:
+
+1. `plan` finds every system and cuts the print where the number of staves
+   changes. It reads each part with Lector and proposes the pieces:
+   - A new piece starts at a count change or a deeply indented first system.
+   - A section stays inside its piece; it starts at a shallow indent, or at
+     a final barline followed by a new time signature.
+
+   Pieces are named from their text, and a mass's movements by the
+   Ordinary. `plan` writes `plan.json` (the proposal), `pagemap.md` (the
+   table) and `pagemap.png` (each system outlined in its piece's colour).
+2. Review `plan.json`. Its `first`/`last` are `page.system`. You can retitle
+   a piece, move a boundary or set `include: false`.
+3. `build` writes one work file and MEI per piece, plus
+   `import/collection.json`.
+4. Gradus files the folder as one collection (a WORK collection for a mass, a
+   DATASET for a book):
+   `python -m scripts.omr import DIR\import` (cwd `gradus/server`).
 
 ## Layout of the repo
 
@@ -53,6 +74,7 @@ place. Real PDFs go in `scans/` (git-ignored).
 | `gradusomr/infer.py` | PDF/images -> work file |
 | `gradusomr/layout_fit.py` | Gradus's staff/barline detection, systems fitted to the score's staff pattern |
 | `gradusomr/scan.py` | `--clean`: flatten, binarize, deskew, dewarp a scanned page |
+| `gradusomr/collection.py` | a whole print: pieces proposed (page map), read, built for import as one collection |
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` |
 | `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |
 
