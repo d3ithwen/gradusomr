@@ -64,12 +64,17 @@ bar by bar, any window whose barline count disagrees with the layout; a
 re-read is held to exactly one closing barline (constrained greedy: no end
 before it, the end right after it).
 
-Decoding keeps every voice on the barlines: a bar takes the piece's usual
-length unless every voice with notes there agrees on another; an overlong bar
-loses its last events, a short one gets a rest, each with a warning in the
-work file's log. A misread value therefore costs one bar, not the rest of the
-voice — and `||` and repeat signs, which text2music places strictly, still
-fall on a barline.
+Decoding keeps every voice on the barlines, because text2music lays its
+barlines by the meter: every bar takes the meter's length; an overlong bar
+loses its last events, a short one gets a rest (triplet rests for a triplet
+remainder), each with a warning in the work file's log. A misread value
+therefore costs one bar, not the rest of the voice — and `||` and repeat
+signs, which text2music places strictly, still fall on a barline. The length
+changes only at a time sign Lector reads (to what most voice-bars fill up to
+the next sign) or where three bars in a row agree on a new length in every
+voice (a sign it missed); either is written as an inline `meter:` at that
+barline. All voices agreeing on ONE odd bar is not enough: a homophonic bar is
+easily misread alike in every voice (two SEILS pieces failed that way).
 
 Why one network and not several: the reading problem here is one staff of
 monophonic vocal music at a time; the decomposition that matters — layout,
@@ -125,6 +130,14 @@ with `check` clean. Whatever Lector reads right comes out right.
 |---|---|---|
 | gold labels (upper bound of the chain) | — | 1028 / 1028 |
 | lector-v1, step 3000 (17 min) | 52 % | 598 / 1028 (58 %), 0 structure problems |
+| lector-v1, best.pt (step 39000 of 40000) | 92.3 % | 969 / 1028; all 30 SEILS: 97.0 % (22764 / 23460), 2 pieces 100 % |
+| lector-v2, best.pt (step 24000 of 40000; v1 + underlay + synth) | 93.8 % | **1028 / 1028**; all 30 SEILS: **99.4 %** (23318 / 23460), 20 pieces 100 %, 0 errors |
+
+SEILS figures: pages engraved at ~300-dpi scale (20 px per staff space),
+plain barlines, layout detected on the pixels; every piece counts, a work file
+that does not compile as 0 exact. Validation-window rates are on each run's
+own validation set (v2's includes the underlay shards), so compare the
+end-to-end column.
 
 Training and evaluation share 16 GB of RAM: run evaluations on the GPU
 between runs, not on the CPU beside a training run and a shard build (that

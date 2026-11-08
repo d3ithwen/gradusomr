@@ -116,3 +116,40 @@ def test_mid_bar_clef_change_waits_for_the_barline():
     text = work_file([SystemRead(1, toks)], ["A"], "t", [])
     line = next(x for x in text.splitlines() if x.startswith("A:"))
     assert line.split() == ["A:", "b4/2", "d3", "|", "clef:F4", "d3/1", "|"], line
+
+
+def test_a_bar_all_voices_misread_alike_is_still_held_to_the_meter():
+    from gradusomr.decode import SystemRead, work_file
+
+    ok = ["n.4", "d.1", "bar"]
+    bad = ["n.4", "d.4", "n.4", "d.4", "tup3", "n.4", "d.4", "tup3", "n.4", "d.2", "tup3", "n.3", "d.4", "tup3", "bar"]
+    toks = [["clef.G2", "key.0", "time.C", *ok, *bad, *ok], ["clef.G2", "key.0", "time.C", *ok, *bad, *ok]]
+    warn: list[str] = []
+    text = work_file([SystemRead(1, toks)], ["A", "B"], "t", warn)
+    line = next(x for x in text.splitlines() if x.startswith("A:"))
+    assert line.split() == ["A:", "b4/1", "|", "b4/4", "b4/4t", "b4", "b4/2t", "r/8t", "|", "b4/1", "|"], line
+    assert "meter: 4/4" in text and "meter:" not in line
+
+
+def test_a_read_time_sign_changes_the_meter_at_its_barline():
+    from gradusomr.decode import SystemRead, work_file
+
+    two = ["n.4", "d.1", "bar"]
+    three = ["n.4", "d.1", "dot", "bar"]
+    toks = [["clef.G2", "key.0", "time.4/4", *two, *two, "time.3/2", *three, *three],
+            ["clef.G2", "key.0", "time.4/4", *two, *two, "time.3/2", *three, *three]]
+    text = work_file([SystemRead(1, toks)], ["A", "B"], "t", [])
+    assert next(x for x in text.splitlines() if x.startswith("A:")).split() == \
+        ["A:", "b4/1", "|", "b4", "|", "meter:3/2", "b4/1.", "|", "b4", "|"]
+    assert "meter:" not in next(x for x in text.splitlines() if x.startswith("B:"))
+
+
+def test_a_missed_meter_change_is_found_from_bars_all_voices_agree_on():
+    from gradusomr.decode import SystemRead, work_file
+
+    two = ["n.4", "d.1", "bar"]
+    three = ["n.4", "d.1", "dot", "bar"]
+    staff = ["clef.G2", "key.0", "time.4/4", *two, *two, *two, *two, *three, *three, *three]
+    text = work_file([SystemRead(1, [staff, staff])], ["A", "B"], "t", [])
+    line = next(x for x in text.splitlines() if x.startswith("A:")).split()
+    assert line == ["A:", "b4/1", "|", "b4", "|", "b4", "|", "b4", "|", "meter:3/2", "b4/1.", "|", "b4", "|", "b4", "|"]

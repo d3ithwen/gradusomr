@@ -360,25 +360,72 @@ def fit_bar(bar: Bar, q: Fraction) -> tuple[Bar, Fraction]:
     return out, max(Fraction(0), q - out.quarters)
 
 
-def bar_lengths(staves: list[list[Bar]], nbars: int, fallback: Fraction) -> list[Fraction]:
-    """Per bar, its length: the piece's usual bar (`fallback`) unless every voice
-    that has notes there agrees on another (whole-bar rests do not vote). One
-    misread voice -- or several misread alike -- must not move a barline."""
-    out = []
-    for k in range(nbars):
-        votes = Counter(s[k].quarters for s in staves if k < len(s) and not s[k].whole_rest and s[k].quarters > 0)
-        if len(votes) == 1 and sum(votes.values()) >= min(2, len(staves)):
-            out.append(next(iter(votes)))
-        else:
-            out.append(fallback)
-    return out
+IMPLICIT_RUN = 3   # bars in a row that every voice fills alike with a new length: a time sign not read
 
 
-def usual_bar(parsed: list[list[list[Bar]]]) -> Fraction:
-    """The bar length most voice-bars of the whole piece fill."""
-    votes = Counter(bar.quarters for staves in parsed for staff in staves for bar in staff
-                    if not bar.whole_rest and bar.quarters > 0)
-    return votes.most_common(1)[0][0] if votes else Fraction(4)
+def _sign_len(tok: str | None) -> Fraction | None:
+    """'time.3/2' -> 6 quarters; a sign without plain numbers -> None."""
+    if not tok:
+        return None
+    num, _, den = tok.split(".", 1)[1].partition("/")
+    return Fraction(int(num) * 4, int(den)) if num.isdigit() and den.isdigit() and int(den) else None
+
+
+def _bar_value(q: Fraction | None) -> bool:
+    """A length a meter can say (no triplet remainder)."""
+    return q is not None and q > 0 and q.denominator in (1, 2, 4, 8)
+
+
+def meter_plan(parsed: list[list[list[Bar]]]) -> list[list[tuple[Fraction, str | None]]]:
+    """Per system, per bar: (its length, the meter change written before it or None).
+
+    text2music lays its barlines by the meter, so every bar must fill it: a bar of
+    another length moves every later barline of its voice, and a `||` off its
+    barline does not compile -- also when all voices misread one bar alike, as a
+    homophonic triplet bar easily is. So the length changes only at a time sign
+    Lector reads (to what most voice-bars fill up to the next sign, else the
+    sign's numbers) or where IMPLICIT_RUN bars in a row agree on a new length in
+    every voice with notes (a sign it missed). Whole-bar rests do not vote."""
+    nst = max((len(st) for st in parsed), default=1)
+    flat: list[tuple[int, int, Counter[Fraction]]] = []
+    signs: dict[int, str] = {}
+    for n, staves in enumerate(parsed):
+        for j in range(max((len(s) for s in staves), default=0)):
+            bars = [s[j] for s in staves if j < len(s)]
+            for b in bars:
+                sounded = False
+                for e in b.events:
+                    if e.kind in ("note", "rest") and not e.grace:
+                        sounded = True
+                    elif e.kind == "time":
+                        # a sign after the notes is a courtesy one: it heads the next bar
+                        signs.setdefault(len(flat) + (1 if sounded else 0), e.value)
+            flat.append((n, j, Counter(b.quarters for b in bars if not b.whole_rest and b.quarters > 0)))
+
+    def agreed(i: int) -> Fraction | None:
+        v = flat[i][2]
+        return next(iter(v)) if len(v) == 1 and sum(v.values()) >= min(2, nst) else None
+
+    starts = sorted({0} | {i for i in signs if 0 < i < len(flat)})
+    section: dict[int, Fraction] = {}
+    prev = Fraction(4)
+    for lo, hi in zip(starts, [*starts[1:], len(flat)]):
+        votes: Counter[Fraction] = Counter()
+        for i in range(lo, hi):
+            votes.update(flat[i][2])
+        mode = votes.most_common(1)[0][0] if votes else None
+        prev = section[lo] = mode if _bar_value(mode) else _sign_len(signs.get(lo)) or prev  # type: ignore[assignment]
+    plan: list[list[tuple[Fraction, str | None]]] = [[] for _ in parsed]
+    cur: Fraction | None = None
+    for i, (n, _, _) in enumerate(flat):
+        new = section.get(i, cur) or Fraction(4)
+        run = [agreed(k) for k in range(i, min(i + IMPLICIT_RUN, len(flat)))]
+        if len(run) == IMPLICIT_RUN and _bar_value(run[0]) and run[0] != new and all(r == run[0] for r in run):
+            new = run[0]  # type: ignore[assignment]
+        change = meter_text(signs.get(i), new) if cur is not None and new != cur else None
+        cur = new
+        plan[n].append((cur, change))
+    return plan
 
 
 def meter_text(time_tok: str | None, bar_len: Fraction) -> str:
@@ -416,7 +463,8 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
         time_tok = time_tok or t
     for s in states:
         s.key = key
-    bar_len0 = usual_bar(parsed)
+    plan = meter_plan(parsed)
+    bar_len0 = next((p[0][0] for p in plan if p), Fraction(4))
     lines = [f"title: {title}", f"meter: {meter_text(time_tok, bar_len0)}", "staves: voices",
              "clefs: " + " ".join(clef_t2m(c) for c in clefs)]
     if key != "key.0":
@@ -427,7 +475,8 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
         for k, s in enumerate(staves):
             if len(s) != nbars:
                 warn.append(f"system {n}: {voices[k]} has {len(s)} bars, others {nbars}")
-        lens = bar_lengths(staves, nbars, bar_len0)
+        lens = [q for q, _ in plan[n - 1]]
+        changes = [c for _, c in plan[n - 1]]
         lines.append(f"## {n} (bars {b.first_bar}-{b.first_bar + nbars - 1})")
         for k in range(nst):
             st = states[k]
@@ -452,6 +501,8 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
                     nt = nt[:-1] + ["r" + d for d in fill_rests(short)] + nt[-1:]
                     st.dur = None
                     st.tied_from = None
+                if k == 0 and j < len(changes) and changes[j]:
+                    nt = [f"meter:{changes[j]}", *nt]            # one voice says it for all
                 notes += nt
                 lyr += ly
             lines.append(f"{voices[k]}: " + " ".join(notes))
