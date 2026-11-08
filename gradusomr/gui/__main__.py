@@ -19,7 +19,8 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
 from gradusomr import collection as col
-from gradusomr.paths import REPO, gradus_server, home
+from gradusomr import review as rv
+from gradusomr.paths import REPO, gradus_server, home, use_gradus
 
 HERE = Path(__file__).resolve().parent
 PRINTS = REPO / "scans"                 # the prints (git-ignored)
@@ -163,7 +164,7 @@ def project(name: str) -> dict[str, Any]:
     spec = d / "import" / "collection.json"
     if spec.exists():
         built = json.loads(spec.read_text(encoding="utf-8"))
-        built["stale"] = (d / "plan.json").stat().st_mtime > spec.stat().st_mtime
+        built["stale"] = changed_since(d, spec.stat().st_mtime)
     dirs = {int(p.name[:2]): p.name for p in (d / "pieces").glob("[0-9][0-9]-*") if p.is_dir()}
     for p in plan["pieces"]:
         p["dir"] = dirs.get(p["n"])
@@ -180,6 +181,12 @@ def project(name: str) -> dict[str, Any]:
             "views": bool(pages) and all("box" in s for s in plan["systems"]),
             "colours": ["#%02x%02x%02x" % c for c in col.COLOURS],
             "version": (d / "plan.json").stat().st_mtime}
+
+
+def changed_since(d: Path, when: float) -> bool:
+    """The plan or its review changed after `when` (a build)."""
+    marks = d / rv.REVIEW
+    return (d / "plan.json").stat().st_mtime > when or (marks.exists() and marks.stat().st_mtime > when)
 
 
 def builds_of(d: Path) -> list[dict[str, Any]]:
@@ -209,8 +216,13 @@ def do_plan(a: dict[str, Any]) -> dict[str, Any]:
     for key in ("title", "composer", "pages"):
         if str(a.get(key) or "").strip():
             cmd += [f"--{key}", str(a[key]).strip()]
-    if a.get("clean"):
+    clean = a.get("clean", "auto")
+    if clean in (True, "yes"):
         cmd.append("--clean")
+    elif clean in (False, "no"):
+        cmd.append("--no-clean")
+    elif clean != "auto":
+        raise Refused("scan cleaning is auto, yes or no")
     return start(f"Reading {src.name}", d.name, cmd, env=OUR_ENV)
 
 
@@ -290,8 +302,8 @@ def do_import(a: dict[str, Any]) -> dict[str, Any]:
     name = str(a.get("name") or "")
     imp = built_folder(name)
     spec = json.loads((imp / "collection.json").read_text(encoding="utf-8"))
-    if (imp.parent / "plan.json").stat().st_mtime > (imp / "collection.json").stat().st_mtime:
-        raise Refused("the plan changed after the build: build again first")
+    if changed_since(imp.parent, (imp / "collection.json").stat().st_mtime):
+        raise Refused("the plan or its review changed after the build: build again first")
     owner = settings().get("owner", "")
     if not owner:
         raise Refused("enter your Gradus account id first (Find accounts lists them)")
@@ -324,6 +336,50 @@ def do_open(a: dict[str, Any]) -> dict[str, Any]:
     return {"opened": str(target)}
 
 
+# --- the review: each flagged system beside its original ------------------------------
+def review_args(a: dict[str, Any]) -> tuple[Path, dict[str, Any], str]:
+    name = str(a.get("name") or "")
+    d = folder(name)
+    use_gradus()                     # text2music and the checks, in this process
+    sid = str(a.get("system") or "")
+    if sid and not re.fullmatch(r"\d+\.\d+", sid):
+        raise Refused(f"not a system: {sid!r}")
+    return d, load_plan(d), sid
+
+
+def get_review(q: dict[str, str]) -> dict[str, Any]:
+    d, plan, _ = review_args(q)
+    piece = q.get("piece")
+    return rv.queue(d, plan, int(piece) if piece and piece.isdigit() else None)
+
+
+def get_notation(q: dict[str, str]) -> dict[str, Any]:
+    d, plan, sid = review_args(q)
+    return rv.notation(d, plan, sid)
+
+
+def get_original(q: dict[str, str]) -> bytes:
+    d, plan, sid = review_args(q)
+    where = rv.originals(d, plan).get(sid)
+    if where is None:
+        raise Refused(f"no image of system {sid} is kept (read the print again)")
+    return rv.original_png(d, where)
+
+
+def do_review(a: dict[str, Any]) -> dict[str, Any]:
+    d, plan, sid = review_args(a)
+    busy(d.name)
+    action = str(a.get("action") or "")
+    text = a.get("text")
+    mark = rv.mark(d, plan, sid, action, str(a.get("read") or ""), str(text) if text is not None else None)
+    return {"system": sid, "mark": mark}
+
+
+def do_review_check(a: dict[str, Any]) -> dict[str, Any]:
+    d, plan, sid = review_args(a)
+    return rv.notation(d, plan, sid, str(a.get("text") or ""))
+
+
 def do_stop(a: dict[str, Any]) -> dict[str, Any]:
     if JOB is not None and JOB.running:
         JOB.proc.kill()
@@ -349,6 +405,7 @@ POSTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "/api/plan": do_plan, "/api/cut": do_cut, "/api/save": do_save, "/api/build": do_build,
     "/api/views": do_views, "/api/dryrun": do_dryrun, "/api/settings": do_settings,
     "/api/accounts": do_accounts, "/api/import": do_import, "/api/open": do_open, "/api/stop": do_stop,
+    "/api/review": do_review, "/api/review/check": do_review_check,
 }
 
 
@@ -385,6 +442,12 @@ class App(BaseHTTPRequestHandler):
                 return self._json(state())
             if u.path == "/api/project":
                 return self._json(project(q.get("name", "")))
+            if u.path == "/api/review":
+                return self._json(get_review(q))
+            if u.path == "/api/notation":
+                return self._json(get_notation(q))
+            if u.path == "/api/original":
+                return self._send(200, get_original(q), "image/png", "max-age=3600")   # ?v= the plan's version
             if u.path.startswith("/files/"):
                 name, _, rel = unquote(u.path[len("/files/"):]).partition("/")
                 f = folder(name, must_exist=False) / rel
@@ -394,8 +457,10 @@ class App(BaseHTTPRequestHandler):
                          ".mei": "application/xml; charset=utf-8"}.get(
                     f.suffix, "text/plain; charset=utf-8")
                 return self._send(200, f.read_bytes(), ctype, "max-age=600" if rel.startswith("pages/") else "no-cache")
-        except Refused as e:
+        except (Refused, ValueError) as e:
             return self._json({"error": str(e)}, 400)
+        except SystemExit as e:
+            return self._json({"error": str(e.code)}, 400)
         return self._json({"error": "not found"}, 404)
 
     def do_POST(self) -> None:  # noqa: N802

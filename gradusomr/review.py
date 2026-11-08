@@ -1,0 +1,483 @@
+"""Proofreading a read print system by system: each printed system beside its
+transcript, accepted as read or corrected.
+
+A system is one block of a piece's work file (`## n (bars a-b)` and its voice
+and lyric lines). The marks are kept in the print's folder, `review.json`:
+
+    {"systems": {"13.2": {"status": "accepted", "read": "<the block as read>", "at": "…"},
+                 "13.3": {"status": "corrected", "read": "…", "text": "<the block corrected>", "at": "…"}}}
+
+A mark holds the block as it was read when it was made. A print read again,
+or a piece re-cut so that a block reads otherwise, leaves its mark stale: not
+applied, and the system back in the queue. Every build (`collection.write_works`)
+writes the corrected blocks in place of the read ones and numbers the bars
+after them again; a reviewed system's decoder warnings are dropped (its
+reviewer has seen them).
+
+The flags that put a system in the queue: the decoder's warnings (a bar read
+too long or short), Gradus's structure check and carried accidentals on the
+work file as it stands, the layout's notes (a staff put back), nothing read.
+The original is the system's image as Lector read it (segments/segNN/sysNN.png).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import threading
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+REVIEW = "review.json"
+BARLINE = re.compile(r"^:?\|\|?:?$")                 # |  ||  :|  |:  (text2music's barlines)
+VOICE = re.compile(r"^([A-Za-z][\w .'-]{0,31}?)\s*:\s*(.*)$")
+SYSTEM_NO = re.compile(r"^system (\d+)[: ]\s*")
+AT_BAR = re.compile(r"^m(-?\d+) b[\d.]+ ")
+STATUSES = ("accepted", "corrected")
+
+
+# --- the marks -------------------------------------------------------------------
+def load(out: Path) -> dict[str, dict[str, Any]]:
+    try:
+        return dict(json.loads((out / REVIEW).read_text(encoding="utf-8")).get("systems", {}))
+    except (OSError, ValueError):
+        return {}
+
+
+def save(out: Path, marks: dict[str, dict[str, Any]]) -> None:
+    tmp = out / (REVIEW + ".tmp")
+    tmp.write_text(json.dumps({"systems": marks}, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(out / REVIEW)
+
+
+# --- a work file's blocks ----------------------------------------------------------
+@dataclass
+class Block:
+    head: str          # "## 3 (bars 12-17)"
+    body: str          # its voice and lyric lines
+
+
+def split(text: str) -> tuple[str, list[Block]]:
+    header: list[str] = []
+    blocks: list[tuple[str, list[str]]] = []
+    for line in text.split("\n"):
+        if line.startswith("##"):
+            blocks.append((line, []))
+        elif blocks:
+            blocks[-1][1].append(line)
+        else:
+            header.append(line)
+    return "\n".join(header), [Block(h, "\n".join(b).strip("\n")) for h, b in blocks]
+
+
+def join(header: str, blocks: list[Block]) -> str:
+    return header.rstrip("\n") + "\n\n" + "\n\n".join(f"{b.head}\n{b.body}" for b in blocks) + "\n"
+
+
+def bars_in(body: str) -> int:
+    """Bars a block writes: the most barlines any voice line has (as Gradus
+    reads it: an indented line continues the line above, `//` comments)."""
+    notes: dict[str, str] = {}
+    cur, lyrics = None, False
+    for raw in body.splitlines():
+        line = re.sub(r"\s//.*$|^//.*$", "", raw.rstrip())
+        if not line.strip():
+            continue
+        if line[:1].isspace() and cur is not None:
+            if not lyrics:
+                notes[cur] += " " + line
+            continue
+        if line.lstrip().startswith(">"):
+            lyrics = True
+            continue
+        m = VOICE.match(line)
+        if m:
+            cur, lyrics = m.group(1).strip(), False
+            notes[cur] = m.group(2)
+    return max((sum(1 for t in n.split() if BARLINE.match(t)) for n in notes.values()), default=0)
+
+
+def renumber(blocks: list[Block]) -> None:
+    bar = 1
+    for i, b in enumerate(blocks, 1):
+        n = bars_in(b.body)
+        b.head = f"## {i} (bars {bar}-{bar + n - 1})"
+        bar += n
+
+
+def bar_ranges(blocks: list[Block]) -> list[tuple[int, int]]:
+    out = []
+    for b in blocks:
+        m = re.search(r"bars?\s+(-?\d+)\s*[-–]\s*(-?\d+)", b.head)
+        out.append((int(m.group(1)), int(m.group(2))) if m else (0, -1))
+    return out
+
+
+def system_no(warning: str) -> int | None:
+    m = SYSTEM_NO.match(warning)
+    return int(m.group(1)) if m else None
+
+
+def apply(text: str, ids: list[str], warn: list[str], marks: dict[str, dict[str, Any]],
+          override: dict[str, str] | None = None) -> tuple[str, list[str], dict[str, Any]]:
+    """A piece's work file with its marks applied: (text, the warnings left,
+    {"systems", "accepted", "corrected", "stale"}). `override` = {system id:
+    block body} written in place of whatever is marked (a correction checked
+    before it is saved)."""
+    header, blocks = split(text)
+    info: dict[str, Any] = {"systems": len(blocks), "accepted": 0, "corrected": 0, "stale": []}
+    done: set[int] = set()
+    changed = False
+    for i, (sid, b) in enumerate(zip(ids, blocks), 1):
+        if override and sid in override:
+            b.body, changed = override[sid].strip("\n"), True
+            continue
+        m = marks.get(sid)
+        if not m or m.get("status") not in STATUSES:
+            continue
+        if m.get("read") != b.body:
+            info["stale"].append(sid)
+            continue
+        done.add(i)
+        if m["status"] == "corrected":
+            b.body, changed = str(m["text"]).strip("\n"), True
+            info["corrected"] += 1
+        else:
+            info["accepted"] += 1
+    if changed:
+        renumber(blocks)
+        text = join(header, blocks)
+    left = [w for w in warn if system_no(w) not in done]
+    left += [f"system {ids.index(s) + 1}: its review mark ({s}) was made on another read -- not applied, "
+             "review it again" for s in info["stale"]]
+    return text, left, info
+
+
+# --- the originals -------------------------------------------------------------------
+def _to_print(sources: list[str]) -> dict[int, int]:
+    """Loaded page number -> the print's page, from a segment's sources: one
+    cleaned image per page (`<stem>-pNN.png`), or the PDF (the same numbers)."""
+    out: dict[int, int] = {}
+    for k, s in enumerate(sources, 1):
+        m = re.search(r"-p(\d+)\.png$", s)
+        if m:
+            out[k] = int(m.group(1))
+    return out
+
+
+def originals(out: Path, plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """{system id: {"seg": "segNN", "sys": its layout entry}}: what Lector read
+    for each system. A plan stores it (`laid`); for one made before, the
+    segments are matched to the plan's systems again, page by page in order."""
+    from gradusomr.collection import _systems_from_plan, segments_of  # noqa: PLC0415
+
+    layouts: dict[str, dict[str, Any]] = {}
+
+    def layout(seg: str) -> dict[str, Any] | None:
+        if seg not in layouts:
+            try:
+                layouts[seg] = json.loads((out / "segments" / seg / "layout.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                layouts[seg] = {}
+        return layouts[seg] or None
+
+    found: dict[str, dict[str, Any]] = {}
+    stored = {s["id"]: s["laid"] for s in plan["systems"] if s.get("laid")}
+    if stored:
+        for sid, where in stored.items():
+            seg, _, image = where.partition("/")
+            lay = layout(seg)
+            sy = next((x for x in (lay or {}).get("systems", []) if x["image"] == image), None)
+            if sy:
+                found[sid] = {"seg": seg, "sys": sy}
+        return found
+    for n, seg in enumerate(segments_of(_systems_from_plan(plan)), 1):
+        name = f"seg{n:02d}"
+        lay = layout(name)
+        if lay is None:
+            continue
+        to_print = _to_print(lay.get("sources", [])) or None
+        by_page: dict[int, list[dict[str, Any]]] = {}
+        for x in lay["systems"]:
+            by_page.setdefault(to_print.get(x["page"], 0) if to_print else x["page"], []).append(x)
+        mine: dict[int, list[str]] = {}
+        for s in seg.systems:
+            mine.setdefault(s.page, []).append(s.id)
+        for page, ids in mine.items():
+            laid = sorted(by_page.get(page, []), key=lambda x: x["crop"][1] + x["staves"][0]["top"])
+            if len(laid) == len(ids):                     # else no telling which is which
+                for sid, x in zip(ids, laid):
+                    found[sid] = {"seg": name, "sys": x}
+    return found
+
+
+def crop_box(sy: dict[str, Any], width: int) -> tuple[int, int]:
+    """The system image's columns worth showing: its staves, a little either side."""
+    st = sy["staves"]
+    sp = st[0]["space"]
+    return max(0, int(min(s["x0"] for s in st) - 3 * sp)), min(width, int(max(s["x1"] for s in st) + 2 * sp))
+
+
+def original_png(out: Path, where: dict[str, Any]) -> bytes:
+    import io  # noqa: PLC0415
+
+    from PIL import Image  # noqa: PLC0415
+
+    with Image.open(out / "segments" / where["seg"] / where["sys"]["image"]) as im:
+        x0, x1 = crop_box(where["sys"], im.size[0])
+        buf = io.BytesIO()
+        im.crop((x0, 0, x1, im.size[1])).convert("L").save(buf, "PNG", optimize=True)
+        return buf.getvalue()
+
+
+def geometry(where: dict[str, Any]) -> dict[str, list[list[float]]]:
+    """Where the layout found each bar and each staff in the shown image, as
+    fractions of it ([left, right] and [top, bottom]): to point at a flagged
+    bar of a voice in the original."""
+    sy = where["sys"]
+    c = sy["crop"]
+    w, h = c[2] - c[0], c[3] - c[1]
+    x0, x1 = crop_box(sy, w)
+    st = sy["staves"]
+    left = min(s["x0"] for s in st)
+    bars = []
+    for x in sy.get("barlines", []):
+        bars.append([round((left - x0) / (x1 - x0), 4), round((x - x0) / (x1 - x0), 4)])
+        left = x
+    staves = [[round(max(0.0, s["top"] - 2 * s["space"]) / h, 4), round(min(h, s["bottom"] + 2 * s["space"]) / h, 4)]
+              for s in st]
+    return {"bars": bars, "staves": staves}
+
+
+# --- the queue -------------------------------------------------------------------------
+def _flag(text: str, kind: str, voices: list[str]) -> dict[str, Any]:
+    """A flag with the bar and voice it names, if any (to point at them)."""
+    bar = voice = None
+    m = re.search(r"\bbar (-?\d+)\b", text) or re.search(r"\bm(-?\d+)\b", text)
+    if m:
+        bar = int(m.group(1))
+    for v in voices:
+        if re.search(rf"(^|\s){re.escape(v)}(\s|:|$)", text):
+            voice = v
+            break
+    return {"text": text, "kind": kind, "bar": bar, "voice": voice}
+
+
+_PIECES: dict[str, list[dict[str, Any]]] = {}
+
+
+def pieces_of(out: Path, plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every piece as read: {"p": plan piece, "ids": its systems, "text": the
+    work file as read, "warn": the decoder's warnings}. Kept while the plan's
+    pieces and the reads are the same."""
+    from gradusomr import collection as col  # noqa: PLC0415
+
+    reads = out / "reads.json"
+    key = hashlib.sha256(json.dumps([str(out.resolve()), reads.stat().st_mtime_ns, plan["title"], plan["kind"],
+                                     plan["pieces"], [(s["id"], s["staves"], s["groups"]) for s in plan["systems"]]],
+                                    sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    if key not in _PIECES:
+        if len(_PIECES) > 8:
+            _PIECES.clear()
+        _PIECES[key] = [{"p": p, "ids": ids, "text": text, "warn": warn}
+                        for p, ids, text, warn in col.piece_works(out, plan)]
+    return _PIECES[key]
+
+
+def checks(text: str) -> tuple[list[str], list[str]]:
+    """Gradus's structure problems and carried accidentals of a work file."""
+    from scripts.omr import work as wk  # noqa: PLC0415
+
+    w = wk.parse_work(text)
+    return wk.check_structure(w, []), wk.check_carry(w)
+
+
+def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str, Any]:
+    """Every system of every piece (or of piece `only`) with its flags, its
+    review status and where its bars and staves are in the original."""
+    marks = load(out)
+    layout_notes: dict[str, list[str]] = {}
+    for line in plan.get("log", []):
+        m = re.match(r"^system (\d+\.\d+): (.*)$", line)
+        if m:
+            layout_notes.setdefault(m.group(1), []).append(m.group(2))
+    reads = set(json.loads((out / "reads.json").read_text(encoding="utf-8")))
+    shown = originals(out, plan)
+    pieces = []
+    for piece in pieces_of(out, plan):
+        p, ids = piece["p"], piece["ids"]
+        if only is not None and p["n"] != only:
+            continue
+        _, read_blocks = split(piece["text"])
+        text, _, _ = apply(piece["text"], ids, [], marks)
+        _, blocks = split(text)
+        ranges = bar_ranges(blocks)
+        try:
+            struct, carry = checks(text)
+            broken = None
+        except Exception as exc:  # noqa: BLE001 -- shown, not fatal
+            struct, carry, broken = [], [], str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__
+        systems = []
+        for i, (sid, rb, b, (a, z)) in enumerate(zip(ids, read_blocks, blocks, ranges), 1):
+            m = marks.get(sid) or {}
+            status = m.get("status") if m.get("read") == rb.body else None
+            stale = bool(m) and status is None
+            flags = []
+            if status != "corrected":
+                flags += [_flag(SYSTEM_NO.sub("", w), "read", p["voices"]) for w in piece["warn"]
+                          if system_no(w) == i]
+            flags += [_flag(SYSTEM_NO.sub("", w), "check", p["voices"]) for w in struct if system_no(w) == i]
+            for w in carry:
+                bm = AT_BAR.match(w)
+                if bm and a <= int(bm.group(1)) <= z:
+                    flags.append(_flag(w, "accidental", p["voices"]))
+            flags += [_flag(x, "layout", p["voices"]) for x in layout_notes.get(sid, [])]
+            if sid not in reads:
+                flags.append(_flag("nothing was read here (the system was not laid out)", "layout", []))
+            if stale:
+                flags.append(_flag("reviewed on another read -- look again", "layout", []))
+            where = shown.get(sid)
+            systems.append({"id": sid, "k": i, "page": int(sid.split(".")[0]), "bars": [a, z],
+                            "status": status, "flags": flags, "read": rb.body, "text": b.body,
+                            "original": geometry(where) if where else None})
+        pieces.append({"n": p["n"], "title": p["title"], "voices": p["voices"], "include": p["include"],
+                       "pages": p["pages"], "broken": broken, "systems": systems})
+    every = [s for pc in pieces for s in pc["systems"]]
+    flagged = [s for s in every if s["flags"]]
+    return {"pieces": pieces, "counts": {
+        "systems": len(every), "reviewed": sum(1 for s in every if s["status"]),
+        "corrected": sum(1 for s in every if s["status"] == "corrected"),
+        "flagged": len(flagged), "flagged_open": sum(1 for s in flagged if not s["status"])}}
+
+
+def find(out: Path, plan: dict[str, Any], sid: str) -> tuple[dict[str, Any], int]:
+    """The piece (as `pieces_of` gives it) holding system `sid`, and its block number."""
+    for piece in pieces_of(out, plan):
+        if sid in piece["ids"]:
+            return piece, piece["ids"].index(sid) + 1
+    raise ValueError(f"no system {sid} in the plan's pieces")
+
+
+# --- notation ------------------------------------------------------------------------
+_MEI: dict[str, str] = {}
+_RENDER = threading.Lock()
+
+
+def mei_of(text: str) -> str:
+    """A work file compiled to MEI by Gradus (ficta left out), kept by content."""
+    import tempfile  # noqa: PLC0415
+
+    from scripts.omr import compare as cmp  # noqa: PLC0415
+
+    key = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if key not in _MEI:
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "work.txt"
+            f.write_text(text, encoding="utf-8")
+            mei = cmp.mei_of(f, keep_ficta=False)
+        if len(_MEI) > 40:
+            _MEI.clear()
+        _MEI[key] = mei
+    return _MEI[key]
+
+
+_TK: list[Any] = []       # one Verovio toolkit, used under the lock: toolkits made and dropped
+                          # in several threads at once engrave nothing
+
+
+def svg(mei: str, first: int, last: int) -> str:
+    """Bars first..last of an MEI on one line, as Verovio engraves them."""
+    import verovio  # noqa: PLC0415
+
+    with _RENDER:
+        if not _TK:
+            tk = verovio.toolkit()
+            tk.setOptions({"breaks": "none", "adjustPageHeight": True, "scale": 40, "header": "none",
+                           "footer": "none", "svgViewBox": True, "pageMarginLeft": 20, "pageMarginRight": 20,
+                           "pageMarginTop": 20, "pageMarginBottom": 20, "svgHtml5": True})
+            _TK.append(tk)
+        tk = _TK[0]
+        tk.loadData(mei)
+        tk.select({"measureRange": f"{first}-{last}"})
+        tk.redoLayout()
+        return str(tk.renderToSVG(1))
+
+
+def notation(out: Path, plan: dict[str, Any], sid: str, body: str | None = None) -> dict[str, Any]:
+    """System `sid` engraved from its piece as it stands (marks applied), or
+    with `body` in its place: {"svg", "bars", "problems"}. A body that does not
+    parse or compile raises ValueError with Gradus's reason."""
+    from scripts.omr import work as wk  # noqa: PLC0415
+
+    piece, i = find(out, plan, sid)
+    override = {sid: body} if body is not None else None
+    text, _, _ = apply(piece["text"], piece["ids"], [], load(out), override)
+    if body is not None:
+        _check_voices(body, piece["p"]["voices"])
+    try:
+        struct, carry = checks(text)
+    except wk.WorkError as exc:
+        raise ValueError(_line_of(str(exc), text, i)) from None
+    a, z = bar_ranges(split(text)[1])[i - 1]
+    if z < a:
+        raise ValueError("no bars: every voice line ends its bars with |")
+    problems = [SYSTEM_NO.sub("", w) for w in struct if system_no(w) == i]
+    problems += [w for w in carry if (bm := AT_BAR.match(w)) and a <= int(bm.group(1)) <= z]
+    try:
+        mei = mei_of(text)
+    except Exception as exc:  # noqa: BLE001 -- Gradus's reason, shown to the reviewer
+        if problems:            # the cause is here; text2music only trips on it later in the piece
+            raise ValueError("; ".join(problems) + " -- so the piece does not compile") from None
+        raise ValueError(f"does not compile: {str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__}") from None
+    return {"svg": svg(mei, a, z), "bars": [a, z], "problems": problems}
+
+
+def _check_voices(body: str, voices: list[str]) -> None:
+    named = [m.group(1).strip() for line in body.splitlines()
+             if not line[:1].isspace() and not line.lstrip().startswith(">") and (m := VOICE.match(line.strip()))]
+    missing = [v for v in voices if v not in named]
+    unknown = [v for v in named if v not in voices]
+    if missing:
+        raise ValueError(f"no line for {', '.join(missing)} (write its rests)")
+    if unknown:
+        raise ValueError(f"not a voice of this piece: {', '.join(unknown)} (its voices: {', '.join(voices)})")
+
+
+def _line_of(err: str, text: str, i: int) -> str:
+    """Gradus counts lines in the whole work file; say which line of the system it is."""
+    m = re.match(r"line (\d+): (.*)", err)
+    if not m:
+        return err
+    start = next((n for n, line in enumerate(text.splitlines(), 1) if line.startswith(f"## {i} ")), 0)
+    return f"line {int(m.group(1)) - start} of the system: {m.group(2)}" if start else err
+
+
+# --- marking -----------------------------------------------------------------------------
+def mark(out: Path, plan: dict[str, Any], sid: str, action: str, read: str, body: str | None = None
+         ) -> dict[str, Any]:
+    """Accept system `sid` as read, correct it (`body`), or reopen it. `read` is
+    the block the reviewer saw: a print read again since is refused."""
+    piece, i = find(out, plan, sid)
+    current = split(piece["text"])[1][i - 1].body
+    if read.strip("\n") != current:
+        raise ValueError("this system reads differently now (the print was read again or re-cut): reload")
+    marks = load(out)
+    stamp = datetime.now().isoformat(timespec="seconds")
+    if action == "accept":
+        marks[sid] = {"status": "accepted", "read": current, "at": stamp}
+    elif action == "correct":
+        if body is None or not body.strip():
+            raise ValueError("write the corrected system")
+        if body.strip("\n") == current:
+            marks[sid] = {"status": "accepted", "read": current, "at": stamp}
+        else:
+            notation(out, plan, sid, body)           # parses, has every voice, compiles -- or says why not
+            marks[sid] = {"status": "corrected", "read": current, "text": body.strip("\n"), "at": stamp}
+    elif action == "reopen":
+        marks.pop(sid, None)
+    else:
+        raise ValueError("accept, correct or reopen")
+    save(out, marks)
+    return marks.get(sid, {})

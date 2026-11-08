@@ -1,0 +1,178 @@
+"""The review: marks in review.json, written into every build; the original of each system."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gradusomr import review as rv
+from gradusomr.paths import gradus_server
+
+STAFF = ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar", "n.4", "d.1", "bar"]
+SHORT = ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar", "n.4", "d.2", "bar"]     # bar 2 a half short
+
+
+def _print(tmp_path: Path) -> dict[str, Any]:
+    """One 2-voice piece of three systems on two pages; system 1.2's upper voice reads a bar short."""
+    ids, counts = ["1.1", "1.2", "2.1"], [2, 2, 2]
+    reads = {i: [list(STAFF) for _ in range(c)] for i, c in zip(ids, counts)}
+    reads["1.2"][0] = list(SHORT)
+    plan = {
+        "source": "x.pdf", "clean": True, "pages": None, "title": "Book", "composer": None, "kind": "collection",
+        "front_matter": [], "log": ["system 2.1: 1 of 2 staves found; 1 put back where its five lines are printed"],
+        "systems": [{"id": i, "staves": c, "found": c, "groups": [c], "indent": 0.0, "box": [0, 0, 1, 0.1]}
+                    for i, c in zip(ids, counts)],
+        "pieces": [{"n": 1, "title": "Alpha", "first": "1.1", "last": "2.1", "staves": 2, "voices": ["S", "B"],
+                    "sections": [], "include": True, "why": "", "incipit": "", "bars": 6, "meter": "",
+                    "clefs": "", "notes": [], "pages": "1-2"}],
+    }
+    (tmp_path / "reads.json").write_text(json.dumps(reads), encoding="utf-8")
+    (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    return plan
+
+
+def _block(tmp_path: Path, plan: dict[str, Any], sid: str) -> str:
+    piece, i = rv.find(tmp_path, plan, sid)
+    return rv.split(piece["text"])[1][i - 1].body
+
+
+def test_a_work_file_splits_into_its_systems_and_joins_back(tmp_path) -> None:
+    plan = _print(tmp_path)
+    text = rv.pieces_of(tmp_path, plan)[0]["text"]
+    header, blocks = rv.split(text)
+    assert header.startswith("title: Alpha") and [b.head for b in blocks] == [
+        "## 1 (bars 1-2)", "## 2 (bars 3-4)", "## 3 (bars 5-6)"]
+    assert rv.join(header, blocks) == text
+
+
+def test_bars_are_counted_as_gradus_reads_them() -> None:
+    body = ("S: c4/1 | d4 | e4 :|   // three bars\n"
+            "> la la la\n"
+            "B: c3/1 |\n"
+            "   d3 | e3 | f3 ||\n"           # an indented line continues the notes
+            "> la\n"
+            "   la la la")                     # ... or the lyrics
+    assert rv.bars_in(body) == 4
+
+
+def test_a_correction_takes_its_systems_place_and_the_bars_after_are_numbered_again() -> None:
+    text = ("title: x\nmeter: 4/4\n\n## 1 (bars 1-2)\nS: c4/1 | d4 |\n\n## 2 (bars 3-4)\nS: e4/1 | f4 |\n\n"
+            "## 3 (bars 5-5)\nS: g4/1 |\n")
+    warn = ["system 1: S bar 2 read 2 quarters for 4: rest added", "system 3: S bar 5 read 5 quarters for 4: "
+            "last events dropped"]
+    marks = {"a": {"status": "corrected", "read": "S: c4/1 | d4 |", "text": "S: c4/1 | d4/2 e4 | f4/1 |"},
+             "c": {"status": "accepted", "read": "S: g4/1 |"}}
+    out, left, info = rv.apply(text, ["a", "b", "c"], warn, marks)
+    assert out.splitlines()[3:5] == ["## 1 (bars 1-3)", "S: c4/1 | d4/2 e4 | f4/1 |"]
+    assert "## 2 (bars 4-5)" in out and "## 3 (bars 6-6)" in out
+    assert left == [] and info == {"systems": 3, "accepted": 1, "corrected": 1, "stale": []}
+    # nothing marked: the work file as read, to the byte
+    assert rv.apply(text, ["a", "b", "c"], warn, {})[:2] == (text, warn)
+
+
+def test_a_mark_made_on_another_read_is_left_out_and_said() -> None:
+    text = "title: x\n\n## 1 (bars 1-1)\nS: c4/1 |\n"
+    marks = {"a": {"status": "corrected", "read": "S: d4/1 |", "text": "S: e4/1 |"}}
+    out, left, info = rv.apply(text, ["a"], [], marks)
+    assert out == text and info["stale"] == ["a"] and "another read" in left[0]
+
+
+def test_every_build_writes_the_corrections_in_and_drops_the_reviewed_warnings(tmp_path) -> None:
+    from gradusomr.collection import write_works
+
+    plan = _print(tmp_path)
+    as_read = rv.pieces_of(tmp_path, plan)[0]
+    assert any(w.startswith("system 2:") for w in as_read["warn"])
+    assert "b4/2 r/2" in _block(tmp_path, plan, "1.2")           # the rest the decoder added
+    fixed = _block(tmp_path, plan, "1.2").replace("b4/2 r/2", "b4/2 c5")
+    rv.save(tmp_path, {"1.2": {"status": "corrected", "read": _block(tmp_path, plan, "1.2"), "text": fixed},
+                       "1.1": {"status": "accepted", "read": _block(tmp_path, plan, "1.1")}})
+    [(p, work, info)] = write_works(tmp_path, plan)
+    assert fixed in work.read_text(encoding="utf-8")
+    assert not any(w.startswith("system 2:") for w in work.with_name("warnings.txt").read_text(encoding="utf-8").splitlines())
+    assert (info["accepted"], info["corrected"], info["systems"]) == (1, 1, 3)
+
+
+def test_the_queue_flags_the_decoders_warnings_and_the_layouts_notes(tmp_path) -> None:
+    if not (gradus_server() / "scripts" / "omr" / "work.py").exists():
+        pytest.skip("needs the Gradus checkout (the structure checks)")
+    from gradusomr.paths import use_gradus
+
+    use_gradus()
+    plan = _print(tmp_path)
+    q = rv.queue(tmp_path, plan)
+    flags = {s["id"]: [(f["kind"], f["bar"], f["voice"]) for f in s["flags"]] for s in q["pieces"][0]["systems"]}
+    assert flags["1.1"] == [] and ("read", 4, "S") in flags["1.2"] and ("layout", None, None) in flags["2.1"]
+    assert q["counts"]["flagged"] == 2 and q["counts"]["reviewed"] == 0
+
+
+def _layout(tmp_path: Path) -> None:
+    """segments/seg01 as `render` leaves it: cleaned pages (loaded 1, 2 = print pages 1, 2)."""
+    d = tmp_path / "segments" / "seg01"
+    d.mkdir(parents=True)
+    staff = {"top": 78.0, "bottom": 134.0, "space": 14.0, "x0": 400, "x1": 2000}
+
+    def sy(n: int, page: int, y: int) -> dict[str, Any]:
+        return {"n": n, "page": page, "image": f"sys{n:02d}.png", "crop": [0, y, 2400, y + 600],
+                "barlines": [1000, 2000], "staves": [staff, {**staff, "top": 260.0, "bottom": 316.0}]}
+
+    layout = {"sources": ["clean/x-p01.png", "clean/x-p02.png"], "dpi": 300,
+              "systems": [sy(2, 1, 1500), sy(1, 1, 300), sy(3, 2, 300)]}
+    (d / "layout.json").write_text(json.dumps(layout), encoding="utf-8")
+
+
+def test_each_system_finds_its_original_page_by_page(tmp_path) -> None:
+    plan = _print(tmp_path)
+    _layout(tmp_path)
+    found = rv.originals(tmp_path, plan)
+    assert {k: v["sys"]["image"] for k, v in found.items()} == {"1.1": "sys01.png", "1.2": "sys02.png", "2.1": "sys03.png"}
+    # a plan that stores where each system was laid out is taken at its word
+    for s in plan["systems"]:
+        s["laid"] = "seg01/sys03.png" if s["id"] == "1.1" else None
+    assert {k: v["sys"]["image"] for k, v in rv.originals(tmp_path, plan).items()} == {"1.1": "sys03.png"}
+
+
+def test_the_bars_and_staves_of_the_original_are_fractions_of_the_shown_image(tmp_path) -> None:
+    plan = _print(tmp_path)
+    _layout(tmp_path)
+    g = rv.geometry(rv.originals(tmp_path, plan)["1.1"])
+    # shown: x 400 - 3 spaces .. 2000 + 2 spaces = 358..2028
+    assert g["bars"] == [[round(42 / 1670, 4), round(642 / 1670, 4)], [round(642 / 1670, 4), round(1642 / 1670, 4)]]
+    assert g["staves"][0] == [round(50 / 600, 4), round(162 / 600, 4)]
+
+
+def test_a_mark_on_a_system_that_reads_otherwise_now_is_refused(tmp_path) -> None:
+    plan = _print(tmp_path)
+    with pytest.raises(ValueError, match="reads differently now"):
+        rv.mark(tmp_path, plan, "1.1", "accept", "S: c4/1 |")
+    rv.mark(tmp_path, plan, "1.1", "accept", _block(tmp_path, plan, "1.1"))
+    assert rv.load(tmp_path)["1.1"]["status"] == "accepted"
+    # a "correction" that changes nothing is an acceptance; reopening forgets the mark
+    rv.mark(tmp_path, plan, "2.1", "correct", _block(tmp_path, plan, "2.1"), _block(tmp_path, plan, "2.1") + "\n")
+    assert rv.load(tmp_path)["2.1"]["status"] == "accepted"
+    rv.mark(tmp_path, plan, "2.1", "reopen", _block(tmp_path, plan, "2.1"))
+    assert "2.1" not in rv.load(tmp_path)
+
+
+def test_a_correction_is_checked_and_engraved_before_it_is_kept(tmp_path) -> None:
+    if not (gradus_server() / "app" / "music" / "text2music.py").exists():
+        pytest.skip("needs the Gradus checkout (text2music)")
+    pytest.importorskip("verovio")
+    from gradusomr.paths import use_gradus
+
+    use_gradus()
+    plan = _print(tmp_path)
+    read = _block(tmp_path, plan, "1.2")
+    with pytest.raises(ValueError, match="no line for B"):
+        rv.mark(tmp_path, plan, "1.2", "correct", read, read.split("\nB:")[0])
+    # a bar that does not add up is shown to be fixed (or saved anyway), not refused
+    long = rv.notation(tmp_path, plan, "1.2", read.replace("b4/2 r/2", "b4/2 r/1"))
+    assert long["problems"] == ["S: ends at 10 quarters into the system, 2 bars need 8"]
+    fixed = read.replace("b4/2 r/2", "b4/2 c5")
+    shown = rv.notation(tmp_path, plan, "1.2", fixed)
+    assert shown["bars"] == [3, 4] and shown["problems"] == []
+    assert 'data-id="m3"' in shown["svg"] and 'data-id="m4"' in shown["svg"] and 'data-id="m5"' not in shown["svg"]
+    rv.mark(tmp_path, plan, "1.2", "correct", read, fixed)
+    assert rv.load(tmp_path)["1.2"] | {"at": None} == {"status": "corrected", "read": read, "text": fixed, "at": None}

@@ -46,7 +46,19 @@ A whole print (a mass, a book of madrigals) goes through `collection`:
 
 1. `plan` finds every system and cuts the print where the number of staves
    changes. It reads each part with Lector and proposes the pieces:
-   - A new piece starts at a count change or a deeply indented first system.
+   - A scan whose staff lines tilt or bow is cleaned first. By default
+     `plan` decides from sample pages: it cleans when that shows the layout
+     clearly more staves (`--clean` / `--no-clean` decide yourself).
+   - An incipit in the original notation (a modern edition's short staves
+     above a piece, Expert's "Notation originale") is left out and marks a
+     start.
+   - A system that lost a staff gets it back where its five lines are
+     printed, or where the systems around it show it must have it.
+   - A new piece starts below an incipit, at a deeply indented first system,
+     or where the number of staves changes.
+   - A start under a much smaller heading than the print's titles is a part
+     ("Seconde partie"). It stays a section of its piece, or becomes a piece
+     named after it when its number of voices differs.
    - A section stays inside its piece; it starts at a shallow indent, or at
      a final barline followed by a new time signature.
 
@@ -78,11 +90,28 @@ Double-click `gui.cmd` (or `python -m gradusomr.gui`). It opens a page at
 http://127.0.0.1:8770 that runs the same steps:
 
 - **Read a new print:** choose a PDF from `scans/` (or drop one in), then
-  "Read and propose the split".
+  "Read and propose the split". Scan cleaning is automatic unless you set
+  it to always or never.
 - **Review:** retitle pieces and choose which to import in the table. In the
   page map, click a system to start a new piece there, or click a piece's
   first system to join it to the piece before. Click a page number to see the
   page large.
+- **Review against the print** (or press R): one system at a time, the
+  print as Lector read it above the transcript as Verovio engraves it. The
+  queue starts with the flagged systems: a bar the decoder had to fill or cut,
+  a problem from Gradus's checks, a staff the layout put back, nothing read.
+  The flagged bar is outlined in both pictures (hover a flag to pick it out).
+  - **Accept** (A) when the transcript matches the print.
+  - **Correct** (C) opens the system's lines of the work file. The
+    transcript follows as you type, with what Gradus still finds wrong.
+    Save with Ctrl+Enter.
+  - **Undo** (U) forgets the mark. J/K (or the arrows) step through the
+    queue; Esc closes.
+
+  The marks are kept in the print's `review.json`. Every later build writes
+  the corrections in and drops the reviewed systems' warnings. The
+  collection's description says how much was proofread. A print read again
+  keeps a mark only where the system still reads the same.
 - **Build** the text2music and MEI. "Outputs on this PC" lists every kept
   build, with each piece's text2music and MEI to open.
 - **Check with Gradus** runs the dry run with the local Gradus checkout.
@@ -109,6 +138,7 @@ page answers only on 127.0.0.1 and only to itself.
 | `gradusomr/layout_fit.py` | Gradus's staff/barline detection, systems fitted to the score's staff pattern |
 | `gradusomr/scan.py` | `--clean`: flatten, binarize, deskew, dewarp a scanned page |
 | `gradusomr/collection.py` | a whole print: pieces proposed (page map), read, built for import as one collection |
+| `gradusomr/review.py` | proofreading system by system: flags, the original of each system, marks written into builds |
 | `gradusomr/gui/` | the local GUI over `collection` (standard-library server + one page) |
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` |
 | `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |

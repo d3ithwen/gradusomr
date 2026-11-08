@@ -189,3 +189,133 @@ def test_every_build_is_kept_with_its_text2music_and_mei(tmp_path) -> None:
         assert [r["include"] for r in record["pieces"]] == [True, True, False]
     # the import gets the included pieces only
     assert sorted(f.name for f in (tmp_path / "import").glob("*.mei")) == ["01-alpha.mei", "02-beta.mei"]
+
+
+# --- a modern edition of a scanned print: incipits, parts, lost staves ---------------------------
+def _staff(ink, top: int, sp: int, x0: int, x1: int, tilt: float = 0.0) -> None:
+    """Five lines one space apart, 2 px thick, falling `tilt` px across their width."""
+    for k in range(5):
+        for x in range(x0, x1):
+            y = int(round(top + k * sp + tilt * (x - x0) / (x1 - x0)))
+            ink[y:y + 2, x] = True
+
+
+def test_lines_at_sees_tilted_lines_that_no_pixel_row_runs_through() -> None:
+    import numpy as np
+
+    from gradusomr.layout_fit import lines_at
+
+    ink = np.zeros((400, 2000), dtype=bool)
+    _staff(ink, 100, 14, 100, 1900, tilt=12.0)        # ~0.4 deg: every row holds a short piece of a line
+    ink[300:330, 400:1500:9] = True                   # text: inked here and there, never as five lines
+    assert ink.sum(axis=1).max() < 0.4 * ink.shape[1]  # Gradus's staff-line test fails on every row
+    score, y = lines_at(ink, 104, 14, 100, 1900)
+    assert score > 0.9 and abs(y - 106) <= 5
+    assert lines_at(ink, 290, 14, 100, 1900)[0] < 0.2
+
+
+def test_heading_weighs_display_type_and_stops_at_a_staff() -> None:
+    import numpy as np
+
+    from gradusomr.collection import heading
+
+    sp = 14
+    ink = np.zeros((900, 2000), dtype=bool)
+    ink[20:40, 900:1100:3] = True                     # a page number: small
+    ink[100:150, 600:1400:4] = True                   # the piece's number: 3.6 spaces tall
+    ink[220:260, 500:1500:4] = True                   # its title: 2.9 spaces
+    ink[330:356, 700:1300:4] = True                   # "Premiere partie": 1.9 spaces, small
+    _staff(ink, 500, sp, 300, 1000)                   # an incipit the layout missed: not a heading
+    _staff(ink, 500, sp, 1100, 1800)
+    ink[560:640, 400:1600:5] = True
+    w = heading(ink, 0, 800, sp)
+    assert abs(w - (50 + 40) / sp) < 0.3
+    assert heading(ink, 300, 800, sp) == 0.0         # below the title: only small type and the incipit
+
+
+def _sig(n: int) -> list[dict[str, Any]]:
+    return [{**g, "incipit": False, "heading": 0.0} for g in _no_signals(n)]
+
+
+def test_a_start_under_a_smaller_heading_is_a_part_of_the_piece_before() -> None:
+    # I (4 voices) | its seconde partie | II | III | its part for 3 voices | IV
+    systems = [_sys(3, 1, 4), _sys(4, 1, 4), _sys(10, 1, 4), _sys(11, 1, 4), _sys(13, 1, 4),
+               _sys(16, 1, 3), _sys(17, 1, 3), _sys(23, 1, 4)]
+    sig = _sig(len(systems))
+    for i, w in [(0, 13.5), (2, 0.0), (3, 9.0), (4, 8.9), (5, 2.2), (7, 6.4)]:
+        sig[i]["incipit"], sig[i]["heading"] = True, w
+    sig[5]["count_change"] = sig[7]["count_change"] = True
+    pieces, sections = boundaries(systems, sig)
+    assert [i for i, _ in pieces] == [0, 3, 4, 5, 7]
+    assert [i for i, _ in sections] == [2]
+    assert sections[0][1].startswith("a part,") and pieces[3][1].startswith("a part for 3 voices")
+    assert pieces[1][1] == "below an incipit in the original notation"
+
+
+def test_without_titles_every_start_is_a_piece() -> None:
+    systems = [_sys(3, 1, 4), _sys(10, 1, 4), _sys(13, 1, 4)]
+    sig = _sig(3)
+    sig[1]["incipit"] = sig[2]["incipit"] = True
+    sig[2]["heading"] = 6.0                            # one title is no measure of the print's titles
+    pieces, sections = boundaries(systems, sig)
+    assert [i for i, _ in pieces] == [0, 1, 2] and sections == []
+
+
+def test_a_lone_system_short_of_staff_is_a_lost_staff_not_new_voices() -> None:
+    from gradusomr.collection import _fill_dips
+
+    systems = [_sys(5, 1, 4), _sys(5, 2, 3), _sys(5, 3, 4),      # a dip between two systems
+               _sys(6, 1, 2), _sys(6, 2, 4),                     # a start that lost two staves
+               _sys(7, 1, 3), _sys(7, 2, 3), _sys(8, 1, 4)]      # a part for 3 voices: two systems
+    log: list[str] = []
+    _fill_dips(systems, {3, 5}, log)
+    assert [s.count for s in systems] == [4, 4, 4, 4, 4, 3, 3, 4]
+    assert len(log) == 2
+
+
+def test_an_incipit_is_left_out_and_marks_the_system_below(tmp_path) -> None:
+    import numpy as np
+    import pytest
+    from PIL import Image
+
+    from gradusomr.paths import gradus_server
+
+    if not (gradus_server() / "scripts" / "omr" / "layout.py").exists():
+        pytest.skip("needs the Gradus checkout (scripts.omr.layout)")
+    from gradusomr.collection import Print, find_systems, use_gradus
+
+    use_gradus()
+    from scripts.omr import layout as lay
+
+    sp, x0, x1 = 14, 300, 2200
+    ink = np.zeros((3300, 2480), dtype=bool)
+    _staff(ink, 400, sp, 300, 1150)                  # the incipit: two short staves side by side
+    _staff(ink, 400, sp, 1400, 2200)
+    for top in (900, 2000):                           # two systems of four, a system line at the left
+        tops = [top + k * 190 for k in range(4)]
+        for t in tops:
+            _staff(ink, t, sp, x0, x1)
+        ink[tops[0]:tops[-1] + 4 * sp, x0:x0 + 4] = True
+        ink[tops[0]:tops[-1] + 4 * sp, x1 - 4:x1] = True
+    page = tmp_path / "p1.png"
+    Image.fromarray(np.where(ink, 0, 255).astype(np.uint8)).save(page)
+    pr = Print(page, [1], cleaned={1: page})
+    systems, empty, _ = find_systems(lay, pr)
+    assert [(s.id, s.count) for s in systems] == [("1.1", 4), ("1.2", 4)]
+    assert [s.incipit for s in systems] == [True, False]
+    assert len(pr.drop[1]) == 1 and abs(pr.drop[1][0] - 400) < 3
+
+
+def test_a_system_spaced_unlike_the_pattern_gets_its_staff_back_by_its_own_spacing() -> None:
+    from types import SimpleNamespace as St
+
+    from gradusomr.layout_fit import _own_spacing
+
+    # Le Jeune p. 23: the first system is spaced 134-145 px, the others 191; its third staff was lost
+    run = [St(top=t, space=14.0) for t in (876.0, 1010.0, 1296.0)]
+    offs = [0.0, 13.6, 27.3, 41.0]
+    assert [round(t) for t in _own_spacing(run, 4, offs, [])] == [1153]
+    # nothing in a gap: below the last staff, or above the first where the next system is
+    run = [St(top=t, space=14.0) for t in (500.0, 690.0, 880.0)]
+    assert [round(t) for t in _own_spacing(run, 4, offs, [])] == [1070]
+    assert [round(t) for t in _own_spacing(run, 4, offs, [St(top=1075.0, space=14.0)])] == [310]

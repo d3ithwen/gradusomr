@@ -70,6 +70,42 @@ class Sheet:
         return (float(scores[k]), float(ys[ok][k])) if scores[k] > 0 else (0.0, top)
 
 
+STRIPS = 8        # strips across a staff that `lines_at` judges one by one
+
+
+def lines_at(ink: np.ndarray, top: float, sp: float, x0: int, x1: int, reach: float = 0.6
+             ) -> tuple[float, float]:
+    """(how surely five lines one space apart are printed near `top`, 0..1; where).
+
+    Strip by strip across the staff, each strip free to sit a little higher or
+    lower: on a scan the lines tilt and bow, so no single pixel row runs the
+    width of the page (Gradus's test, and `Sheet.comb`'s) although every line
+    is printed. A strip scores its least inked line of the five; the staff
+    scores its median strip, so a title or the lyrics -- inked in some strips,
+    never as five even lines -- score near 0, a staff near 1."""
+    lo = int(max(0, np.floor(top - reach * sp) - 2))
+    hi = int(min(ink.shape[0], np.ceil(top + (4 + reach) * sp) + 3))
+    ys = np.arange(top - reach * sp, top + reach * sp + 0.5, 0.5)
+    rows = np.rint(ys[:, None] + np.arange(5) * sp).astype(int) - lo
+    ok = (rows[:, 0] >= 1) & (rows[:, -1] < hi - lo - 1)
+    if not ok.any():
+        return 0.0, top
+    rows, ys = rows[ok], ys[ok]
+    scores, where = [], []
+    for a, b in itertools.pairwise(np.linspace(x0, x1, STRIPS + 1).astype(int)):
+        if b <= a:
+            continue
+        prof = ink[lo:hi, a:b].mean(1)
+        near = np.maximum(np.maximum(prof[:-2], prof[1:-1]), prof[2:])    # near[r - 1] = max of rows r-1..r+1
+        s = near[rows - 1].min(axis=1)
+        k = int(np.argmax(s))
+        scores.append(float(s[k]))
+        where.append(float(ys[k]))
+    if not scores:
+        return 0.0, top
+    return float(np.median(scores)), float(np.median(where))
+
+
 def _offsets(g: list[Any]) -> list[float]:
     sp = float(np.median([x.space for x in g]))
     return [(s.top - g[0].top) / sp for s in g]
@@ -239,11 +275,52 @@ def page_systems(lay: Any, ink: np.ndarray, sheet: Sheet, offs: list[float]
     return out
 
 
+def _planned(lay: Any, sheet: Sheet, every: list[Any], tops: list[float], offs: list[float]
+             ) -> tuple[list[Any], tuple[int, ...], tuple[float, float]]:
+    """A system as the caller found it, by its staves' tops: a staff found on
+    the page, or one whose five lines the caller saw (made here). Laid on the
+    pattern's slots only among themselves: no staff of another system, and no
+    incipit, can join it."""
+    near = [s for s in every if any(abs(s.top - t) < s.space for t in tops)] or every
+    sp = float(np.median([s.space for s in near]))
+    x0, x1 = int(np.median([s.x0 for s in near])), int(np.median([s.x1 for s in near]))
+    run = []
+    for t in sorted(tops):
+        st = min(every, key=lambda s: abs(s.top - t), default=None)
+        run.append(st if st is not None and abs(st.top - t) < st.space else lay.Staff(t, t + 4 * sp, sp, x0, x1))
+    rest = Sheet(run, sheet.prof, sheet.seen, fixed=[s for s in every if all(s is not r for r in run)])
+    _, slots, shift = _place(run, offs, rest)
+    return run, slots, shift
+
+
+def _own_spacing(run: list[Any], k: int, offs: list[float], others: list[Any]) -> list[float]:
+    """Tops for the staves a system lacks where the pattern does not fit it
+    (a first system spaced tighter than the rest): by its own spacing -- in a
+    gap as wide as two, then below its last staff (else above its first)."""
+    sp = float(np.median([s.space for s in run]))
+    tops = sorted(s.top for s in run)
+    gaps = [b - a for a, b in itertools.pairwise(tops)]
+    step = min(gaps) if gaps else (offs[1] - offs[0]) * sp if len(offs) > 1 else 10 * sp
+    new: list[float] = []
+    for a, b in itertools.pairwise(tops):
+        m = round((b - a) / step) - 1
+        new += [a + (j + 1) * (b - a) / (m + 1) for j in range(max(0, m))]
+    new = new[:k - len(tops)]
+    while len(tops) + len(new) < k:
+        below, above = max(tops + new) + step, min(tops + new) - step
+        new.append(below if all(abs(o.top - below) > 2.5 * sp for o in others) else above)
+    return new
+
+
 def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, want: int | None,
            first_bar: int, log: list[str],
-           keep: Callable[[int, Any], bool] | None = None) -> dict[str, Any]:
+           keep: Callable[[int, Any], bool] | None = None,
+           plan: dict[int, list[list[float]]] | None = None) -> dict[str, Any]:
     """`keep(page, staff)` limits a page to some of its staves (one piece of a
-    print whose page it shares with another)."""
+    print whose page it shares with another). `plan` (page -> its systems, each
+    the tops of its staves) lays out exactly the systems the caller found,
+    instead of fitting each page's staves afresh: the collection decides
+    systems, incipits and lost staves on the whole print."""
     from PIL import Image  # noqa: PLC0415
 
     out.mkdir(parents=True, exist_ok=True)
@@ -257,23 +334,26 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
         ov.save(out / ov_name)
         overviews.append(ov_name)
         ink = np.asarray(img) < lay.INK
-        staves, page_notes = lay.find_staves(ink)
-        if keep is not None:
-            staves = [s for s in staves if keep(page_no, s)]
+        every, page_notes = lay.find_staves(ink)
+        staves = [s for s in every if keep(page_no, s)] if keep is not None else every
         notes += [f"page {page_no}: {x}" for x in page_notes]
         if not staves:
             notes.append(f"page {page_no}: no staves")
-        loaded.append((page_no, img, ink, staves))
-    pat = pattern(lay, [(ink, st) for _, _, ink, st in loaded], want)
+        loaded.append((page_no, img, ink, staves, every))
+    pat = pattern(lay, [(ink, st) for _, _, ink, st, _ in loaded], want)
     if pat is None:
         log.append("no complete system to take the staff pattern from: Gradus's layout as it groups")
         return lay.render(sources, out, pages, want, lay.DPI, first_bar)  # type: ignore[no-any-return]
     k, offs = pat
     systems = []
     bar = first_bar
-    for page_no, img, ink, staves in loaded:
+    for page_no, img, ink, staves, every in loaded:
         sheet = Sheet.of(ink, staves)
-        for run, slots, shift in page_systems(lay, ink, sheet, offs) if staves else []:
+        if plan is not None:
+            runs = [_planned(lay, sheet, every, tops, offs) for tops in plan.get(page_no, []) if tops]
+        else:
+            runs = page_systems(lay, ink, sheet, offs) if staves else []
+        for run, slots, shift in runs:
             sp = float(np.median([s.space for s in run]))
             x0 = int(np.median([s.x0 for s in run]))
             x1 = int(np.median([s.x1 for s in run]))
@@ -297,6 +377,12 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
                 missing = [slot + 1 for slot in range(k) if slot not in by_slot]
                 log.append(f"page {page_no}: a system with {len(run)} of {k} staves found; "
                            f"staff {', '.join(map(str, missing))} put back by the staff pattern")
+            elif 0 < len(run) < k:
+                others = [s for s in every if all(s is not r for r in run)]
+                full = sorted([*run, *(lay.Staff(t, t + 4 * sp, sp, x0, x1) for t in _own_spacing(run, k, offs, others))],
+                              key=lambda s: s.top)
+                log.append(f"page {page_no}: a system with {len(run)} of {k} staves found, spaced unlike the "
+                           f"pattern; {k - len(run)} put back by its own spacing")
             n = len(systems) + 1
             y0 = max(0, int(full[0].top - lay.CROP_ABOVE * sp))
             y1 = min(img.height, int(full[-1].bottom + lay.CROP_BELOW * sp))

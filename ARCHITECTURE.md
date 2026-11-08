@@ -11,7 +11,7 @@ deterministic code — most of it Gradus's own.
 
 | Skill step | Here | Learned? |
 |---|---|---|
-| 1. Render: pages → systems → staves → barlines | Gradus's own staff and barline detection (`scripts.omr.layout`); systems fitted to the score's staff pattern (`layout_fit.py`); a scan cleaned first (`scan.py`, `--clean`) | no |
+| 1. Render: pages → systems → staves → barlines | Gradus's own staff and barline detection (`scripts.omr.layout`); systems fitted to the score's staff pattern (`layout_fit.py`); a scan cleaned first (`scan.py`; `collection` decides from sample pages, `--clean` forces it) | no |
 | 2. Header: clefs, signature, meter | read by Lector at each system's start (`clef.*`, `key.*`, `time.*`), written by `decode.work_file` | reading yes, writing no |
 | 3. Read, system by system | **Lector**, per staff, in windows of whole bars | **yes** |
 | 3. check after every system | bar count per window held against the layout; a disagreeing window is re-read bar by bar | no |
@@ -274,6 +274,124 @@ text2music and as MEI, its decoder warnings, a snapshot of the plan, and
 `build.json`. `import/` is only the latest build's included MEI, for Gradus.
 `plan` ends with a build, so even an unreviewed read leaves text2music and
 MEI on this PC.
+
+## A scanned modern edition: Le Jeune's *Mélanges* (2026-11-08)
+
+The second whole print was Henry Expert's *Maîtres musiciens* edition of
+Claude Le Jeune's *Mélanges* (1903), premier fascicule. It is a scan
+printed to PDF, 71 pages. Its table lists 13 chansons (I–XIII); several
+come in two or three *parties*. Read like the Donemus mass, it gave 47
+"pieces", and 43 pages "without music". Lector's reading was not the
+problem: where it read a system, pitches, triplets and words were mostly
+right. Three layout faults were:
+
+1. **The scan was not cleaned.** Its lines tilt by up to 1.3° and bow by
+   2–5 px, so no pixel row is inked over 40 %: Gradus's layout found staves
+   on 28 of 71 pages. Cleaning (`scan.py`) finds them on all 69 pages of
+   music. Cleaning is now chosen by default (`auto_clean`). An engraved PDF
+   (drawn staff lines) is never cleaned. A scan is cleaned when 8 sample
+   pages show the layout at least 1.2× the staves cleaned:
+   - Le Jeune: 29 → 90 (cleaned)
+   - DDT Hassler: 6 → 59 (cleaned)
+   - Donemus Amour: 92 → 92 (read as it is)
+   - Donemus Lauro: 59 → 61 (read as it is)
+2. **Incipits read as systems.** Each piece and part opens with Expert's
+   "Notation originale": the voices' first notes in the original clefs, as
+   short staves side by side. The layout took each row for a system of one
+   staff, and every 4 → 1 → 4 cut a piece. Now a lone staff above a page's
+   systems, in a print of systems of 3 or more, is left out (never read,
+   `Print.drop`) and marks the system below it as a start. A start's heading
+   then tells piece from part (`heading`): the summed height of its text
+   lines at least 2 staff spaces tall.
+   - The pieces' number and title weigh 6–14 spaces; "Seconde partie" and
+     page numbers weigh 0–3.
+   - A start below half the print's usual title is a part. It becomes a
+     section of its piece, or a piece named "Title (incipit)" when its number
+     of voices differs.
+   - Prints without titles (fewer than two titled starts) are unaffected:
+     the Amour mass's movement headings weigh alike (2.2–2.9).
+3. **Staves lost inside a piece.** Even cleaned, about 30 systems lose a
+   staff (a line broken under a note, a bow the dewarp leaves). Each 4 → 3
+   cut a piece. `lines_at` (in `layout_fit`) tests for five lines strip by
+   strip across the staff, each strip free to sit a little higher or lower.
+   - It scores ≥ 0.93 on 95 % of the staves found, and ≤ 0.10 between them
+     (lyrics, titles).
+   - A system short of its neighbours gets back the staves whose lines it
+     sees one staff-distance away. Where no lines are printed, as in a part
+     for 3 voices, nothing is put back.
+   - A lone system still short of the systems beside it is taken as one of
+     them (`_fill_dips`): a piece changes voices for more than one system.
+
+4. **The reading laid out other systems than the plan found.** `render`
+   fitted each page's staves afresh. A first system spaced tighter than the
+   rest (Le Jeune p. 23: 134–145 px against 191) does not fit the staff
+   pattern, so the fit split it, part of it running up into the incipit. Now
+   `read_segments` hands `render` the systems it found (`plan`: each
+   system's staves, found or seen), laid on the pattern among themselves.
+   Where the pattern does not fit, a lost staff goes by the system's own
+   spacing (`_own_spacing`).
+
+**Result.**
+- Le Jeune: 15 pieces. These are the table's 13, plus the 3- and 5-voice
+  parts of *Blessé d'une playe inhumaine* as pieces named after it; its
+  other 5 parts are sections.
+  - Pages 1–2 (title, table) have no music.
+  - All 208 systems were read and laid out as found.
+  - 1153 bars, where the first read had 458.
+  - 0.37 decoder warnings per bar (0.36 before).
+  - All 15 MEI compiled with no structure problems.
+- The Amour mass: the same 8 pieces, and all 118 systems read identically.
+- Titles come from Lector's reading of the words, so they need the review:
+  "Plessé d'u ne playe in hum" is *Blessé d'une playe inhumaine*, read off
+  its decorated initial.
+
+## Proofreading against the print (2026-11-08)
+
+A read print is proofread one system at a time (`review.py`, the GUI's
+Review). A system is the unit because it is what Lector reads, what the
+layout keeps an image of (`segments/segNN/sysNN.png`), and one block of a
+piece's work file.
+
+- **The queue.** It holds every system with its flags:
+  - the decoder's warnings for its block (a bar read long or short, a voice
+    with fewer bars);
+  - Gradus's `check_structure` and `check_carry` on the work file as it
+    stands (corrections included);
+  - the layout's notes from `plan.json` (a staff put back);
+  - a system nothing was read for.
+
+  A flag names its bar and voice where it can, so the view outlines that bar
+  in both pictures. In the print the bar comes from the layout's barlines,
+  only when the layout and the read agree on the number of bars.
+- **The original.** The plan stores each system's image (`laid`, written at
+  read time). For a plan made before, the segments' systems are matched to
+  the plan's page by page, in order, where the counts agree.
+- **The transcript.** The piece is compiled by Gradus (text2music, ficta
+  left out), and the system's bars are engraved by Verovio
+  (`select measureRange`). One toolkit is kept under a lock: toolkits made
+  and dropped in several threads at once engraved nothing.
+- **Marks.** They are kept in `review.json`:
+  - `accepted`;
+  - `corrected` (the block's new lines);
+  - each mark also stores the block as it was read.
+
+  `write_works` (so every build) writes a correction in only while the
+  system still reads that way. A print read again, or a piece re-cut so that
+  a block changes, leaves the mark stale: it is not applied, and a warning
+  says so. The bars after a correction are numbered again. A reviewed
+  system's decoder warnings are dropped from the build. `build.json` counts
+  the reviewed and corrected systems per piece, and `collection.json`'s
+  description says how much was proofread.
+- **Checks on a correction.** It must name every voice of the piece, parse,
+  and compile. If Gradus still finds a bar that does not add up, the view
+  shows it and asks before saving. If that bar also stops the piece
+  compiling, the system's own problems are given as the reason; text2music
+  only trips on it later in the piece.
+
+On Le Jeune, 157 of 208 systems are flagged (423 decoder warnings, 27
+layout notes, 1 carried accidental). The structure check finds nothing,
+because the decoder fits every bar to the meter. The flags are what the
+decoder had to fill or cut, which is where a misread hides.
 
 ## Next
 

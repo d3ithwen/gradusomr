@@ -1,24 +1,32 @@
 """A whole print -- a mass, a book of madrigals -- split into its pieces and
 read, for import into Gradus as ONE collection.
 
-    python -m gradusomr.collection plan PRINT.pdf --out DIR [--clean] [--pages 7-69]
+    python -m gradusomr.collection plan PRINT.pdf --out DIR [--clean | --no-clean] [--pages 7-69]
         [--title "Missa Amour au cueur"] [--composer "Jean Guyot de Chatelet"]
     python -m gradusomr.collection build DIR      # after reviewing DIR/plan.json
     python -m gradusomr.collection views DIR      # page views for a plan made before they were stored
     python -m gradusomr.gui                       # the same in a window: propose, review, build, import
 
 plan:
+0. CLEAN -- a scan whose staff lines tilt or bow is cleaned first
+   (`gradusomr.scan`); by default when sample pages show the layout clearly
+   more staves cleaned (`auto_clean`).
 1. SYSTEMS -- every system of every page: Gradus's staves, grouped by what
    connects them and joined again where only aligned barlines show two
    groups are one system (a double choir is bracketed choir by choir).
+   An incipit in the original notation (a lone staff above the systems) is
+   left out and marks a start; a system short of staves gets them back
+   where their lines are printed or its neighbours show it must have them.
    A page without staves is front or back matter.
 2. READ -- the print is cut where the number of staves changes (segments);
    each segment is laid out by `layout_fit` and read by Lector.
-3. PROPOSE -- a new piece starts where the number of staves changes or where
-   a system is deeply indented (a piece's first system carries the voice
-   names in full); a section starts inside a piece where a system is
-   indented less (short names), or where a final barline is followed by a
-   new time signature. Every boundary says why.
+3. PROPOSE -- a new piece starts below an incipit, where a system is deeply
+   indented (a piece's first system carries the voice names in full) or
+   where the number of staves changes. A start under a heading much smaller
+   than the print's titles is a part ("Seconde partie"): a section of its
+   piece, or a piece named after it when its voices differ. A section starts
+   inside a piece where a system is indented less (short names), or where a
+   final barline is followed by a new time signature. Every boundary says why.
 4. NAME -- from the text: the first words the top voice sings; the movements
    of a mass by the incipits of the Ordinary.
 5. WRITE -- `plan.json` (the proposal: edit titles, move or drop boundaries,
@@ -36,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import itertools
 import json
 import re
 import unicodedata
@@ -46,12 +55,21 @@ from typing import Any
 import numpy as np
 
 from gradusomr.decode import DEFAULT_VOICES, SystemRead, parse_tokens, work_file
-from gradusomr.layout_fit import systems_of
+from gradusomr.layout_fit import lines_at, systems_of
 from gradusomr.paths import runs_dir, use_gradus
 
 MAX_VOICES = 8          # text2music's voice staves (`staves: voices`)
 SECTION_INDENT = 3.0    # spaces: a system starting this far right of the others is indented
 DEEP = 0.75             # of the deepest indent: a piece's first system (full voice names)
+PREFATORY = 3           # a lone staff above the systems of a print of at least this many staves: an incipit
+LINES_SEEN = 0.5        # `lines_at` score from which five lines are printed (a staff ~0.95, lyrics < 0.1)
+DISPLAY = 2.0           # spaces: a heading's text line this tall is display type (a number, a title)
+TEXT_ROW = 0.002        # share of a row inked by text
+LINE_ROW = 0.25         # ... and by a staff line
+HEAD_GAP = 3.0          # spaces above a staff that belong to it (notes above the lines), not to the heading
+PART = 0.5              # a start under a heading below this share of the print's usual title: a part
+CLEAN_GAIN = 1.2        # a scan is cleaned when its cleaned sample pages show this many times the staves
+CLEAN_SAMPLE = 8        # pages sampled for that
 
 # The Ordinary, by the words a movement or section opens with. A Gloria and a
 # Credo usually open after the priest's intonation, so their first words are
@@ -89,19 +107,31 @@ class Sys:
     x0: float
     sp: float
     count: int = 0              # staves it has once a dropped one is put back
+    incipit: bool = False       # below an incipit in the original notation (`find_systems`)
+    heading: float = 0.0        # display type printed above it, in spaces (`heading`)
+    extra: list[float] = field(default_factory=list)   # tops of the staves put back where their lines are seen
 
     @property
     def id(self) -> str:
         return f"{self.page}.{self.k}"
 
+    @property
+    def top(self) -> float:
+        return min([s.top for s in self.staves] + self.extra)
+
+    @property
+    def bottom(self) -> float:
+        return max([s.bottom for s in self.staves] + [y + 4 * self.sp for y in self.extra])
+
 
 @dataclass
 class Print:
     """The pages as Gradus's layout loads them: the PDF itself, or (a scan,
-    `--clean`) one cleaned image per page. Pages are always the print's numbers."""
+    cleaned) one cleaned image per page. Pages are always the print's numbers."""
     pdf: Path
     pages: list[int]
     cleaned: dict[int, Path] | None = None
+    drop: dict[int, list[float]] = field(default_factory=dict)   # page -> tops of incipit staves: never read
 
     def load_args(self, pages: list[int]) -> tuple[list[Path], list[int] | None, dict[int, int]]:
         """(sources, pages, loaded number -> print page) for `load_pages` / `render`."""
@@ -110,11 +140,24 @@ class Print:
         return [self.cleaned[p] for p in pages], None, {k + 1: p for k, p in enumerate(pages)}
 
 
-def find_systems(lay: Any, pr: Print) -> tuple[list[Sys], list[int], dict[int, Any]]:
-    """(every system in print order, the pages without staves, page images)."""
-    systems: list[Sys] = []
+def find_systems(lay: Any, pr: Print, log: list[str] | None = None
+                 ) -> tuple[list[Sys], list[int], dict[int, Any]]:
+    """(every system in print order, the pages without staves, page images).
+
+    - A lone staff above a page's systems, in a print whose systems have
+      several staves, is not a system: it is a modern edition's incipit in the
+      original notation (Expert's "Notation originale": the voices' first
+      notes, side by side). It is never read (`pr.drop`) and marks the system
+      below it as the start of a piece or part.
+    - A system short of its neighbours gets its lost staves back: where
+      `lines_at` sees their five lines (`_put_back`), else where the systems
+      around it show it must have them (`_fill_dips`).
+    - Each system's heading is measured (`heading`): a piece opens under a
+      title, a part under a smaller heading."""
+    log = [] if log is None else log
     empty: list[int] = []
     images: dict[int, Any] = {}
+    found: list[tuple[int, np.ndarray, list[list[Any]]]] = []
     sources, pages, to_print = pr.load_args(pr.pages)
     for loaded, img in lay.load_pages(sources, pages, lay.DPI):
         page_no = to_print[loaded]
@@ -124,19 +167,126 @@ def find_systems(lay: Any, pr: Print) -> tuple[list[Sys], list[int], dict[int, A
         if not staves:
             empty.append(page_no)
             continue
-        for k, g in enumerate(systems_of(lay, ink, staves), 1):
-            parts = [len(x) for x in lay.group_systems(ink, g, None)]
-            systems.append(Sys(page_no, k, g, parts, float(np.median([s.x0 for s in g])),
-                               float(np.median([s.space for s in g]))))
+        found.append((page_no, ink, systems_of(lay, ink, staves)))
+    sizes = [len(g) for _, _, gs in found for g in gs]
+    usual = max(set(sizes), key=sizes.count) if sizes else 0
+    systems: list[Sys] = []
+    inks: dict[int, np.ndarray] = {}
+    for page_no, ink, groups in found:
+        inks[page_no] = ink
+        k, above = 0, False
+        for gi, g in enumerate(groups):
+            if usual >= PREFATORY and len(g) == 1 and any(len(h) > 1 for h in groups[gi + 1:]):
+                pr.drop.setdefault(page_no, []).append(g[0].top)
+                above = True
+                continue
+            k += 1
+            s = Sys(page_no, k, g, [len(x) for x in lay.group_systems(ink, g, None)],
+                    float(np.median([t.x0 for t in g])), float(np.median([t.space for t in g])), len(g))
+            s.incipit, above = above, False
+            systems.append(s)
+    if pr.drop:
+        log.append(f"incipits in the original notation (left out, each the start of a piece or part) on pages "
+                   f"{', '.join(map(str, sorted(pr.drop)))}")
+    _put_back(systems, inks, pr.drop, log)
+    _fill_dips(systems, {i for i, (s, d) in enumerate(zip(systems, _deep(systems))) if s.incipit or d}, log)
     for i, s in enumerate(systems):
-        s.count = len(s.staves)
-        prev = systems[i - 1].count if i > 0 else None
-        nxt = len(systems[i + 1].staves) if i + 1 < len(systems) else None
-        # one staff short between two systems that agree: a staff the layout
-        # could not see (a watermark, a faint line) -- layout_fit puts it back
-        if prev is not None and prev == nxt and len(s.staves) < prev <= len(s.staves) + 2:
-            s.count = prev
+        prev = systems[i - 1] if i and systems[i - 1].page == s.page else None
+        y0 = prev.bottom + lay.CROP_BELOW * prev.sp if prev else 0.0
+        y1 = min([s.top] + [t for t in pr.drop.get(s.page, []) if y0 <= t < s.top])
+        s.heading = heading(inks[s.page], y0, y1 - HEAD_GAP * s.sp, s.sp)
     return systems, empty, images
+
+
+def _put_back(systems: list[Sys], inks: dict[int, np.ndarray], drop: dict[int, list[float]],
+              log: list[str]) -> None:
+    """A system short of its neighbours (the commonest count of the four
+    systems before and after it) gets back the staves whose five lines
+    `lines_at` sees one staff-distance above it, below it, or in a gap a staff
+    wide -- never on a staff found for anything else. Where no lines are
+    printed (a part for fewer voices) nothing is put back."""
+    gaps = [b.top - a.top for s in systems for a, b in itertools.pairwise(s.staves)]
+    if not gaps:
+        return
+    usual_gap = float(np.median(gaps))
+    for i, s in enumerate(systems):
+        near = [t.count for t in systems[max(0, i - 4): i + 5]]
+        want = max(set(near), key=lambda c: (near.count(c), c))
+        if s.count >= want:
+            continue
+        own = [b.top - a.top for a, b in itertools.pairwise(s.staves)]
+        step = float(np.median(own)) if own else usual_gap
+        x0, x1 = int(np.median([t.x0 for t in s.staves])), int(np.median([t.x1 for t in s.staves]))
+        taken = [t.top for o in systems if o.page == s.page and o is not s for t in o.staves]
+        taken += [y for o in systems if o.page == s.page and o is not s for y in o.extra] + drop.get(s.page, [])
+        while len(s.staves) + len(s.extra) < want:
+            tops = sorted([t.top for t in s.staves] + s.extra)
+            cands = [a + step for a, b in itertools.pairwise(tops) if b - a > 1.6 * step]
+            cands += [tops[0] - step, tops[-1] + step]
+            best: tuple[float, float] | None = None
+            for c in cands:
+                score, y = lines_at(inks[s.page], c, s.sp, x0, x1)
+                free = all(abs(y - t) > 2.5 * s.sp for t in [*taken, *tops])
+                if score >= LINES_SEEN and free and (best is None or score > best[0]):
+                    best = (score, y)
+            if best is None:
+                break
+            s.extra.append(best[1])
+        if s.extra:
+            s.count = len(s.staves) + len(s.extra)
+            log.append(f"system {s.id}: {len(s.staves)} of {want} staves found; {len(s.extra)} put back "
+                       "where its five lines are printed")
+
+
+def _fill_dips(systems: list[Sys], starts: set[int], log: list[str]) -> None:
+    """A lone system still short of the systems beside it -- on both sides, or
+    on the one side that is in its piece -- is a staff the layout cannot see,
+    not a change of voices: a piece changes its voices for more than one
+    system. `layout_fit` puts the staff back by the staff pattern."""
+    for i, s in enumerate(systems):
+        sides = []
+        if i > 0 and i not in starts:
+            sides.append(systems[i - 1].count)
+        if i + 1 < len(systems) and i + 1 not in starts:
+            sides.append(systems[i + 1].count)
+        if sides and len(set(sides)) == 1 and s.count < sides[0] <= s.count + 2:
+            log.append(f"system {s.id}: {s.count} staves where the systems beside it have {sides[0]}; "
+                       "taken as one of them (a staff the layout cannot see)")
+            s.count = sides[0]
+
+
+def heading(ink: np.ndarray, y0: float, y1: float, sp: float) -> float:
+    """The display type printed between rows y0 and y1 (a piece's number and
+    title), in staff spaces: the summed height of its text lines at least
+    DISPLAY spaces tall. Running heads, page numbers, "Seconde partie" and
+    lyrics are set smaller. Stops at the first row inked like a staff line
+    (an incipit the layout did not take for a staff)."""
+    y0, y1 = int(max(0.0, y0)), int(min(float(ink.shape[0]), y1))
+    if y1 - y0 < DISPLAY * sp:
+        return 0.0
+    w = ink.shape[1]
+    frac = ink[y0:y1, w // 10: w - w // 10].mean(axis=1)
+    near = np.maximum(np.maximum(np.r_[frac[1:], 0.0], frac), np.r_[0.0, frac[:-1]])
+    lines = np.flatnonzero(near > LINE_ROW)
+    if len(lines):
+        frac = frac[:max(0, int(lines[0] - HEAD_GAP * sp))]
+    text = np.flatnonzero(frac > TEXT_ROW)
+    total, start, last = 0.0, None, None
+    for y in [*text.tolist(), None]:
+        if y is not None and last is not None and y - last <= 0.6 * sp:
+            last = y
+            continue
+        if start is not None and last is not None and (last - start + 1) / sp >= DISPLAY:
+            total += (last - start + 1) / sp
+        start = last = y
+    return total
+
+
+def _deep(systems: list[Sys]) -> list[bool]:
+    """Indented as deeply as a piece's first system (the voice names in full)."""
+    ind = indents(systems)
+    deepest = max(ind, default=0.0)
+    return [x >= SECTION_INDENT and x >= DEEP * deepest for x in ind]
 
 
 def indents(systems: list[Sys]) -> list[float]:
@@ -163,8 +313,10 @@ def segments_of(systems: list[Sys]) -> list[Segment]:
 
 
 def read_segments(lay: Any, segs: list[Segment], pr: Print, out: Path, ckpt: Path,
-                  device_name: str | None, log: list[str]) -> dict[str, list[list[str]]]:
-    """Lay out and read every segment: {system id: tokens per staff}."""
+                  device_name: str | None, log: list[str], laid_at: dict[str, str] | None = None
+                  ) -> dict[str, list[list[str]]]:
+    """Lay out and read every segment: {system id: tokens per staff}. `laid_at`
+    gets each system's image as read ("segNN/sysNN.png", for the review)."""
     import torch  # noqa: PLC0415
 
     from gradusomr.infer import load_model, transcribe  # noqa: PLC0415
@@ -175,7 +327,7 @@ def read_segments(lay: Any, segs: list[Segment], pr: Print, out: Path, ckpt: Pat
     reads: dict[str, list[list[str]]] = {}
     for n, seg in enumerate(segs, 1):
         first, last = seg.systems[0], seg.systems[-1]
-        lo = first.staves[0].top - 2 * first.sp
+        lo = first.top - 2 * first.sp
         hi = last.staves[-1].top + 2 * last.sp
 
         pages = sorted({s.page for s in seg.systems})
@@ -184,13 +336,20 @@ def read_segments(lay: Any, segs: list[Segment], pr: Print, out: Path, ckpt: Pat
         def keep(loaded: int, staff: Any, first: Sys = first, last: Sys = last, lo: float = lo, hi: float = hi,
                  to_print: dict[int, int] = to_print) -> bool:
             page = to_print[loaded]
+            if any(abs(staff.top - t) < staff.space for t in pr.drop.get(page, [])):
+                return False                                # an incipit: not a voice of the piece
             if page == first.page and staff.top < lo:
                 return False
             return not (page == last.page and staff.top > hi)
 
+        # lay out exactly the systems found here (their staves, and those whose lines were seen)
+        loaded_of = {p: k for k, p in to_print.items()}
+        plan: dict[int, list[list[float]]] = {}
+        for s in seg.systems:
+            plan.setdefault(loaded_of[s.page], []).append([t.top for t in s.staves] + s.extra)
         seg_dir = out / "segments" / f"seg{n:02d}"
         seg_log: list[str] = []
-        layout = render(lay, sources, seg_dir, load_pages, seg.count, 1, seg_log, keep)
+        layout = render(lay, sources, seg_dir, load_pages, seg.count, 1, seg_log, keep, plan)
         blocks = transcribe(seg_dir, model, vocab, device, seg_log)
         log += [f"segment {n}: {x}" for x in seg_log]
         laid = layout["systems"]
@@ -202,6 +361,8 @@ def read_segments(lay: Any, segs: list[Segment], pr: Print, out: Path, ckpt: Pat
                 log.append(f"system {sy.id}: not laid out -- nothing read")
             else:
                 reads[sy.id] = blocks[j].staves
+                if laid_at is not None:
+                    laid_at[sy.id] = f"seg{n:02d}/{laid[j]['image']}"
         print(f"segment {n}/{len(segs)}: {len(laid)} systems of {seg.count} staves read", flush=True)
     return reads
 
@@ -213,7 +374,7 @@ def _match(systems: list[Sys], laid: list[dict[str, Any]], to_print: dict[int, i
     out: list[int | None] = []
     for s in systems:
         cand = [j for j, (page, _) in enumerate(tops) if page == s.page]
-        out.append(min(cand, key=lambda j: abs(tops[j][1] - s.staves[0].top)) if cand else None)
+        out.append(min(cand, key=lambda j: abs(tops[j][1] - s.top)) if cand else None)
     return out
 
 
@@ -225,6 +386,7 @@ def _share(flags: list[bool]) -> float:
 def signals(systems: list[Sys], reads: dict[str, list[list[str]]]) -> list[dict[str, Any]]:
     ind = indents(systems)
     deepest = max(ind, default=0.0)
+    deep = _deep(systems)
     out = []
     for i, s in enumerate(systems):
         staves = [parse_tokens(t) for t in reads.get(s.id, [])]
@@ -234,27 +396,61 @@ def signals(systems: list[Sys], reads: dict[str, list[list[str]]]) -> list[dict[
         double_before = _share([b[-1].barline in ("bar.end", "bar.dbl") for b in prev if b])
         out.append({
             "indent": round(ind[i], 1),
-            "deep": ind[i] >= SECTION_INDENT and ind[i] >= DEEP * deepest,
+            "deep": deep[i],
             "shallow": SECTION_INDENT <= ind[i] < DEEP * deepest,
             "count_change": i > 0 and s.count != systems[i - 1].count,
             "time_at_start": time_at_start >= 0.5,
             "final_before": final_before >= 0.5,
             "double_before": double_before >= 0.5,
+            "incipit": s.incipit,
+            "heading": round(s.heading, 1),
         })
     return out
 
 
+PART_OF = "a part"      # how a boundary's `why` begins when it is a piece's second or third part
+
+
+def _parts(sig: list[dict[str, Any]]) -> set[int]:
+    """The starts (below an incipit, or deeply indented) under a heading much
+    smaller than the print's usual title: a piece's second or third part
+    ("Seconde partie", "Secunda pars"), not a piece of its own. Only in a print
+    that titles its pieces: at least two starts after the first carry display
+    type."""
+    cand = [i for i, g in enumerate(sig) if i > 0 and (g.get("incipit") or g["deep"])]
+    titled = [sig[i].get("heading", 0.0) for i in cand if sig[i].get("heading", 0.0) >= DISPLAY]
+    if len(titled) < 2:
+        return set()
+    usual = float(np.median(titled))
+    return {i for i in cand if sig[i].get("heading", 0.0) < PART * usual}
+
+
 def boundaries(systems: list[Sys], sig: list[dict[str, Any]]) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
-    """([(system index, why) where a piece starts], [... where a section starts])."""
+    """([(system index, why) where a piece starts], [... where a section starts]).
+
+    A piece starts below an incipit or at a deep indent -- unless its heading
+    shows it is a part of the piece before: then it is a section of that
+    piece, or (for another number of voices: a piece keeps one) a piece of
+    its own named after it. A change in the number of staves alone also
+    starts a piece; a lone system short of staff is no change (`_fill_dips`)."""
+    parts = _parts(sig)
     pieces: list[tuple[int, str]] = []
     sections: list[tuple[int, str]] = []
     for i, (s, g) in enumerate(zip(systems, sig)):
+        start = g.get("incipit") or g["deep"]
+        where = ("below an incipit in the original notation" if g.get("incipit")
+                 else f"indented {g['indent']} spaces: a first system with the voice names")
         if i == 0:
             pieces.append((i, "the first system"))
+        elif start and i in parts:
+            if s.count == systems[pieces[-1][0]].count:
+                sections.append((i, f"{PART_OF}, under a smaller heading: {where}"))
+            else:
+                pieces.append((i, f"{PART_OF} for {s.count} voices, under a smaller heading: {where}"))
+        elif start:
+            pieces.append((i, where))
         elif g["count_change"]:
             pieces.append((i, f"{systems[i - 1].count} staves before, {s.count} here"))
-        elif g["deep"]:
-            pieces.append((i, f"indented {g['indent']} spaces: a first system with the voice names"))
         elif g["shallow"]:
             sections.append((i, f"indented {g['indent']} spaces"))
         elif g["double_before"] and g["time_at_start"]:
@@ -412,15 +608,25 @@ def propose(systems: list[Sys], reads: dict[str, list[list[str]]], collection_ti
     # names: the Ordinary's when the pieces open it, else the incipit
     hits = [ordinary(p.incipit) for p in pieces]
     mass = sum(1 for h in hits if h and h[0] == h[1]) >= 2
+    main: Piece | None = None             # the piece a part split off for its voices belongs to
+    for p, h in zip(pieces, hits):
+        own = _name(p.incipit, mass)
+        if p.why.startswith(PART_OF) and main is not None and not (mass and h):
+            p.title = f"{main.title} ({own or p.title})"
+        else:
+            p.title = own or p.title
+            main = p
     for p in pieces:
-        p.title = _name(p.incipit, mass) or p.title
-    if mass:
-        for p in pieces:
-            for sec in p.sections:
-                body = reads_text(sec["at"], systems, reads, p)
-                h = ordinary(incipit(body))
-                if h:
-                    sec["name"] = h[1]
+        for sec in p.sections:
+            part = sec["why"].startswith(PART_OF)
+            if not (mass or part):
+                continue
+            text = incipit(reads_text(sec["at"], systems, reads, p))
+            h = ordinary(text) if mass else None
+            if h:
+                sec["name"] = h[1]
+            elif part and text:
+                sec["name"] = text
     return pieces, ("mass" if mass else "collection")
 
 
@@ -453,8 +659,8 @@ def save_views(out: Path, images: dict[int, Any], systems: list[Sys]) -> dict[st
     boxes: dict[str, list[float]] = {}
     for s in systems:
         w, h = images[s.page].size
-        top = max(0.0, s.staves[0].top - 1.5 * s.sp)
-        bot = min(float(h), s.staves[-1].bottom + 1.5 * s.sp)
+        top = max(0.0, s.top - 1.5 * s.sp)
+        bot = min(float(h), s.bottom + 1.5 * s.sp)
         boxes[s.id] = [round(min(st.x0 for st in s.staves) / w, 4), round(top / h, 4),
                        round(max(st.x1 for st in s.staves) / w, 4), round(bot / h, 4)]
     return boxes
@@ -615,30 +821,38 @@ def plan_main(a: argparse.Namespace) -> int:
     use_gradus()
     from scripts.omr import layout as lay  # noqa: PLC0415
 
+    import shutil  # noqa: PLC0415
+
     out: Path = a.out
     out.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(out / "segments", ignore_errors=True)    # a print read again: none of the old read's
     log: list[str] = []
     pdf: Path = a.source
     pr = Print(pdf, lay.parse_pages(a.pages) or _all_pages(pdf))
-    if a.clean:
-        from gradusomr.scan import clean  # noqa: PLC0415
+    clean = a.clean if a.clean is not None else auto_clean(lay, pdf, pr.pages, log)
+    if clean:
+        from gradusomr.scan import clean as clean_pages  # noqa: PLC0415
 
-        pr.cleaned = dict(zip(pr.pages, clean([pdf], pr.pages, out / "clean", log)))
-    systems, empty, images = find_systems(lay, pr)
+        print(f"cleaning {len(pr.pages)} pages", flush=True)
+        pr.cleaned = dict(zip(pr.pages, clean_pages([pdf], pr.pages, out / "clean", log)))
+    systems, empty, images = find_systems(lay, pr, log)
     segs = segments_of(systems)
     print(f"{len(systems)} systems on {len({s.page for s in systems})} pages, {len(segs)} segments "
           f"({', '.join(str(sg.count) for sg in segs)} staves)", flush=True)
     ckpt = a.ckpt or runs_dir() / "lector-v2" / "best.pt"
-    reads = read_segments(lay, segs, pr, out, ckpt, a.device, log)
+    laid_at: dict[str, str] = {}
+    reads = read_segments(lay, segs, pr, out, ckpt, a.device, log, laid_at)
     title = a.title or _pdf_title(pdf)
     pieces, kind = propose(systems, reads, title)
     boxes = save_views(out, images, systems)
     plan = {
-        "source": str(pdf.resolve()), "clean": a.clean, "pages": a.pages,
+        "source": str(pdf.resolve()), "clean": clean, "pages": a.pages,
         "title": title, "composer": a.composer, "kind": kind,
         "front_matter": empty,
+        "incipits": sorted(pr.drop),
         "systems": [{"id": s.id, "staves": s.count, "found": len(s.staves),
-                     "groups": s.groups, "indent": g["indent"], "box": boxes[s.id]}
+                     "groups": s.groups, "indent": g["indent"], "incipit": g["incipit"], "heading": g["heading"],
+                     "box": boxes[s.id], "laid": laid_at.get(s.id)}
                     for s, g in zip(systems, signals(systems, reads))],
         "pieces": [p.__dict__ for p in pieces],
         "log": log,
@@ -650,6 +864,32 @@ def plan_main(a: argparse.Namespace) -> int:
     # every read leaves its text2music and MEI, as proposed; a reviewed plan is built again
     build(out)
     return 0
+
+
+def auto_clean(lay: Any, pdf: Path, pages: list[int], log: list[str]) -> bool:
+    """Clean the pages first? Never an engraved PDF. A scan only when cleaning
+    shows the layout clearly more staves on sample pages: a clean, straight
+    scan (Donemus's) reads as it is, a tilted or bowed one (Expert's Le Jeune,
+    the DDT Hassler) loses whole pages unless cleaned."""
+    from gradusomr import scan  # noqa: PLC0415
+
+    if not scan.is_scan(pdf):
+        note = f"{pdf.name}: an engraved PDF -- read as it is"
+        clean = False
+    else:
+        n = len(pages)
+        sample = [pages[i] for i in sorted({round(k * (n - 1) / max(1, CLEAN_SAMPLE - 1))
+                                            for k in range(min(CLEAN_SAMPLE, n))})]
+        raw = cleaned = 0
+        for (_, img), (_, grey) in zip(lay.load_pages([pdf], sample, lay.DPI), scan.page_images(pdf, sample)):
+            raw += len(lay.find_staves(np.asarray(img) < lay.INK)[0])
+            cleaned += len(lay.find_staves(scan.clean_page(grey)[0] < lay.INK)[0])
+        clean = cleaned >= CLEAN_GAIN * raw + 2
+        note = (f"{pdf.name}: a scan; on {len(sample)} sample pages the layout finds {raw} staves as they are, "
+                f"{cleaned} cleaned -- {'cleaning every page' if clean else 'read as it is'}")
+    print(note, flush=True)
+    log.append(note)
+    return clean
 
 
 def views_main(a: argparse.Namespace) -> int:
@@ -702,16 +942,14 @@ def _systems_from_plan(plan: dict[str, Any]) -> list[Sys]:
     return out
 
 
-def write_works(out: Path, plan: dict[str, Any], systems: list[Sys] | None = None,
-                reads: dict[str, list[list[str]]] | None = None) -> list[tuple[dict[str, Any], Path]]:
-    """One work file per piece of the plan: pieces/NN-slug/work.txt (the
-    folder is written afresh: a piece re-cut must not leave its old files)."""
-    import shutil  # noqa: PLC0415
-
+def piece_works(out: Path, plan: dict[str, Any], systems: list[Sys] | None = None,
+                reads: dict[str, list[list[str]]] | None = None
+                ) -> list[tuple[dict[str, Any], list[str], str, list[str]]]:
+    """Every piece of the plan as read: (piece, its system ids, work file,
+    the decoder's warnings). Review marks are not applied here."""
     systems = systems or _systems_from_plan(plan)
     reads = reads if reads is not None else json.loads((out / "reads.json").read_text(encoding="utf-8"))
     ids = [s.id for s in systems]
-    shutil.rmtree(out / "pieces", ignore_errors=True)
     done = []
     for p in plan["pieces"]:
         if p["first"] not in ids or p["last"] not in ids:
@@ -720,14 +958,35 @@ def write_works(out: Path, plan: dict[str, Any], systems: list[Sys] | None = Non
         if len({s.count for s in run}) > 1:
             raise SystemExit(f"piece {p['n']} {p['title']!r}: its systems have {sorted({s.count for s in run})} "
                              "staves -- a piece keeps one number of voices; split it where they change")
-        d = out / "pieces" / f"{p['n']:02d}-{_slug(p['title'])}"
-        d.mkdir(parents=True, exist_ok=True)
         piece = Piece(**{k: v for k, v in p.items() if k in Piece.__dataclass_fields__})
         full = f"{plan['title']} — {p['title']}" if plan["kind"] == "mass" else p["title"]
         text, warn = write_piece(piece, run, reads, full)
+        done.append((p, [s.id for s in run], text, warn))
+    return done
+
+
+def write_works(out: Path, plan: dict[str, Any], systems: list[Sys] | None = None,
+                reads: dict[str, list[list[str]]] | None = None
+                ) -> list[tuple[dict[str, Any], Path, dict[str, Any]]]:
+    """One work file per piece of the plan, its review corrections written in
+    (`review.py`): pieces/NN-slug/work.txt and the warnings left. The folder is
+    written afresh: a piece re-cut must not leave its old files. Returns
+    (piece, work file, what its review did) per piece."""
+    import shutil  # noqa: PLC0415
+
+    from gradusomr import review  # noqa: PLC0415
+
+    works = piece_works(out, plan, systems, reads)
+    marks = review.load(out)
+    shutil.rmtree(out / "pieces", ignore_errors=True)
+    done = []
+    for p, ids, text, warn in works:
+        text, warn, info = review.apply(text, ids, warn, marks)
+        d = out / "pieces" / f"{p['n']:02d}-{_slug(p['title'])}"
+        d.mkdir(parents=True, exist_ok=True)
         (d / "work.txt").write_text(text, encoding="utf-8", newline="\n")
         (d / "warnings.txt").write_text("\n".join(warn) + "\n", encoding="utf-8")
-        done.append((p, d / "work.txt"))
+        done.append((p, d / "work.txt", info))
     return done
 
 
@@ -779,7 +1038,7 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
         old.unlink()
     entries: list[dict[str, Any]] = []
     record: list[dict[str, Any]] = []
-    for p, work in works:
+    for p, work, info in works:
         stem = f"{p['n']:02d}-{_slug(p['title'])}"
         shutil.copyfile(work, run / "text2music" / f"{stem}.txt")
         warn = [x for x in work.with_name("warnings.txt").read_text(encoding="utf-8").splitlines() if x.strip()]
@@ -790,7 +1049,8 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
         row: dict[str, Any] = {"n": p["n"], "title": p["title"], "pages": p["pages"], "voices": p["staves"],
                                "bars": p["bars"], "include": p["include"], "text2music": f"text2music/{stem}.txt",
                                "mei": None, "warnings": len(warn), "structure": len(struct),
-                               "carried_accidentals": len(carry)}
+                               "carried_accidentals": len(carry), "systems": info["systems"],
+                               "reviewed": info["accepted"] + info["corrected"], "corrected": info["corrected"]}
         record.append(row)
         try:
             mei = cmp.mei_of(work, keep_ficta=False)
@@ -817,7 +1077,7 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
         "composer": plan.get("composer"),
         "epoch": epoch,
         "genre": "mass" if plan["kind"] == "mass" else None,
-        "description": f"Read from {Path(plan['source']).name} by Lector (gradusomr OMR); not yet proofread.",
+        "description": _description(plan, [i for p, _, i in works if p["include"]]),
         "source": Path(plan["source"]).name,
         "license": license,
         "visibility": visibility,
@@ -840,6 +1100,18 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
     return run
 
 
+def _description(plan: dict[str, Any], infos: list[dict[str, Any]]) -> str:
+    read = f"Read from {Path(plan['source']).name} by Lector (gradusomr OMR)"
+    n = sum(i["systems"] for i in infos)
+    done = sum(i["accepted"] + i["corrected"] for i in infos)
+    fixed = sum(i["corrected"] for i in infos)
+    if not done:
+        return f"{read}; not yet proofread."
+    if done == n:
+        return f"{read}, proofread against the print system by system ({fixed} of {n} systems corrected)."
+    return f"{read}; {done} of {n} systems proofread against the print ({fixed} corrected), the rest not yet."
+
+
 def build_main(a: argparse.Namespace) -> int:
     build(a.dir, a.epoch, a.license, a.visibility)
     return 0
@@ -855,7 +1127,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--pages", help="1-based, e.g. 7-69 (default: all; pages without staves are skipped)")
     p.add_argument("--title", help="the collection's name (default: the PDF's title)")
     p.add_argument("--composer")
-    p.add_argument("--clean", action="store_true", help="a scan: clean the pages first (gradusomr.scan)")
+    p.add_argument("--clean", action=argparse.BooleanOptionalAction, default=None,
+                   help="clean the pages first (gradusomr.scan); default: a scan is cleaned when that shows "
+                        "the layout clearly more staves")
     p.add_argument("--ckpt", type=Path)
     p.add_argument("--device")
     p = sub.add_parser("build", help="plan.json (as reviewed) -> work files, MEI and import/collection.json")

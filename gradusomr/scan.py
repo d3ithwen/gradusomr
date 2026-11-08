@@ -153,6 +153,29 @@ def clean_page(img: np.ndarray) -> tuple[np.ndarray, float, float]:
     return bw, a, bow
 
 
+FEW_DRAWINGS = 50     # an engraved PDF draws its staves: hundreds of paths on a page
+
+
+def is_scan(source: Path, sample: int = 6) -> bool:
+    """A print that is pictures of pages (a scan, or a scan printed to PDF):
+    every page sampled is mostly one image, with (next to) nothing drawn. A
+    hidden OCR text layer does not count: an engraved PDF is told by its
+    drawn staff lines, not by text."""
+    if source.suffix.lower() != ".pdf":
+        return True
+    import pymupdf  # noqa: PLC0415
+
+    doc = pymupdf.open(source)
+    n = doc.page_count
+    for i in sorted({round(k * (n - 1) / max(1, sample - 1)) for k in range(min(sample, n))}):
+        page = doc[i]
+        area = page.rect.width * page.rect.height
+        big = any(pymupdf.Rect(im["bbox"]).get_area() >= 0.5 * area for im in page.get_image_info())
+        if not big or len(page.get_drawings()) >= FEW_DRAWINGS:
+            return False
+    return n > 0
+
+
 def clean(sources: list[Path], pages: list[int] | None, out_dir: Path, log: list[str]) -> list[Path]:
     """Cleaned page images (PNG at DPI) for `layout.render`, in page order."""
     out_dir.mkdir(parents=True, exist_ok=True)

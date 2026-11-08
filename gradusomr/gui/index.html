@@ -108,6 +108,67 @@ tr.off td input[type=text] { color: var(--muted); }
 .saved.on { opacity: 1; }
 a { color: var(--accent); }
 code { font-family: var(--mono); font-size: 12px; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+/* the review: one system at a time, the original above its transcript */
+#review { position: fixed; inset: 0; background: var(--bg); z-index: 7; display: none; flex-direction: column; }
+#review.on { display: flex; }
+.rv-top { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+.rv-top h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.rv-top select { width: auto; max-width: 340px; }
+.rv-top .spacer { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; padding: 6px 10px; font-size: 13px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
+.meter { width: 120px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--ok); }
+.rv-body { flex: 1; display: grid; grid-template-columns: 240px 1fr; min-height: 0; }
+.rv-list { overflow: auto; border-right: 1px solid var(--line); background: var(--panel); }
+.rv-list .grp { position: sticky; top: 0; background: var(--panel); font-size: 12px; color: var(--muted); padding: 8px 12px 5px; font-weight: 600; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-item { display: flex; gap: 8px; align-items: center; padding: 4px 12px; cursor: pointer; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rv-item:hover { background: var(--soft); }
+.rv-item.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.rv-item .m { color: var(--muted); font-size: 12px; margin-left: auto; }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; border: 1.5px solid var(--muted); }
+.dot.flag { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 35%, transparent); }
+.dot.accepted { background: var(--ok); border-color: var(--ok); }
+.dot.corrected { background: var(--accent); border-color: var(--accent); }
+.rv-main { overflow: auto; padding: 16px 24px 40px; }
+.rv-main .inner { max-width: 1400px; margin: 0 auto; }
+.rv-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.rv-head h3 { margin: 0; font-size: 16px; }
+.badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.badge.accepted { color: var(--ok); border-color: var(--ok); }
+.badge.corrected { color: var(--accent); border-color: var(--accent); }
+.paper { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 10px; position: relative; color: #000; }
+.paper .cap { position: absolute; left: 8px; top: -9px; font-size: 11px; color: var(--muted); background: var(--bg); padding: 0 6px; border-radius: 4px; z-index: 2; }
+.orig { position: relative; }
+.orig img { display: block; width: 100%; height: auto; }
+.hl { position: absolute; background: rgba(230, 140, 0, .16); outline: 2px solid rgba(230, 140, 0, .75); pointer-events: none; border-radius: 2px; }
+.score { min-height: 80px; }
+.score svg { display: block; width: 100%; height: auto; }
+/* Verovio styles every rect by the SVG's id (stroke: currentColor): these must win */
+.score .hlr { fill: rgba(230, 140, 0, .18) !important; stroke: rgba(230, 140, 0, .8) !important; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.hl.on { background: rgba(214, 39, 40, .16); outline-color: rgba(214, 39, 40, .9); }
+.score .hlr.on { fill: rgba(214, 39, 40, .16) !important; stroke: rgba(214, 39, 40, .9) !important; }
+.score.dim { opacity: .35; }
+.score .wait { color: #888; font-size: 13px; padding: 24px; text-align: center; }
+.flags { list-style: none; padding: 0; margin: 4px 0 8px; }
+.flags li { display: flex; gap: 8px; align-items: baseline; padding: 3px 6px; font-size: 13px; cursor: default; border-radius: 4px; }
+.flags li.pt { cursor: pointer; }
+.flags li.pt:hover { background: var(--soft); }
+.chip { font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--soft); color: var(--muted); flex: none; min-width: 72px; text-align: center; }
+.chip.read { color: var(--warn); } .chip.check { color: var(--bad); } .chip.accidental { color: var(--accent); }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 12px; align-items: center; }
+kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; margin-left: 6px; color: var(--muted); }
+button.primary kbd { color: inherit; border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent); }
+textarea.work { width: 100%; min-height: 200px; font: 13px/1.55 var(--mono); padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); white-space: pre; overflow-x: auto; resize: vertical; }
+textarea.work:focus { outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); border-color: var(--accent); }
+.problems { font-size: 13px; margin: 6px 0; }
+.problems .bad { color: var(--bad); }
+.problems .ok { color: var(--ok); }
+pre.text { font: 12px/1.55 var(--mono); background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; border-radius: 6px; overflow-x: auto; white-space: pre; margin: 0; }
+.rv-done { text-align: center; padding: 80px 20px; color: var(--muted); }
+@media (max-width: 800px) { .rv-body { grid-template-columns: 1fr; } .rv-list { display: none; } }
 </style>
 </head>
 <body>
@@ -132,7 +193,12 @@ code { font-family: var(--mono); font-size: 12px; background: var(--soft); paddi
       <input type="text" id="newComposer">
       <label for="newPages">Pages</label>
       <input type="text" id="newPages" placeholder="all, or e.g. 7-69">
-      <label class="check"><input type="checkbox" id="newClean"> A scan: clean the pages first</label>
+      <label for="newClean">Scan cleaning</label>
+      <select id="newClean">
+        <option value="auto" selected>Automatic: clean a scan when that finds more staves</option>
+        <option value="yes">Always clean the pages first</option>
+        <option value="no">Never: read the pages as they are</option>
+      </select>
       <div class="row" style="margin-top:14px"><button id="planBtn" class="primary">Read and propose the split</button></div>
       <p class="hint">Lector reads every system on the GPU (a 70-page mass takes a few minutes), then builds: every read keeps its text2music and MEI.</p>
     </section>
@@ -152,6 +218,7 @@ code { font-family: var(--mono); font-size: 12px; background: var(--soft); paddi
 </div>
 <div id="toast"></div>
 <div id="lightbox"></div>
+<div id="review" role="dialog" aria-label="Review"></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -227,7 +294,7 @@ drop.addEventListener('drop', e => act(async () => {
 $('#planBtn').addEventListener('click', () => act(async () => {
   const name = $('#newName').value.trim();
   const body = { source: $('#src').value, name, title: $('#newTitle').value, composer: $('#newComposer').value,
-                 pages: $('#newPages').value, clean: $('#newClean').checked };
+                 pages: $('#newPages').value, clean: $('#newClean').value };
   if (!body.source) throw new Error('choose a PDF first');
   if (S.state.projects.some(p => p.name === name)) {
     if (!confirm(`“${name}” has a plan already. Read the print again and replace it?`)) return;
@@ -272,6 +339,7 @@ function renderProject() {
         plan.front_matter.length ? ` · no music on p. ${plan.front_matter.join(', ')}` : '', ' · ',
         el('a', { href: '#outputs', text: 'outputs' }), ' · ', el('a', { href: '#pagemap', text: 'page map' }), ' ', savedTag),
       el('div', { class: 'row', style: { marginTop: '10px' } },
+        el('button', { class: 'primary', onclick: () => openReview(), title: 'Each flagged system beside the print, to accept or correct' }, 'Review against the print', el('kbd', { text: 'R' })),
         el('button', { onclick: () => openFile('source'), text: 'Open the PDF' }),
         el('button', { onclick: () => openFile('folder'), text: 'Open the folder' }))),
     piecesCard(plan),
@@ -318,7 +386,8 @@ function piecesCard(plan) {
     const notes = [];
     if (p.why) notes.push(el('div', { class: 'note', text: 'starts here: ' + p.why }));
     for (const n of p.notes) if (!/decoder warnings/.test(n)) notes.push(el('div', { class: 'note warn', text: n }));
-    if (p.warnings) notes.push(el('div', { class: 'note' }, `${p.warnings} decoder warnings · `,
+    notes.push(el('div', { class: 'note' }, p.warnings ? `${p.warnings} decoder warnings · ` : '',
+      el('button', { class: 'link', onclick: () => openReview(p.n), text: 'review' }), ' · ',
       el('button', { class: 'link', onclick: () => openFile('piece', p.n), text: 'open the work file' })));
     const secs = p.sections.length ? el('div', { class: 'secs', text: 'sections: ' + p.sections.map(s => `${s.name || 'section'} (${s.at})`).join(', ') }) : null;
     return el('tr', { class: p.include ? '' : 'off' },
@@ -438,7 +507,8 @@ function buildCard(plan, built) {
         openDrawer(true); pollJob(); }), text: built ? 'Build again' : 'Build the MEI' }),
       built ? el('button', { onclick: () => openFile('import'), text: 'Open the MEI folder' }) : null),
     built ? el('div', {},
-      built.stale ? el('div', { class: 'banner', text: 'The plan changed after this build: build again before importing.' }) : null,
+      built.stale ? el('div', { class: 'banner', text: 'The plan or its review changed after this build: build again before importing.' }) : null,
+      built.description ? el('p', { class: 'hint', text: built.description }) : null,
       el('p', { class: 'hint', text: `Built: ${built.pieces.length} pieces as a ${built.kind} collection “${built.name}”, ${built.visibility.toLowerCase()}.` }),
       files) : null);
 }
@@ -468,6 +538,336 @@ function importCard(built) {
         S.job = await api('/api/import', { name: S.current }); openDrawer(true); pollJob(); }), text: 'Import into Gradus' })),
     el('p', { class: 'hint', text: 'Copies the MEI to the server and files them there; running it again updates the same pieces.' }));
 }
+
+// --- the review: each flagged system beside the print ----------------------------
+// One system at a time: the print as Lector read it above the transcript as
+// Verovio engraves it, the flags (with their bar outlined in both), and
+// Accept / Correct. Marks go to review.json; the next build writes them in.
+const R = { q: null, filter: 'open', piece: 'all', cur: null, edit: null, svg: {}, timer: null, seq: 0 };
+const FILTERS = [['open', 'Flagged, to review'], ['todo', 'Not reviewed'], ['all', 'All systems']];
+const KINDS = { read: 'read', check: 'structure', accidental: 'accidental', layout: 'layout' };
+
+function rvItems() {
+  const out = [];
+  for (const pc of R.q.pieces) {
+    if (R.piece !== 'all' && String(pc.n) !== R.piece) continue;
+    for (const s of pc.systems) out.push({ pc, s });
+  }
+  return out;
+}
+function rvShown(it) {
+  if (R.filter === 'open') return it.s.flags.length > 0 && !it.s.status;
+  if (R.filter === 'todo') return !it.s.status;
+  return true;
+}
+function rvList() { return rvItems().filter(it => rvShown(it) || it.s.id === R.cur); }
+function rvFind(id) { return id ? rvItems().find(it => it.s.id === id) || null : null; }
+function rvCounts() {
+  // a corrected system was wrong as read, though its correction leaves no flag
+  const all = R.q.pieces.flatMap(pc => pc.systems), flagged = all.filter(s => s.flags.length || s.status === 'corrected');
+  return { systems: all.length, reviewed: all.filter(s => s.status).length, corrected: all.filter(s => s.status === 'corrected').length,
+           flagged: flagged.length, open: flagged.filter(s => !s.status).length };
+}
+function rvImg(id) { return `/api/original?name=${encodeURIComponent(S.current)}&system=${id}&v=${S.p.version}`; }
+function rvScoreOf(s) {
+  const key = `${s.id}|${s.bars}|${s.text}`;
+  if (!R.svg[key]) R.svg[key] = api(`/api/notation?name=${encodeURIComponent(S.current)}&system=${s.id}`).catch(e => { delete R.svg[key]; throw e; });
+  return R.svg[key];
+}
+
+async function openReview(piece) {
+  if (!S.current) return;
+  R.piece = piece ? String(piece) : 'all';
+  R.edit = null; R.svg = {};
+  const box = $('#review');
+  box.classList.add('on'); document.body.style.overflow = 'hidden';
+  box.replaceChildren(el('div', { class: 'rv-top' }, el('h2', { text: 'Review' }), el('span', { class: 'note', text: 'Reading every piece and its flags…' })));
+  try { R.q = await api('/api/review?name=' + encodeURIComponent(S.current)); }
+  catch (e) { toast(e.message, true); closeReview(); return; }
+  if (!rvItems().some(rvShown)) R.filter = rvItems().some(it => !it.s.status) ? 'todo' : 'all';
+  const first = rvItems().find(rvShown);
+  R.cur = first ? first.s.id : null;
+  renderReview();
+}
+
+function closeReview() {
+  $('#review').classList.remove('on'); document.body.style.overflow = '';
+  R.edit = null;
+  if (S.current) openProject(S.current, true);
+}
+
+function rvGo(id) { R.edit = null; R.cur = id; renderReview(); }
+function rvStep(d) {
+  const list = rvList(), i = list.findIndex(x => x.s.id === R.cur), next = list[i + d];
+  if (next) rvGo(next.s.id);
+}
+function rvNextAfter(id) {        // after a mark: the next system the filter shows, wrapping round
+  const all = rvItems(), i = all.findIndex(x => x.s.id === id);
+  const next = all.slice(i + 1).find(rvShown) || all.slice(0, Math.max(0, i)).find(rvShown);
+  return next ? next.s.id : null;
+}
+function rvJumpFirst(keep) {
+  R.edit = null;
+  const list = rvItems().filter(rvShown);
+  if (!(keep && list.some(it => it.s.id === R.cur))) R.cur = list.length ? list[0].s.id : null;
+  renderReview();
+}
+
+function renderReview() {
+  const c = rvCounts();
+  const pieceSel = el('select', { 'aria-label': 'Piece', onchange: e => { R.piece = e.target.value; e.target.blur(); rvJumpFirst(false); } },
+    el('option', { value: 'all', text: `All ${R.q.pieces.length} pieces` }),
+    R.q.pieces.map(pc => el('option', { value: String(pc.n), text: `${pc.n} · ${pc.title}` })));
+  pieceSel.value = R.piece;
+  const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, FILTERS.map(([k, label]) =>
+    el('button', { class: R.filter === k ? 'on' : '', onclick: e => { R.filter = k; e.currentTarget.blur(); rvJumpFirst(true); }, text: label })));
+  const pct = c.flagged ? Math.round(100 * (c.flagged - c.open) / c.flagged) : 100;
+  const top = el('div', { class: 'rv-top' },
+    el('h2', { text: 'Review' }), pieceSel, seg,
+    el('span', { class: 'meter', title: `${pct}% of the flagged systems reviewed` }, el('i', { style: { width: pct + '%' } })),
+    el('span', { class: 'note', text: `${c.flagged - c.open} of ${c.flagged} flagged reviewed · ${c.reviewed} of ${c.systems} systems · ${c.corrected} corrected` }),
+    el('span', { class: 'spacer' }),
+    el('span', { class: 'note', text: 'Corrections go into the next build.' }),
+    el('button', { onclick: closeReview }, 'Close', el('kbd', { text: 'Esc' })));
+  $('#review').replaceChildren(top, el('div', { class: 'rv-body' }, rvListPane(), el('div', { class: 'rv-main' }, rvMainPane())));
+  const on = $('#review .rv-item.on');
+  if (on) on.scrollIntoView({ block: 'nearest' });
+  if (R.edit) { const ta = $('#rvText'); ta.value = R.edit.text; ta.focus(); rvShowProblems(); }
+  rvLoadScore();
+  rvPrefetch();
+}
+
+function rvListPane() {
+  const pane = el('div', { class: 'rv-list' });
+  let last = null;
+  for (const it of rvList()) {
+    if (it.pc !== last) { pane.append(el('div', { class: 'grp', title: it.pc.title, text: `${it.pc.n} · ${it.pc.title}` })); last = it.pc; }
+    const s = it.s;
+    pane.append(el('div', { class: 'rv-item' + (s.id === R.cur ? ' on' : ''), onclick: () => rvGo(s.id), title: s.flags.map(f => f.text).join('\n') },
+      el('span', { class: 'dot ' + (s.status || (s.flags.length ? 'flag' : '')) }),
+      el('span', { text: `p. ${s.id}` }),
+      el('span', { class: 'm', text: (s.flags.length ? `${s.flags.length} ⚑ · ` : '') + `b. ${s.bars[0]}–${s.bars[1]}` })));
+  }
+  if (!pane.childElementCount) pane.append(el('div', { class: 'grp', text: 'Nothing with this filter.' }));
+  return pane;
+}
+
+function rvMainPane() {
+  const it = rvFind(R.cur);
+  if (!it) {
+    const c = rvCounts();
+    return el('div', { class: 'rv-done' },
+      el('h3', { text: c.open ? 'Nothing to show with this filter.' : 'Every flagged system is reviewed.' }),
+      el('p', { text: `${c.reviewed} of ${c.systems} systems reviewed, ${c.corrected} corrected. Build again to write the corrections into text2music and MEI.` }));
+  }
+  const { pc, s } = it;
+  const list = rvList(), i = list.findIndex(x => x.s.id === s.id);
+  const head = el('div', { class: 'rv-head' },
+    el('h3', { text: `${pc.n} · ${pc.title}` }),
+    el('span', { class: 'note', text: `system ${s.k} of ${pc.systems.length} · page ${s.page} · bars ${s.bars[0]}–${s.bars[1]}` }),
+    el('span', { class: 'badge ' + (s.status || ''), text: s.status || 'not reviewed' }),
+    pc.include ? null : el('span', { class: 'badge', text: 'not imported' }),
+    el('span', { class: 'note', style: { marginLeft: 'auto' }, text: `${i + 1} of ${list.length}` }));
+  const orig = el('div', { class: 'paper' }, el('span', { class: 'cap', text: 'the print, as Lector read it' }),
+    s.original ? el('div', { class: 'orig', id: 'rvOrig' }, el('img', { src: rvImg(s.id), alt: `system ${s.id} in the print`, onload: rvHighlights }))
+      : el('div', { class: 'score' }, el('div', { class: 'wait', text: 'No image of this system is kept: read the print again to keep one.' })));
+  const score = el('div', { class: 'paper', style: { marginTop: '16px' } },
+    el('span', { class: 'cap', text: R.edit ? 'your correction, as you type' : s.status === 'corrected' ? 'the transcript, corrected' : 'the transcript' }),
+    el('div', { class: 'score', id: 'rvScore' }, el('div', { class: 'wait', text: 'engraving…' })));
+  const flags = s.flags.length ? el('ul', { class: 'flags' }, s.flags.map((f, j) => el('li', {
+      class: f.bar !== null || f.voice ? 'pt' : '', onmouseenter: () => rvLight(j), onmouseleave: () => rvLight(null) },
+    el('span', { class: 'chip ' + f.kind, text: KINDS[f.kind] || f.kind }), el('span', { text: f.text }))))
+    : el('p', { class: 'note', text: 'No flags: the decoder and Gradus’s checks found nothing here.' });
+  if (R.edit) {
+    return el('div', { class: 'inner' }, head, orig, score, flags,
+      el('textarea', { class: 'work', id: 'rvText', spellcheck: 'false', 'aria-label': `System ${s.id} in text2music`, oninput: rvPreviewSoon }),
+      el('div', { class: 'problems', id: 'rvProblems' }),
+      el('div', { class: 'acts' },
+        el('button', { class: 'primary', onclick: rvSave }, 'Save the correction', el('kbd', { text: 'Ctrl+Enter' })),
+        el('button', { onclick: () => { $('#rvText').value = s.read; rvPreview(); }, text: 'Back to the read' }),
+        el('button', { onclick: () => { R.edit = null; renderReview(); } }, 'Cancel', el('kbd', { text: 'Esc' })),
+        el('span', { class: 'note', text: 'The work file’s lines: one per voice, its lyrics below after >. Bars end with |.' })));
+  }
+  const acts = el('div', { class: 'acts' },
+    s.status === 'corrected' ? null : el('button', { class: 'primary', onclick: rvAccept }, s.status === 'accepted' ? 'Accepted' : 'Accept', el('kbd', { text: 'A' })),
+    el('button', { onclick: rvCorrect }, s.status === 'corrected' ? 'Edit the correction' : 'Correct', el('kbd', { text: 'C' })),
+    s.status ? el('button', { onclick: rvReopen }, s.status === 'corrected' ? 'Undo the correction' : 'Reopen', el('kbd', { text: 'U' })) : null,
+    el('span', { style: { flex: 1 } }),
+    el('button', { disabled: i <= 0, onclick: () => rvStep(-1) }, '← Previous', el('kbd', { text: 'K' })),
+    el('button', { disabled: i >= list.length - 1, onclick: () => rvStep(1) }, 'Next →', el('kbd', { text: 'J' })));
+  return el('div', { class: 'inner' }, head, orig, score, flags, acts,
+    el('details', {}, el('summary', { class: 'note', text: 'the work file’s lines for this system' }), el('pre', { class: 'text', text: s.text })));
+}
+
+async function rvLoadScore() {
+  const it = rvFind(R.cur), box = $('#rvScore');
+  if (!it || !box) return;
+  if (R.edit) { if (R.edit.result) rvShowScore(R.edit.result); else rvPreview(); return; }
+  const seq = ++R.seq;
+  try {
+    const res = await rvScoreOf(it.s);
+    if (seq === R.seq) rvShowScore(res);
+  } catch (e) { if (seq === R.seq) box.replaceChildren(el('div', { class: 'wait', text: 'Not engraved: ' + e.message })); }
+}
+
+function rvShowScore(res) {
+  const box = $('#rvScore');
+  if (!box) return;
+  box.innerHTML = res.svg;
+  box.classList.remove('dim');
+  rvHighlights();
+}
+
+function rvPrefetch() {
+  const list = rvList(), i = list.findIndex(x => x.s.id === R.cur);
+  for (const it of list.slice(i + 1, i + 3)) {
+    if (it.s.original) { const im = new Image(); im.src = rvImg(it.s.id); }
+    rvScoreOf(it.s).catch(() => {});
+  }
+}
+
+// a flag's bar (in its voice, if it names one) outlined in the transcript and in the print
+function rvHighlights() {
+  const it = rvFind(R.cur);
+  if (!it) return;
+  const { pc, s } = it;
+  const svg = $('#rvScore svg');
+  if (svg && !R.edit) {
+    svg.querySelectorAll('.hlr').forEach(r => r.remove());
+    s.flags.forEach((f, j) => {
+      if (f.bar === null) return;
+      const m = svg.querySelector(`g.measure[data-id="m${f.bar}"]`);
+      if (!m) return;
+      const staves = m.querySelectorAll(':scope > g.staff'), vi = f.voice ? pc.voices.indexOf(f.voice) : -1;
+      const b = (vi >= 0 && staves[vi] ? staves[vi] : m).getBBox(), pad = b.height * 0.12;
+      const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      for (const [k, v] of Object.entries({ x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad, rx: pad / 2 })) r.setAttribute(k, v);
+      r.setAttribute('class', 'hlr'); r.dataset.flag = j;
+      m.insertBefore(r, m.firstChild);
+    });
+  }
+  const orig = $('#rvOrig'), g = s.original;
+  if (orig && g) {
+    orig.querySelectorAll('.hl').forEach(x => x.remove());
+    const sameBars = g.bars.length === s.bars[1] - s.bars[0] + 1;
+    s.flags.forEach((f, j) => {
+      const vi = f.voice ? pc.voices.indexOf(f.voice) : -1;
+      const bar = f.bar !== null && sameBars ? g.bars[f.bar - s.bars[0]] : null;
+      if (!bar && vi < 0) return;                  // nothing to point at in the print
+      const [l, r] = bar || [0, 1], [t, b] = vi >= 0 && g.staves[vi] ? g.staves[vi] : [0, 1];
+      orig.append(el('div', { class: 'hl', 'data-flag': j, style: { left: `${l * 100}%`, width: `${(r - l) * 100}%`, top: `${t * 100}%`, height: `${(b - t) * 100}%` } }));
+    });
+  }
+}
+function rvLight(j) {
+  document.querySelectorAll('#review .hl, #review .hlr').forEach(x => x.classList.toggle('on', j !== null && x.dataset.flag === String(j)));
+}
+
+async function rvRefreshPiece(n) {
+  const r = await api(`/api/review?name=${encodeURIComponent(S.current)}&piece=${n}`);
+  const k = R.q.pieces.findIndex(pc => pc.n === n);
+  if (k >= 0 && r.pieces.length) R.q.pieces[k] = r.pieces[0];
+}
+
+async function rvAccept() {
+  const it = rvFind(R.cur);
+  if (!it || R.edit) return;
+  const s = it.s;
+  if (s.status === 'corrected') return rvStep(1);
+  await act(async () => {
+    if (s.status !== 'accepted') await api('/api/review', { name: S.current, system: s.id, action: 'accept', read: s.read });
+    s.status = 'accepted';
+    R.cur = rvNextAfter(s.id);
+    renderReview();
+  });
+}
+
+function rvCorrect() {
+  const it = rvFind(R.cur);
+  if (!it) return;
+  R.edit = { text: it.s.text, result: null, error: null };
+  renderReview();
+}
+
+async function rvReopen() {
+  const it = rvFind(R.cur);
+  if (!it || !it.s.status) return;
+  await act(async () => {
+    await api('/api/review', { name: S.current, system: it.s.id, action: 'reopen', read: it.s.read });
+    await rvRefreshPiece(it.pc.n);
+    renderReview();
+  });
+}
+
+function rvPreviewSoon() { clearTimeout(R.timer); R.timer = setTimeout(rvPreview, 450); }
+async function rvPreview() {
+  const ta = $('#rvText');
+  if (!ta || !R.edit) return;
+  const text = ta.value, seq = ++R.seq;
+  R.edit.text = text;
+  $('#rvScore').classList.add('dim');
+  try {
+    const res = await api('/api/review/check', { name: S.current, system: R.cur, text });
+    if (seq !== R.seq || !R.edit) return;
+    R.edit.result = res; R.edit.error = null;
+    rvShowScore(res);
+  } catch (e) {
+    if (seq !== R.seq || !R.edit) return;
+    R.edit.error = e.message;
+  }
+  rvShowProblems();
+}
+function rvShowProblems() {
+  const box = $('#rvProblems');
+  if (!box || !R.edit) return;
+  const { error, result } = R.edit;
+  box.replaceChildren(
+    error ? el('div', { class: 'bad', text: '✗ ' + error })
+      : !result ? el('div', { class: 'note', text: 'Type to correct; the transcript above follows.' })
+      : result.problems.length ? el('div', {}, result.problems.map(p => el('div', { class: 'bad', text: '⚑ ' + p })))
+      : el('div', { class: 'ok', text: `✓ compiles, and every bar adds up (bars ${result.bars[0]}–${result.bars[1]})` }));
+}
+
+async function rvSave() {
+  const it = rvFind(R.cur), ta = $('#rvText');
+  if (!it || !ta || !R.edit) return;
+  const s = it.s, text = ta.value;
+  const known = R.edit.result && R.edit.text === text && !R.edit.error ? R.edit.result.problems.length : 0;
+  if (known && !confirm(`Gradus still finds ${known} problem${known > 1 ? 's' : ''} in this system. Save it anyway?`)) return;
+  await act(async () => {
+    const r = await api('/api/review', { name: S.current, system: s.id, action: 'correct', read: s.read, text });
+    await rvRefreshPiece(it.pc.n);
+    R.edit = null;
+    R.cur = rvNextAfter(s.id) || s.id;
+    renderReview();
+    toast(r.mark.status === 'accepted' ? `${s.id}: unchanged, accepted as read` : `${s.id}: corrected`);
+  });
+}
+
+document.addEventListener('keydown', e => {
+  const open = $('#review').classList.contains('on');
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  if (!open) {
+    if (e.key.toLowerCase() === 'r' && S.p && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !$('#lightbox').classList.contains('on')) {
+      e.preventDefault(); openReview();
+    }
+    return;
+  }
+  if (!R.q) return;
+  if (R.edit) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); rvSave(); }
+    else if (e.key === 'Escape') { e.preventDefault(); R.edit = null; renderReview(); }
+    return;
+  }
+  if (e.key === 'Escape') { e.preventDefault(); closeReview(); return; }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'a') { e.preventDefault(); rvAccept(); }
+  else if (k === 'c' || k === 'e') { e.preventDefault(); rvCorrect(); }
+  else if (k === 'u') { e.preventDefault(); rvReopen(); }
+  else if (k === 'j' || e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); rvStep(1); }
+  else if (k === 'k' || e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); rvStep(-1); }
+});
 
 // --- the job drawer -----------------------------------------------------------
 function openDrawer(open) {
