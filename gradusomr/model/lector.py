@@ -1,7 +1,7 @@
 """Lector: a staff window image -> the tokens of what it prints.
 
-    image (1 x 192 x W, a staff space = 12 px)
-      -> CNN (residual, stride 32 vertically, 8 horizontally): 6 x W/8 cells, 256 ch
+    image (1 x H x W, a staff space = 12 px; H = cfg.height, 192 to v2, 224 from v3)
+      -> CNN (residual, stride 32 vertically, 8 horizontally): H/32 x W/8 cells, 256 ch
       -> + 2-D positions, 2 transformer encoder layers over the cells
       -> decoder: 6 transformer layers, cross-attending the cells, autoregressive
       -> tokens (vocab.py)
@@ -33,6 +33,7 @@ class LectorConfig:
     dropout: float = 0.1
     max_len: int = 512
     cnn: tuple[int, ...] = (64, 128, 192, 256, 256)
+    height: int = 192            # the window it reads (v1, v2: 192; from v3: 224, see data/dataset.py)
 
 
 class ResBlock(nn.Module):
@@ -53,7 +54,7 @@ class ResBlock(nn.Module):
 
 
 class Encoder(nn.Module):
-    """192 x W -> 6 x W/8."""
+    """H x W -> H/32 x W/8 (192 -> 6 rows, 224 -> 7)."""
 
     def __init__(self, ch: tuple[int, ...]):
         super().__init__()

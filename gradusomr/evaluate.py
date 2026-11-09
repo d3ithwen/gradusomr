@@ -1,6 +1,7 @@
 """End to end on held-out pieces, scored the way the omr skill's blind test was.
 
     python -m gradusomr.evaluate --ckpt <run>/best.pt --source seils [--limit 6] [--variants 1]
+    python -m gradusomr.evaluate --ckpt <run>/best.pt --source seils --figures 1 --out scratch/eval-fig
 
 Per piece and variant: engrave it (untransposed, so the reference compares
 directly), save the PAGES as images, and from there on use only what a real
@@ -12,6 +13,12 @@ file does not compile counts 0 exact of all its reference notes.
 
 Lector's reading is kept per piece (tokens.json), so a decoder change can be
 scored again without the GPU: `--from-tokens` reuses it.
+
+`--figures P` gives that share of the pieces a figured bass under (or over)
+the lowest staff, drawn as for training (`corpus/figures.py`). The figures
+are scored against the engraving's own labels, bar by bar in systems whose
+bars the layout found as printed: a column is right when its whole text is
+(`6/4`, `#`), matched in order within the bar.
 """
 from __future__ import annotations
 
@@ -25,7 +32,7 @@ from pathlib import Path
 import cv2
 import torch
 
-from gradusomr.decode import SystemRead, work_file
+from gradusomr.decode import SystemRead, parse_tokens, work_file
 from gradusomr.infer import load_model, transcribe
 from gradusomr.paths import corpus_dir, use_gradus
 from gradusomr.render.engrave import engrave, load_mei
@@ -53,6 +60,50 @@ def tolerate_tuplet_rests() -> None:
     m21mei.beamTogether = beam_together
 
 
+def bar_figures(cells: list[list[str] | None]) -> list[list[str] | None]:
+    """A staff's cells (one bar each) -> each bar's figure columns in order."""
+    out: list[list[str] | None] = []
+    for cell in cells:
+        if cell is None:
+            out.append(None)
+            continue
+        bars = parse_tokens(list(cell))
+        out.append([f for b in bars for e in b.events for f in e.figs])
+    return out
+
+
+def read_figures(staff_tokens: list[str]) -> list[list[str]]:
+    return [[f for e in b.events for f in e.figs] for b in parse_tokens(staff_tokens)]
+
+
+def _lcs(a: list[str], b: list[str]) -> int:
+    row = [0] * (len(b) + 1)
+    for x in a:
+        prev = 0
+        for j, y in enumerate(b, 1):
+            cur = row[j]
+            row[j] = prev + 1 if x == y else max(row[j], row[j - 1])
+            prev = cur
+    return row[-1]
+
+
+def score_figures(gold: list[list[list[str] | None]], blocks: list[SystemRead]) -> dict[str, int]:
+    """Figure columns of the lowest staff: gold, read, matched (in order per bar),
+    over systems whose bar count was read as printed."""
+    g = r = m = 0
+    for gsys, block in zip(gold, blocks):
+        if not block.staves:
+            continue
+        mine = read_figures(block.staves[-1])
+        if len(mine) != len(gsys):
+            continue
+        for gb, rb in zip(gsys, mine):
+            if gb is None:
+                continue
+            g, r, m = g + len(gb), r + len(rb), m + _lcs(gb, rb)
+    return {"gold": g, "read": r, "matched": m}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ckpt", type=Path, required=True)
@@ -67,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--space-px", type=float, default=20.0,
                     help="raster scale of the pages: px per staff space (20 ~ a 300-dpi scan)")
     ap.add_argument("--from-tokens", action="store_true", help="reuse each piece's saved reading (no GPU)")
+    ap.add_argument("--figures", type=float, default=0.0, help="share of pieces engraved with a figured bass")
     a = ap.parse_args(argv)
 
     use_gradus()
@@ -90,26 +142,32 @@ def main(argv: list[str] | None = None) -> int:
             blocks = [SystemRead(b["first_bar"], b["staves"]) for b in d["blocks"]]
             layout = json.loads((out / "layout.json").read_text(encoding="utf-8"))
             gold_bars, info, rereads = d["gold_bars"], d["info"], d["rereads"]
+            gold_figs = d.get("gold_figs", [])
         else:
             (out / "pages").mkdir(parents=True, exist_ok=True)
             rng = random.Random(f"eval#{src.name}#{v}")
             pages, variant, meta = engrave(src, rng, mei, max_pages=50, transpose="",
-                                           barlines=None if a.any_barlines else "single", space_px=a.space_px)
+                                           barlines=None if a.any_barlines else "single", space_px=a.space_px,
+                                           figures=a.figures)
             paths = []
             gold_bars = []
+            gold_figs = []
             for k, (img, page, _) in enumerate(pages, 1):
                 p = out / "pages" / f"page{k:02d}.png"
                 cv2.imwrite(str(p), img)
                 paths.append(p)
                 gold_bars += [len(s.measures) for s in page.systems]
+                gold_figs += [bar_figures(s.tokens[-1]) for s in page.systems]
             layout = lay.render(paths, out, None, None, lay.DPI, 1)
             log: list[str] = []
             blocks = transcribe(out, model, vocab, device, log)
             info = {"font": variant.options["font"], "face": variant.text_face,
-                    "clefs": meta.get("clefs"), "barlines": meta.get("barlines", "single")}
+                    "clefs": meta.get("clefs"), "barlines": meta.get("barlines", "single"),
+                    "figured": bool(meta.get("figures"))}
             rereads = len(log)
             saved.write_text(json.dumps({"blocks": [{"first_bar": b.first_bar, "staves": b.staves} for b in blocks],
-                                         "gold_bars": gold_bars, "info": info, "rereads": rereads}),
+                                         "gold_bars": gold_bars, "gold_figs": gold_figs, "info": info,
+                                         "rereads": rereads}),
                              encoding="utf-8")
         got_bars = [s["bars"] for s in layout["systems"]]
         warn: list[str] = []
@@ -122,6 +180,9 @@ def main(argv: list[str] | None = None) -> int:
                "ref_notes": sum(len(evs) for _, evs in cmp.parts(ref_text, None)), "exact": 0}
         if got_bars != gold_bars:
             res["bars_gold"], res["bars_layout"] = gold_bars, got_bars
+        if any(c for s in gold_figs for c in s if c):
+            res["figures"] = score_figures(gold_figs, blocks) if len(got_bars) == len(gold_bars) else \
+                {"gold": sum(len(c) for s in gold_figs for c in s if c), "read": 0, "matched": 0}
         try:
             work = wk.read_work(wpath)
             res["structure_problems"] = len(wk.check_structure(work, [(s["first_bar"], s["bars"]) for s in layout["systems"]]))
@@ -156,6 +217,11 @@ def main(argv: list[str] | None = None) -> int:
     summary = {"pieces": len(results), "ref_notes": ref, "exact": ex, "exact_pct": round(100 * ex / max(1, ref), 2),
                "layout_ok": sum(r["layout_ok"] for r in results), "errors": len(results) - len(ok),
                "exact_pct_compiled": round(100 * sum(r["exact"] for r in ok) / max(1, sum(r["ref_notes"] for r in ok)), 2)}
+    figs = [r["figures"] for r in results if "figures" in r]
+    if figs:
+        g, rd, m = (sum(f[k] for f in figs) for k in ("gold", "read", "matched"))
+        summary["figures"] = {"pieces": len(figs), "gold": g, "read": rd, "matched": m,
+                              "recall_pct": round(100 * m / max(1, g), 2), "precision_pct": round(100 * m / max(1, rd), 2)}
     print("SUMMARY " + json.dumps(summary))
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "summary.json").write_text(json.dumps({"summary": summary, "results": results}, ensure_ascii=False, indent=1),

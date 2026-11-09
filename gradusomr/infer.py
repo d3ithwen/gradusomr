@@ -26,7 +26,7 @@ import cv2
 import numpy as np
 import torch
 
-from gradusomr.data.dataset import ABOVE, BELOW, HEIGHT, MAX_WIDTH, SPACE, collate, cut
+from gradusomr.data.dataset import ABOVE, MAX_WIDTH, SPACE, below_for, collate, cut
 from gradusomr.decode import SystemRead, work_file
 from gradusomr.model.lector import Lector, LectorConfig
 from gradusomr.paths import runs_dir, use_gradus
@@ -63,16 +63,19 @@ def bar_spans(system: dict) -> list[tuple[float, float]]:
     return list(zip(starts, ends))
 
 
-def window_image(img: np.ndarray, staff: dict, spans: list[tuple[float, float]], a: int, b: int) -> np.ndarray:
+def window_image(img: np.ndarray, staff: dict, spans: list[tuple[float, float]], a: int, b: int,
+                 height: int = 192) -> np.ndarray:
+    """The window a model reads, `height` px tall (its `cfg.height`)."""
     sp = staff["space"]
     x0 = staff["x0"] - 1.0 * sp if a == 0 else spans[a][0] - 0.6 * sp
     x1 = spans[b][1] + 0.6 * sp
-    y0, y1 = staff["top"] - ABOVE * sp, staff["bottom"] + BELOW * sp
+    y0, y1 = staff["top"] - ABOVE * sp, staff["bottom"] + below_for(height) * sp
     out_w = max(16, int(round((x1 - x0) * SPACE / sp)))
-    return cut(img, x0, y0, x1, y1, out_w, HEIGHT)
+    return cut(img, x0, y0, x1, y1, out_w, height)
 
 
-def plan_windows(img: np.ndarray, system: dict, si: int, read_width: int = READ_WIDTH) -> list[Job]:
+def plan_windows(img: np.ndarray, system: dict, si: int, read_width: int = READ_WIDTH,
+                 height: int = 192) -> list[Job]:
     spans = bar_spans(system)
     jobs = []
     for k, st in enumerate(system["staves"]):
@@ -82,7 +85,7 @@ def plan_windows(img: np.ndarray, system: dict, si: int, read_width: int = READ_
             b = a
             while b + 1 < len(spans) and (spans[b + 1][1] - (st["x0"] if a == 0 else spans[a][0]) + 2 * st["space"]) * scale <= read_width:
                 b += 1
-            jobs.append(Job(si, k, a, b, window_image(img, st, spans, a, b)))
+            jobs.append(Job(si, k, a, b, window_image(img, st, spans, a, b, height)))
             a = b + 1
     return jobs
 
@@ -100,7 +103,7 @@ def read(model: Lector, vocab: Vocab, jobs: list[Job], device: torch.device, bat
     k = 0
     while k < len(order):
         batch = [order[k]]
-        while k + len(batch) < len(order) and HEIGHT * jobs[order[k + len(batch)]].image.shape[1] * (len(batch) + 1) <= batch_px:
+        while k + len(batch) < len(order) and jobs[order[k + len(batch)]].image.size * (len(batch) + 1) <= batch_px:
             batch.append(order[k + len(batch)])
         items = [{"image": jobs[i].image, "tokens": [vocab.bos], "ctc": [], "window": None} for i in batch]
         b = collate(items, vocab.pad)
@@ -118,6 +121,12 @@ def n_bars(tokens: list[str]) -> int:
     return sum(1 for t in tokens if t.startswith("bar") and t != "bar.rptstart")
 
 
+def stopped_early(job: Job) -> bool:
+    """The reading ended at a final barline before the window's last bar."""
+    t = job.tokens or []
+    return bool(t) and t[-1] == "bar.end" and n_bars(t) < job.b - job.a + 1
+
+
 def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.device,
                log: list[str]) -> list[SystemRead]:
     layout = json.loads((layout_dir / "layout.json").read_text(encoding="utf-8"))
@@ -125,17 +134,21 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
     images = [cv2.imread(str(layout_dir / s["image"]), cv2.IMREAD_GRAYSCALE) for s in systems]
     jobs: list[Job] = []
     for si, (s, img) in enumerate(zip(systems, images)):
-        jobs += plan_windows(img, s, si)
+        jobs += plan_windows(img, s, si, height=model.cfg.height)
     read(model, vocab, jobs, device)
     # a system whose staves ALL read the same number of barlines, other than the
     # layout's: the layout found a barline that is not there (or missed one) --
     # trust the reading, and number the following bars by it
+    # -- unless the readings stopped at a final barline inside their windows: Lector
+    # only ever saw `bar.end` close a piece, and takes a section's double bar
+    # mid-system (SEILS, Mosto) for the end of the music
     trusted: dict[int, int] = {}
     for si, s in enumerate(systems):
         per_staff = [sum(n_bars(j.tokens or []) for j in jobs if j.sys == si and j.staff == k)
                      for k in range(len(s["staves"]))]
         nb = len(bar_spans(s))
-        if len(per_staff) >= 2 and len(set(per_staff)) == 1 and per_staff[0] not in (0, nb):
+        stopped = any(stopped_early(j) for j in jobs if j.sys == si)
+        if len(per_staff) >= 2 and len(set(per_staff)) == 1 and per_staff[0] not in (0, nb) and not stopped:
             trusted[si] = per_staff[0]
             log.append(f"system {s['n']}: layout {nb} bars, every staff reads {per_staff[0]}; reading kept")
     # a window whose bar count disagrees with the print: read it again, bar by bar,
@@ -150,7 +163,8 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
             s = systems[j.sys]
             spans = bar_spans(s)
             for a in range(j.a, j.b + 1):
-                redo.append(Job(j.sys, j.staff, a, a, window_image(images[j.sys], s["staves"][j.staff], spans, a, a)))
+                redo.append(Job(j.sys, j.staff, a, a, window_image(images[j.sys], s["staves"][j.staff], spans, a, a,
+                                                                   model.cfg.height)))
             j.tokens = None
     if redo:
         read(model, vocab, redo, device, constrain=True)     # one bar each: exactly one barline
@@ -184,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--first-bar", type=int, default=1)
     ap.add_argument("--voices", nargs="*")
     ap.add_argument("--title", default="untitled")
-    ap.add_argument("--ckpt", type=Path, default=runs_dir() / "lector-v2" / "best.pt")
+    ap.add_argument("--ckpt", type=Path, default=runs_dir() / "lector-v3" / "best.pt")
     ap.add_argument("--skip-layout", action="store_true", help="reuse OUT/layout.json")
     ap.add_argument("--clean", action="store_true",
                     help="a scan: flatten, binarize, deskew and dewarp the pages before layout (gradusomr.scan)")

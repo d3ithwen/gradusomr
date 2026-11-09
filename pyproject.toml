@@ -15,6 +15,9 @@ dependencies = [
     "lxml>=5",
     "verovio>=6",
     "resvg-py>=0.2",
+    # Verovio's music fonts ship as woff2 in CSS; resvg needs them as font files
+    # to draw the SMuFL glyphs in text (figured bass accidentals and raised figures)
+    "fonttools[woff]>=4",
     "opencv-python-headless>=4.9",
     "rapidfuzz>=3",
     "pymupdf>=1.24",

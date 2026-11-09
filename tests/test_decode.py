@@ -233,3 +233,37 @@ def test_a_tie_in_bar_counts_keeps_the_longer_voices():
     text = work_file([SystemRead(1, toks)], ["A", "B"], "t", warn)
     assert voice_line(text, "B").split() == ["B:", "b4/1", "|", "r/1", "|"]
     assert "system 1: B has 1 bars, others 2" in warn
+
+
+def test_voices_that_read_different_barlines_get_the_one_most_read():
+    # a `:||:` read as a repeat by two voices and as a double bar by one
+    rep = ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar.rptend", "n.4", "d.1", "bar"]
+    dbl = ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar.dbl", "n.4", "d.1", "bar"]
+    warn: list[str] = []
+    text = work_file([SystemRead(1, [rep, rep, dbl])], ["A", "B", "C"], "t", warn)
+    assert voice_line(text, "C").split() == ["C:", "b4/1", ":|", "b4", "|"]
+    assert warn == ["system 1: bar 1 ends with :| in 2 voices, || in 1: all :|"]
+
+
+def test_a_key_one_voice_reads_for_one_system_only_is_a_misread():
+    def staff(key: str) -> list[str]:
+        return ["clef.G2", key, "n.4", "d.1", "bar"]
+
+    blocks = [SystemRead(1, [staff("key.0"), staff("key.0")]),
+              SystemRead(2, [staff("key.0"), staff("key.1f")]),     # a tie's arc by the clef, read as a flat
+              SystemRead(3, [staff("key.0"), staff("key.0")])]
+    warn: list[str] = []
+    text = work_file(blocks, ["A", "B"], "t", warn)
+    assert "signature" not in text
+    assert warn == ["system 2: B read key.1f for one system only, others kept theirs: key.0 kept"]
+
+
+def test_a_key_change_one_voice_keeps_is_a_partial_signature_and_stays():
+    def staff(key: str) -> list[str]:
+        return ["clef.G2", key, "n.4", "d.1", "bar"]
+
+    blocks = [SystemRead(1, [staff("key.0"), staff("key.0")]),
+              SystemRead(2, [staff("key.0"), staff("key.1f")]),
+              SystemRead(3, [staff("key.0"), staff("key.1f")])]
+    text = work_file(blocks, ["A", "B"], "t", [])
+    assert "B: signature:1f b4/1 |" in text.splitlines()

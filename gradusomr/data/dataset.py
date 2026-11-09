@@ -3,9 +3,15 @@
 A WINDOW is staff `s` of a system, bars `a..b`: the crop runs from just
 before bar a's opening barline (from the staff's start, clef and signature
 included, when a = 0) to just after bar b's closing barline, and from 5
-spaces above the top line to 7 below the bottom line (ficta above, lyrics
-below). It is scaled so a staff space is SPACE px, i.e. HEIGHT px tall. The
-label is the cells of bars a..b, each closed by its barline token.
+spaces above the top line to 9.7 below the bottom line (ficta above, lyrics
+and figured bass below). It is scaled so a staff space is SPACE px, i.e.
+HEIGHT px tall. The label is the cells of bars a..b, each closed by its
+barline token.
+
+Lector v1 and v2 read 192 px (7 spaces below); from v3 the window is 224
+px, one encoder row more, so a stack of three figures under a low bass note
+is in view. A checkpoint keeps its height (`LectorConfig.height`), and
+inference cuts the windows it was trained on (`below_for`).
 
 Inference crops the same way from `scripts.omr.layout`'s staves and
 barlines, so training jitters every edge (and the scale) by about what that
@@ -34,8 +40,16 @@ from torch.utils.data import Dataset, Sampler
 from gradusomr.vocab import Vocab, build_vocab
 
 SPACE = 12.0
-ABOVE, BELOW = 5.0, 7.0
-HEIGHT = int(round((ABOVE + 4 + BELOW) * SPACE))        # 192
+ABOVE = 5.0
+HEIGHT = 224                     # 7 encoder rows (the CNN strides 32 vertically); was 192 to v2
+
+
+def below_for(height: int) -> float:
+    """Spaces below the bottom line in a window `height` px tall."""
+    return height / SPACE - ABOVE - 4
+
+
+BELOW = below_for(HEIGHT)        # 9.67
 MAX_WIDTH = 1600
 MAX_TOKENS = 448
 CTC_PREFIX = ("n.", "r", "bar", "clef.", "key.", "time.")
@@ -323,7 +337,7 @@ def collate(batch: list[list[dict[str, Any]]] | list[dict[str, Any]], pad: int) 
     items = batch[0] if batch and isinstance(batch[0], list) else batch   # type: ignore[index]
     W = max(it["image"].shape[1] for it in items)
     W = int(math.ceil(W / 8) * 8)
-    imgs = np.zeros((len(items), 1, HEIGHT, W), dtype=np.float32)
+    imgs = np.zeros((len(items), 1, items[0]["image"].shape[0], W), dtype=np.float32)   # one height a batch
     widths = []
     for k, it in enumerate(items):
         im = it["image"]

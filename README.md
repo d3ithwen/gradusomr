@@ -38,7 +38,7 @@ python -m pytest tests
 
 `infer` writes `work.txt` in the skill's format; continue with the skill's
 own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`). It reads
-with `lector-v2` by default. Give `--staves` (staves per system): systems are
+with `lector-v3` by default (it also reads figured bass; `--ckpt` for another run). Give `--staves` (staves per system): systems are
 fitted to that pattern, so a staff the layout cannot see is put back in its
 place. Real PDFs go in `scans/` (git-ignored).
 

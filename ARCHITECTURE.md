@@ -24,8 +24,9 @@ deterministic code — most of it Gradus's own.
 Lector's vocabulary (`gradusomr/vocab.py`) is what the staff *prints*: a note
 is its staff position (`n.<pos>`, 0 = bottom line), the accidental printed in
 front of it (`acc.*`) or above it as ficta (`fic.*`), its value (`d.*`,
-`dot`), tie/fermata/triplet marks and the syllable under it (`ly c.M c.e c.n
-ly.-`). Turning positions into pitches is `gradusomr/decode.py`:
+`dot`), tie/fermata/triplet marks, the syllable under it (`ly c.M c.e c.n
+ly.-`) and, from v3, the figured bass under or over it (`fb f.6 f./ f.4`).
+Turning positions into pitches is `gradusomr/decode.py`:
 
 - clef → bottom-line pitch (treble-8 sounds an octave low),
 - key signature on the letters,
@@ -44,14 +45,17 @@ learn a music rule; it only has to see.
 ## Lector (the one learned model)
 
 ```
-staff window, 192 px tall (a staff space = 12 px; 5 spaces above, 7 below)
-  → residual CNN, stride 32 × 8          → 6 × W/8 cells, 256 ch
+staff window, 224 px tall (a staff space = 12 px; 5 spaces above, 9.7 below)
+  → residual CNN, stride 32 × 8          → 7 × W/8 cells, 256 ch
   → + 2-D positions, 2 transformer encoder layers (d 384)
   → 6-layer transformer decoder, autoregressive → tokens
   aux: CTC head on the columns (one symbol per printed event)
 ```
 
-24.5 M parameters; fp16 on the RTX 2080 Ti. The CTC head is a training aid
+24.5 M parameters; fp16 on the RTX 2080 Ti. v1 and v2 read 192 px (7 spaces
+below, 6 rows of cells); v3 reads 224 px, so a stack of figures under a low
+bass note is in view. A checkpoint keeps its height (`LectorConfig.height`)
+and inference cuts the windows it was trained on. The CTC head is a training aid
 (it ties columns to left-to-right event order, so the attention decoder
 neither skips nor repeats a bar) and a spare opinion at inference.
 
@@ -130,6 +134,87 @@ blur, paper texture, noise, binarization, JPEG, small rotation.
 file, give `compare` = 1028 / 1028 notes exact and every syllable aligned,
 with `check` clean. Whatever Lector reads right comes out right.
 
+## Figured bass (2026-11-09)
+
+Lector v3 reads basso continuo figures. Gradus already takes them
+(text2music 0.8.0: `c3/2{6}`, `{6/4}` a stack, `{7 6}` in succession, `{#}`,
+`{b7}`, `{6+}`, `-{6}` on a hold) and writes them to MEI as `<harm><fb>`;
+only the reading was missing.
+
+- **Tokens.** A figure column follows its note (and the note's syllable):
+  `fb`, then the printed glyphs row by row, top to bottom, `f./` between
+  rows: digits `f.0`..`f.9`, `f.s f.f f.n` for a sharp, flat or natural where
+  it is printed (before or after the number), `f.+` for a plus or the stroke
+  through a raised figure. Two columns under one note are two `fb`s, left to
+  right. 16 tokens, appended to v2's vocabulary so every old id is kept.
+- **Decoding** writes the column as text2music does (`#6/4`; an accidental
+  after its number goes before it; a plus alone is a raised third, `#`),
+  after the value: `b2/2{6/4 5/3}`, `[g2 d3]/4{n}`, `-/2{4}`. A figure under a
+  rest has no note to stand on and is dropped with a warning.
+- **Training pages.** No corpus Gradus ingests is figured, so figures are
+  drawn (`corpus/figures.py`): the stacks continuo parts use most (6, 6/4, 7,
+  a raised third, 4 3 and 7 6 in succession, 6/4/2...), on a share of each
+  bass's notes, in one style per edition: below the staff (75 %) or above,
+  text or figure-font digits, a raised figure as `6+`, a slashed digit or `♯6`,
+  sometimes an accidental after its number. Procedural scores place a second
+  column at its beat; corpus pieces get one column per note. A figured staff
+  loses its words 70 % of the time, as a continuo part has none.
+- **Engraving.** Verovio sets a figure's sharp, flat, natural and slashed
+  digits in the music font, which its SVG only embeds as woff2 in CSS; resvg
+  reads no CSS fonts, so they printed as empty boxes. The music fonts are now
+  unpacked once for resvg (`engrave.music_font_files`). Lyric elisions (‿),
+  set in the same font, now print as the glyph too: unfigured pages differ
+  from before only there. Verovio's figures are large (rows 2.2 spaces
+  apart), so each edition scales its columns by 0.6-1.0 about the row
+  nearest the staff (`tighten_figures`), before the labels are read.
+- **Labels.** A column is drawn in the measure, not in the staff, and
+  centred on its note: `svglabels` reads its glyphs off the SVG text and puts
+  it after the last event starting left of it. A column outside the window
+  (above the staff Verovio lifts figures over the stems; about half of those
+  land more than 4.4 spaces up) masks its cell rather than teach the reader
+  to see what it cannot.
+- **Window.** 7 spaces below the staff left 40 % of two-row stacks and 86 %
+  of three-row stacks out of view; 9.7 keeps nearly all. The row embedding
+  had room for 8 rows, and the staff keeps its rows, so v2's weights carry
+  over (`train --init` grows the token embedding, `load_grown`). Systems are
+  cut 10 spaces below their lowest staff for reading (`layout_fit`), shard
+  crops 10.5.
+- **Gradus's checks.** `scripts.omr.work` used to split a voice line on
+  spaces, so `{6/4 5/3}` became two tokens it did not understand. Gradus
+  keeps a column whole since PR #12 (merged into `dev` 2026-11-09), and the
+  `_` joining gradusomr did meanwhile (`decode.checkable`) is gone: the
+  checks need Gradus at `dev` 586e4fa or later.
+- **A continuo part's accidentals.** Printed over the staff (Knüpfer, A-R),
+  a figure's sharp or natural looks like editorial ficta, and v3 read 26 of
+  them as ficta, alone or beside the figure: `a(#)2{#}`, an A sharp under an
+  A. On a voice figured in a fifth of its bars (at least 3) an accidental over
+  a note is a figure (`decode.ficta_to_figures`): it becomes the note's first
+  column, or goes if that figure was read too. A part without figures keeps
+  its ficta.
+- **Built and trained.** Shards v3: 7923 pieces (corpus variant 3 + 5000
+  fresh synth scores), 70 % figured, 70673 systems; 2.7 % of cells masked
+  (figures above the staff out of the window). lector-v3: 30000 steps from
+  v2 on v1 + v2 + v3, 3 h 23 min; best.pt = step 24000.
+- **Measured** on SEILS (held out), the same pages and code for both runs:
+  plain, v3 99.57 % of 23460 notes exact, v2 99.39 %. With figures drawn on
+  every piece's bass (`evaluate --figures 1`; a column counts when its whole
+  text is right, in order within its bar, in systems whose bars the layout
+  found as printed): figures 1847 of 1872 (recall 98.7 %, precision 98.9 %),
+  notes 99.40 % (one system of Marenzio read a bar out on the figured layout).
+- **Real prints** (the user's, 2026-11-09), figures checked by eye:
+
+  | Print | Figures | Printed | Read | Right |
+  |---|---|---|---|---|
+  | Knüpfer, *Ade, du Tausendschatz* (A-R 1999), all 53 bars | text digits above the B.c. | 97 | 98 | 94 |
+  | Knüpfer, *Meer, Erd'* (A-R 1999), 10 systems | the same | 36 | 33 | 32 |
+  | Hammerschmidt, motet p. 22 (scan of a modern edition) | bold, below | 33 | 33 | 31 |
+
+  Before the continuo rule *Ade* read 79 of 97. What is left: a lone sharp
+  printed between notes (the second half of a held note) is missed; `♯ 4`
+  under a whole note reads `4 4`; a slashed 6 now and then as 6, a flat over
+  a 7 as 7. Both Knüpfer prints need cleaning (pages skewed 0.3°), the
+  Hammerschmidt scan straightening (staff lines bowed by up to 20 px).
+
 ## Measures
 
 - `train.py` evaluates greedy decoding of 600 fixed validation windows
@@ -145,6 +230,7 @@ with `check` clean. Whatever Lector reads right comes out right.
 | lector-v1, step 3000 (17 min) | 52 % | 598 / 1028 (58 %), 0 structure problems |
 | lector-v1, best.pt (step 39000 of 40000) | 92.3 % | 969 / 1028; all 30 SEILS: 97.0 % (22764 / 23460), 2 pieces 100 % |
 | lector-v2, best.pt (step 24000 of 40000; v1 + underlay + synth) | 93.8 % | **1028 / 1028**; all 30 SEILS: **99.4 %** (23318 / 23460), 20 pieces 100 %, 0 errors |
+| lector-v3, best.pt (step 24000 of 30000 from v2; + figured shards, 224 px) | 94.0 % | **1028 / 1028**; all 30 SEILS: **99.57 %** (23358 / 23460), 20 pieces 100 %, 0 errors; v2 on the same pages and code 99.39 % |
 
 SEILS figures: pages engraved at ~300-dpi scale (20 px per staff space),
 plain barlines, layout detected on the pixels; every piece counts, a work file
@@ -428,3 +514,18 @@ decoder had to fill or cut, which is where a misread hides.
 - Keyboard scores need a polyphonic staff reader (two voices per staff,
   chords): a different model.
 - Incipits, mensural notation, keyboard scores: out of scope, as in the skill.
+- Figured bass: continuation lines (a figure held over the next notes) and
+  figures over a rest are not read.
+- Lector stops reading at a final double bar in mid-system: every training
+  piece ended at its `bar.end`. Inference no longer trusts such a reading
+  (`infer.stopped_early`: the window is read again bar by bar; SEILS Mosto
+  had lost three bars and everything after them, 290 of 934 notes). Training
+  pages with a section's double bar inside a system would fix it at the root.
+- Each bar now ends with the barline most voices read (text2music refuses
+  voices that differ: Knüpfer's `:||:` read as `:|` by three voices, `||` by
+  two), and a key change one voice reads for a single system is taken back
+  (a tie's arc by the clef read as a flat).
+- `infer` holds every system to one staff pattern, so a score that leaves out
+  resting staves (Knüpfer's opening Sonata: Vn 1, Vn 2, B.c. only) comes out
+  scrambled there (not a figure problem). `collection plan` takes a change
+  of staff count for a new piece or part instead; not tried on this print.

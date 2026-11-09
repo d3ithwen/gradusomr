@@ -11,11 +11,20 @@ wrong line of a bass clef) is not something the network has to learn.
 
 One note, in order:
 
-    [grace] [fic.X] [acc.X] n.P [ch [fic.X] [acc.X] n.P ...] d.V [dot]* [tup3] [tie] [ferm] [ly <chars> ly.-|ly.|]
+    [grace] [fic.X] [acc.X] n.P [ch [fic.X] [acc.X] n.P ...] d.V [dot]* [tup3] [tie] [ferm] [ly <chars> ly.-|ly.|] [fb ...]*
 
 `ch` joins the members of a chord; `ly` opens the syllable printed under the
 note, closed by `ly.-` (the word goes on, a hyphen follows) or `ly.|` (it
-ends). A rest is `r d.V [dot]*` (or `r.bar` for a whole-bar rest). Staff
+ends). Figured bass follows the note (and its syllable) it stands under or
+over, one `fb` per figure column, left to right:
+
+    fb f.6 f./ f.4          a 6 over a 4
+    fb f.s f.6              a sharp before the 6;  `fb f.6 f.+` a raised 6
+    fb f.7 fb f.6           7 then 6 under one note
+
+`f./` goes down a row; `f.0`..`f.9` are digits, `f.s f.f f.n` a sharp, flat
+or natural where it is printed (before or after the number), `f.+` a plus or
+the stroke through a raised figure. A rest is `r d.V [dot]*` (or `r.bar` for a whole-bar rest). Staff
 signs: `clef.<shape><line>[v|^]`, `key.<n><s|f>`, `time.<sign>`. Every bar
 ends with its barline: `bar`, `bar.dbl`, `bar.end`, `bar.rptend`, ...
 
@@ -38,6 +47,7 @@ ACCS = ["s", "f", "n", "x", "ff", "ss"]
 CLEF_SHAPES = ["G", "F", "C"]
 BARS = ["bar", "bar.dbl", "bar.end", "bar.rptend", "bar.rptstart", "bar.rptboth"]
 MARKS = ["dot", "tup3", "tup", "tie", "ferm", "grace", "ch", "r", "r.bar", "ly", "ly.-", "ly.|"]
+FIGURES = ["fb", "f./", "f.+", "f.s", "f.f", "f.n"] + [f"f.{d}" for d in range(10)]
 
 
 def fixed_tokens() -> list[str]:
@@ -49,6 +59,7 @@ def fixed_tokens() -> list[str]:
     out += [f"d.{d}" for d in DURS]
     out += BARS + MARKS
     out += ["time.?", "c.?"]
+    out += FIGURES
     return out
 
 
@@ -88,6 +99,13 @@ class Vocab:
     @classmethod
     def load(cls, path: Path) -> Vocab:
         return cls(json.loads(path.read_text(encoding="utf-8")))
+
+
+def extend(vocab: Vocab) -> Vocab:
+    """An earlier run's vocabulary with the fixed tokens it lacks appended: every
+    old token keeps its id, so a checkpoint carries over (`train --init`)."""
+    have = set(vocab.tokens)
+    return Vocab(vocab.tokens + [t for t in fixed_tokens() if t not in have])
 
 
 def build_vocab(counts: Counter[str], min_time: int = 20, min_char: int = 30) -> Vocab:

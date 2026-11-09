@@ -7,16 +7,20 @@ lyrics, ficta) but draw the content wide: every key signature to 6, simple
 and compound meters, dotted figures, sixteenths, triplets, chromatic
 alterations (printed by the modern carry rule, sometimes cautionary),
 editorial accidentals, ties over the barline, fermatas, two-note chords,
-whole-bar rests, a clef change now and then.
+whole-bar rests, a clef change now and then. With `figures` > 0, that share
+of the scores has a figured bass (`corpus/figures.py`) under or over its
+lowest voice, two figures in succession placed at their beat.
 
 `synth_mei(seed)` returns MEI text; the renderer treats it like any source
-(`build --sources synth --synth-count N`).
+(`build --sources synth --synth-count N [--figures P]`).
 """
 from __future__ import annotations
 
 import random
 from fractions import Fraction
 from xml.sax.saxutils import escape
+
+from gradusomr.corpus import figures as fig
 
 LETTERS = "cdefgab"
 SHARPS = "fcgdaeb"
@@ -68,8 +72,9 @@ def _rhythm(rng: random.Random, bar: Fraction, dense: float) -> list[tuple[str, 
     return out
 
 
-def synth_mei(seed: int) -> str:
+def synth_mei(seed: int, figures: float = 0.0) -> str:
     rng = random.Random(f"synth#{seed}")
+    frng = random.Random(f"synth-figures#{seed}")      # its own stream: the music is the same with or without
     ids = _Ids(f"s{seed}x")
     n_voices = rng.choices([1, 2, 3, 4, 5, 6], weights=[0.06, 0.1, 0.16, 0.3, 0.26, 0.12])[0]
     (num, den), sym, _ = _pick(rng, METERS)
@@ -92,7 +97,10 @@ def synth_mei(seed: int) -> str:
     # music, voice by voice, bar by bar
     bars_xml: list[list[str]] = [[] for _ in range(n_bars)]
     ties: dict[int, list[str]] = {}
+    harms: dict[int, list[str]] = {}
+    fstyle = fig.style(frng) if frng.random() < figures else None
     for k, (centre, spread) in enumerate(voices, 1):
+        figured = fstyle is not None and k == len(voices)
         dia = centre + rng.randint(-2, 2)
         tie_prev: str | None = None
         tie_pitch: tuple[int, int] | None = None
@@ -117,7 +125,9 @@ def synth_mei(seed: int) -> str:
                     items.extend(beam)
                 beam.clear()
 
+            at = Fraction(0)
             for j, (dur, dots, q, triplet) in enumerate(rhythm):
+                onset, at = at, at + q
                 dattr = f'dur="{dur}"' + (f' dots="{dots}"' if dots else "")
                 if rng.random() < 0.08 and tie_prev is None:
                     xml = f'<rest xml:id="{ids()}" {dattr}/>'
@@ -152,10 +162,19 @@ def synth_mei(seed: int) -> str:
                     body = f'pname="{letter}" oct="{octave}" {dattr}{acc}{ferm}'
                     if rng.random() < 0.02 and not triplet:
                         d2 = dia + rng.choice([2, 4, 5])
-                        xml = (f'<chord xml:id="{ids()}" {dattr}><note xml:id="{nid}" pname="{letter}" oct="{octave}"/>'
+                        cid = ids()
+                        xml = (f'<chord xml:id="{cid}" {dattr}><note xml:id="{nid}" pname="{letter}" oct="{octave}"/>'
                                f'<note xml:id="{ids()}" pname="{LETTERS[d2 % 7]}" oct="{d2 // 7}"/></chord>')
                     else:
+                        cid = nid
                         xml = f'<note xml:id="{nid}" {body}>{child}</note>'
+                    if figured and fstyle and not triplet and frng.random() < fstyle.density:
+                        cols = fig.pick(frng, fstyle, q >= 2)
+                        hs = harms.setdefault(b, [])
+                        hs.append(fig.harm_xml(ids(), str(k), cols[0], fstyle, frng, startid=cid))
+                        if len(cols) > 1:                      # the second at the note's middle
+                            beat = 1 + (onset + q / 2) * Fraction(den, 4)
+                            hs.append(fig.harm_xml(ids(), str(k), cols[1], fstyle, frng, tstamp=f"{float(beat):g}"))
                     if tie_prev is not None:
                         ties.setdefault(b - 1, []).append(f'<tie startid="#{tie_prev}" endid="#{nid}"/>')
                     tie_prev = None
@@ -182,7 +201,7 @@ def synth_mei(seed: int) -> str:
     for b, staves in enumerate(bars_xml):
         right = ' right="end"' if b == n_bars - 1 else (' right="dbl"' if rng.random() < 0.02 else "")
         measures.append(f'<measure n="{b + 1}" xml:id="{ids()}"{right}>{"".join(staves)}'
-                        + "".join(ties.get(b, [])) + "</measure>")
+                        + "".join(ties.get(b, [])) + "".join(harms.get(b, [])) + "</measure>")
     title = escape(f"synth {seed}")
     return ('<?xml version="1.0" encoding="UTF-8"?>'
             '<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt>'

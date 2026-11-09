@@ -33,6 +33,7 @@ MAX_ERR = 2.0     # a staff further than this many spaces from its slot does not
 STRETCH = 0.15    # how much an engraver's staff spacing varies from system to system
 COMB = 2.0        # credit for an empty slot where five lines ARE printed (a staff the layout refused)
 SAMPLE = 8        # pages a staff pattern is judged on
+READ_BELOW = 10.0  # spaces kept below a system's lowest staff: Lector's window reaches 9.7 (figured bass)
 
 
 @dataclass
@@ -385,7 +386,7 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
                            f"pattern; {k - len(run)} put back by its own spacing")
             n = len(systems) + 1
             y0 = max(0, int(full[0].top - lay.CROP_ABOVE * sp))
-            y1 = min(img.height, int(full[-1].bottom + lay.CROP_BELOW * sp))
+            y1 = min(img.height, int(full[-1].bottom + max(lay.CROP_BELOW, READ_BELOW) * sp))
             crop = img.crop((0, y0, img.width, y1))
             barlines, open_end = lay.find_barlines(ink, run)
             local = [lay.Staff(s.top - y0, s.bottom - y0, s.space, s.x0, s.x1) for s in full]

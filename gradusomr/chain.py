@@ -5,8 +5,13 @@ evaluate in order, resuming a training run that crashed.
 
 The plan (PLAN below): finish lector-v1, evaluate it on SEILS (held out, end
 to end), train lector-v2 from v1's weights on v1 + v2 shards, evaluate it.
-A step already done (its final EVAL is in metrics.jsonl, its summary exists)
-is skipped, so the chain can be started again after an interruption.
+Then figured bass (2026-11-09): build the v3 shards (corpus + fresh synth
+scores, 70 % with a figured bass), train lector-v3 from v2's weights (its
+vocabulary grown by the figure tokens, its window 224 px) on v1 + v2 + v3,
+evaluate it on SEILS as before and on SEILS with figures drawn on its basses.
+A step already done (its shards built, its final EVAL in metrics.jsonl, its
+summary written) is skipped, so the chain can be started again after an
+interruption.
 
 While it runs it asks Windows not to idle-sleep (SetThreadExecutionState,
 released when the process ends; the display may still turn off).
@@ -23,7 +28,7 @@ import sys
 import time
 from pathlib import Path
 
-from gradusomr.paths import data_dir, runs_dir
+from gradusomr.paths import data_dir, runs_dir, shards_dir
 
 PLAN = [
     ("train", "lector-v1", ["--shards", "v1", "--workers", "5"], 40000),
@@ -31,6 +36,16 @@ PLAN = [
     ("train", "lector-v2", ["--shards", "v1", "v2", "--workers", "5", "--lr", "2e-4", "--warmup", "1000",
                             "--init", "{runs}/lector-v1/best.pt", "--vocab", "{runs}/lector-v1/vocab.json"], 40000),
     ("eval", "lector-v2", [], 0),
+    ("build", "v3", ["--sources", "jrp", "crim", "palestrina", "synth", "--synth-count", "5000",
+                     "--synth-offset", "6000", "--variant-offset", "3", "--figures", "0.7", "--workers", "12"], 0),
+    ("train", "lector-v3", ["--shards", "v1", "v2", "v3", "--workers", "5", "--lr", "2e-4", "--warmup", "1000",
+                            "--budget", str(224 * 28000),
+                            "--init", "{runs}/lector-v2/best.pt", "--vocab", "{runs}/lector-v2/vocab.json"], 30000),
+    ("eval", "lector-v3", [], 0),
+    ("eval", "lector-v3+figures", ["--figures", "1"], 0),
+    # v2 again on today's engraving (music fonts now loaded: an elision prints
+    # as its glyph, not an empty box), so v3's SEILS figure has a fair baseline
+    ("eval", "lector-v2+rerender", [], 0),
 ]
 REPO = Path(__file__).resolve().parents[1]
 
@@ -102,19 +117,33 @@ def train(run: str, extra: list[str], steps: int) -> bool:
     return final_step(run) >= steps
 
 
-def evaluate(run: str) -> bool:
-    out = data_dir() / "evals" / run
-    if (out / "summary.json").exists():
-        log(f"{run}: evaluation already there")
+def build(name: str, extra: list[str]) -> bool:
+    out = shards_dir() / name
+    if any(out.glob("build-*.json")):
+        log(f"shards {name}: already built")
         return True
-    log(f"{run}: evaluating on seils")
+    log(f"shards {name}: building")
+    rc = run_logged(["-m", "gradusomr.render.build", "--name", name, *extra], f"build-{name}")
+    ok = any(out.glob("build-*.json"))
+    log(f"shards {name}: {'built' if ok else f'build failed ({rc})'}")
+    return ok
+
+
+def evaluate(name: str, extra: list[str] | None = None) -> bool:
+    """`name` is the run, or run+tag for an evaluation with other options."""
+    run = name.split("+")[0]
+    out = data_dir() / "evals" / name.replace("+", "-")
+    if (out / "summary.json").exists():
+        log(f"{name}: evaluation already there")
+        return True
+    log(f"{name}: evaluating on seils {' '.join(extra or [])}".rstrip())
     rc = run_logged(["-m", "gradusomr.evaluate", "--ckpt", str(runs_dir() / run / "best.pt"), "--source", "seils",
-                     "--out", str(out)], f"eval-{run}")
+                     "--out", str(out), *(extra or [])], f"eval-{name.replace('+', '-')}")
     if (out / "summary.json").exists():
         s = json.loads((out / "summary.json").read_text(encoding="utf-8"))["summary"]
-        log(f"{run}: seils {s}")
+        log(f"{name}: seils {s}")
         return True
-    log(f"{run}: evaluation failed ({rc})")
+    log(f"{name}: evaluation failed ({rc})")
     return False
 
 
@@ -127,8 +156,9 @@ def main(argv: list[str] | None = None) -> int:
     while any(alive(p) for p in a.wait):
         time.sleep(30)
     for kind, run, extra, steps in PLAN:
-        ok = train(run, extra, steps) if kind == "train" else evaluate(run)
-        if not ok and kind == "train":
+        ok = train(run, extra, steps) if kind == "train" else build(run, extra) if kind == "build" \
+            else evaluate(run, extra)
+        if not ok and kind in ("train", "build"):
             log(f"stopping: {run} did not finish")
             return 1
     log("chain done")

@@ -2,6 +2,7 @@
 
     python -m gradusomr.render.build --name v1 --variants 2 --workers 12
     python -m gradusomr.render.build --name seils_test --sources seils --variants 4 --split test
+    python -m gradusomr.render.build --name v3 --sources jrp crim palestrina synth --synth-count 5000 \n        --synth-offset 6000 --variant-offset 3 --figures 0.7
 
 Each worker owns one shard (`<shards>/<name>/w<k>.bin` + `.jsonl`): the
 system images are PNGs concatenated in the .bin, the .jsonl has one line
@@ -31,7 +32,7 @@ from PIL import Image
 
 from gradusomr.paths import corpus_dir, shards_dir
 
-ABOVE, BELOW, LEFT = 6.0, 9.5, 2.0       # crop margins, in staff spaces
+ABOVE, BELOW, LEFT = 6.0, 10.5, 2.0      # crop margins, in staff spaces (the window reaches 9.7 below; 9.5 to v2)
 SUFFIXES = {".krn", ".mei", ".xml", ".musicxml"}
 SOURCES = ["jrp", "crim", "palestrina"]
 
@@ -41,11 +42,11 @@ def split_of(rel: str) -> str:
     return "val" if h % 50 == 0 else "train"
 
 
-def list_sources(sources: list[str], synth_count: int = 0) -> list[tuple[str, Path]]:
+def list_sources(sources: list[str], synth_count: int = 0, synth_offset: int = 0) -> list[tuple[str, Path]]:
     out = []
     for s in sources:
         if s == "synth":                     # procedural scores, made on the fly from their number
-            out += [(f"synth/{k:06d}", Path(f"synth:{k}")) for k in range(synth_count)]
+            out += [(f"synth/{k:06d}", Path(f"synth:{k}")) for k in range(synth_offset, synth_offset + synth_count)]
             continue
         root = corpus_dir() / s
         for p in sorted(root.rglob("*")):
@@ -83,10 +84,10 @@ def system_records(img: np.ndarray, page, k: float, page_no: int) -> list[tuple[
     return out
 
 
-def _work(args: tuple[int, list[tuple[str, str, int]], str, str, int]) -> dict:
+def _work(args: tuple[int, list[tuple[str, str, int]], str, str, int, float]) -> dict:
     from gradusomr.render.engrave import engrave, load_mei  # noqa: PLC0415 - per process
 
-    wid, jobs, out_dir, split_override, max_pages = args
+    wid, jobs, out_dir, split_override, max_pages, figures = args
     out = Path(out_dir)
     bin_path, idx_path = out / f"w{wid:02d}.bin", out / f"w{wid:02d}.jsonl"
     stats = {"pieces": 0, "systems": 0, "failed": 0, "cells": 0, "masked": 0}
@@ -98,11 +99,11 @@ def _work(args: tuple[int, list[tuple[str, str, int]], str, str, int]) -> dict:
                 if path.startswith("synth:"):
                     from gradusomr.corpus.synth import synth_mei  # noqa: PLC0415
 
-                    mei = synth_mei(int(path.split(":", 1)[1]))
+                    mei = synth_mei(int(path.split(":", 1)[1]), figures)
                 else:
                     mei = cache.get(rel) or load_mei(Path(path))
                 cache = {rel: mei}
-                pages, var, meta = engrave(Path(path), rng, mei, max_pages)
+                pages, var, meta = engrave(Path(path), rng, mei, max_pages, figures=figures)
             except Exception as e:  # noqa: BLE001 - a piece verovio cannot do is skipped
                 stats["failed"] += 1
                 print(f"[w{wid}] {rel}#{variant}: {type(e).__name__}: {e}", file=sys.stderr)
@@ -141,9 +142,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-pages", type=int, default=6)
     ap.add_argument("--limit", type=int, default=0, help="first N pieces only (smoke)")
     ap.add_argument("--synth-count", type=int, default=0, help="procedural scores when --sources has synth")
+    ap.add_argument("--synth-offset", type=int, default=0, help="first synth score number (fresh scores)")
+    ap.add_argument("--figures", type=float, default=0.0, help="share of pieces given a figured bass")
     a = ap.parse_args(argv)
 
-    srcs = list_sources(a.sources, a.synth_count)
+    srcs = list_sources(a.sources, a.synth_count, a.synth_offset)
     if a.limit:
         srcs = srcs[: a.limit]
     jobs = [(rel, str(p), a.variant_offset + v) for v in range(a.variants) for rel, p in srcs]
@@ -156,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     t = time.time()
     with mp.Pool(a.workers) as pool:
         totals: dict[str, int] = {}
-        for st in pool.imap_unordered(_work, [(base + k, per[k], str(out), a.split, a.max_pages)
+        for st in pool.imap_unordered(_work, [(base + k, per[k], str(out), a.split, a.max_pages, a.figures)
                                                for k in range(a.workers)]):
             for key, v in st.items():
                 totals[key] = totals.get(key, 0) + v

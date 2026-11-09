@@ -7,12 +7,19 @@ to learn it:
 - the key signature alters its letters; a printed accidental holds for that
   line or space to the barline (and across a tie), as modern editions do,
   and is written on EVERY note it affects (text2music never carries one);
-- editorial ficta stay ficta: `f(#)4`, never folded into the note;
+- editorial ficta stay ficta: `f(#)4`, never folded into the note -- except on
+  a continuo part, where an accidental over a note is a figure (`a2{#}`);
 - a tie makes the next note a hold (`-`), which takes no syllable;
 - a whole-bar rest gets the bar's length, measured from the other voices;
 - a system has the bars most of its voices read: a voice with a barline too
   many (a stroke across its staff, a watermark) has it dropped where the two
-  bars it parts best make one, and never gives the others an empty bar.
+  bars it parts best make one, and never gives the others an empty bar; each
+  bar ends with the barline most voices read, and a key change one voice reads
+  for a single system is taken back;
+- figured bass goes in braces after the note's value, as text2music writes
+  it: `c3/2{6/4 5/3}` (columns in succession, rows top to bottom), `-{6}` on a
+  hold; a figure under a rest has no note to stand on and is dropped, with a
+  warning.
 
     blocks = [SystemRead(first_bar, [[tokens of staff 1], [tokens of staff 2], ...]), ...]
     text = work_file(blocks, voices=["Canto", ...], title="...")
@@ -33,6 +40,7 @@ DUR_T2M = {"L": "00", "B": "0", "1": "1", "2": "2", "4": "4", "8": "8", "16": "1
 ACC_T2M = {"s": "#", "f": "b", "n": "n", "x": "##", "ss": "##", "ff": "bb"}
 ACC_ALTER = {"s": 1, "f": -1, "n": 0, "x": 2, "ss": 2, "ff": -2}
 ALTER_T2M = {1: "#", -1: "b", 0: "n", 2: "##", -2: "bb"}
+FIG_ACC = {"s": "#", "f": "b", "n": "n"}
 BAR_T2M = {"bar": "|", "bar.dbl": "||", "bar.end": "||", "bar.rptend": ":|", "bar.rptboth": ":|", "bar.rptstart": "|"}
 DEFAULT_VOICES = {1: ["Cantus"], 2: ["Cantus", "Tenor"], 3: ["Cantus", "Tenor", "Bassus"],
                   4: ["Cantus", "Altus", "Tenor", "Bassus"], 5: ["Cantus", "Altus", "Quintus", "Tenor", "Bassus"],
@@ -61,6 +69,7 @@ class Event:
     cont: bool = False
     value: str = ""                 # clef/key/time token
     dur_set: bool = False
+    figs: list[str] = field(default_factory=list)   # figure columns, text2music: '6/4', '#'
 
     @property
     def quarters(self) -> Fraction:
@@ -86,6 +95,22 @@ class Bar:
         return any(e.kind == "barrest" for e in self.events)
 
 
+def figure_text(rows: list[list[str]]) -> str | None:
+    """One printed figure column (rows of `f.*` suffixes, top to bottom) as
+    text2music writes it: [['s', '6'], ['4']] -> '#6/4'. A row's accidental goes
+    before its number wherever it was printed; a plus or stroke raises the
+    number (`6+`), and on its own is a raised third (`#`)."""
+    out = []
+    for row in rows:
+        acc = next((FIG_ACC[x] for x in row if x in FIG_ACC), "")
+        digits = "".join(x for x in row if x.isdigit())
+        if digits and len(digits) <= 2:
+            out.append(f"{acc}{digits}{'+' if '+' in row else ''}")
+        elif not digits and (acc or "+" in row):
+            out.append(acc or "#")
+    return "/".join(out) or None
+
+
 def parse_tokens(tokens: list[str]) -> list[Bar]:
     """One staff's tokens -> its bars (a trailing bar without barline is kept, open)."""
     bars: list[Bar] = []
@@ -96,6 +121,16 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
     heads: list[Head] = []
     ev: Event | None = None
     in_syl: list[str] | None = None
+    fig_rows: list[list[str]] | None = None      # the figure column being read
+    fig_ev: Event | None = None                  # the event it stands at
+
+    def close_figure() -> None:
+        nonlocal fig_rows
+        if fig_rows is not None and fig_ev is not None:
+            text = figure_text(fig_rows)
+            if text:
+                fig_ev.figs.append(text)
+        fig_rows = None
 
     def flush_note() -> None:
         nonlocal heads, ev
@@ -118,6 +153,19 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
             in_syl = None
             if t in ("ly.-", "ly.|"):
                 continue
+        if t == "fb":
+            close_figure()
+            flush_note()
+            fig_rows, fig_ev = [[]], ev
+            continue
+        if t.startswith("f."):
+            if fig_rows is not None:
+                if t == "f./":
+                    fig_rows.append([])
+                else:
+                    fig_rows[-1].append(t[2:])
+            continue
+        close_figure()
         if t.startswith("acc."):
             pend_acc = t[4:]
         elif t.startswith("fic."):
@@ -166,6 +214,7 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
                 continue
             bars.append(Bar(cur, t))
             cur, ev = [], None
+    close_figure()
     flush_note()
     if cur:
         bars.append(Bar(cur, ""))
@@ -286,6 +335,9 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
             continue
         if e.kind == "time":
             continue
+        if e.figs and (e.kind != "note" or e.grace):
+            what = "a grace note" if e.grace else "a rest"
+            warn.append(f"{where}: figures {' '.join(e.figs)} under {what}, dropped")
         if e.grace:
             continue
         if e.kind == "barrest":
@@ -328,16 +380,17 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
         dtext = d if d != st.dur else ""
         st.dur = d
         mark = "^" if e.ferm else ""
+        figs = "{" + " ".join(e.figs) + "}" if e.figs else ""
         is_hold = (st.tied_from is not None and len(pitched) == 1 and pitched[0][0] == st.tied_from[0])
         if not is_hold:                                  # a hold is written `-`, without its pitch
             sounded.update((p[0], p[1]) for p in pitched)
         if is_hold:
-            notes.append("-" + dtext + mark)
+            notes.append("-" + dtext + figs + mark)
         elif len(pitched) == 1:
-            notes.append(pitched[0][2] + dtext + mark)
+            notes.append(pitched[0][2] + dtext + figs + mark)
             lyr.append(_lyric(e, st))
         else:
-            notes.append("[" + " ".join(p[2] for p in pitched) + "]" + dtext + mark)
+            notes.append("[" + " ".join(p[2] for p in pitched) + "]" + dtext + figs + mark)
             lyr.append(_lyric(e, st))
         st.tied_from = (pitched[-1][0], pitched[-1][1]) if e.tie else None
     notes.append(BAR_T2M.get(bar.barline, "|") if bar.barline else "|")
@@ -438,6 +491,60 @@ def even_bars(staves: list[list[Bar]], where: str, first_bar: int, voices: list[
     return out
 
 
+def stray_keys(parsed: list[list[list[Bar]]], voices: list[str], warn: list[str]) -> None:
+    """A key signature one voice reads at a system's start, where no other
+    voice changes key and the voice is back to its old one in the next system,
+    is a misread (a tie's arc by the clef read as a flat, Knüpfer, A-R): it is
+    dropped. Voices may keep different signatures throughout (partial
+    signatures); this only takes back a change that does not last."""
+    def start_key(staves: list[list[Bar]], k: int) -> Event | None:
+        if k >= len(staves) or not staves[k]:
+            return None
+        return next((e for e in staves[k][0].events if e.kind == "key"), None)
+
+    nst = max((len(s) for s in parsed), default=0)
+    cur: list[str | None] = [None] * nst
+    for n, staves in enumerate(parsed):
+        starts = [start_key(staves, k) for k in range(nst)]
+        changed = [k for k in range(nst) if starts[k] and cur[k] and starts[k].value != cur[k]]
+        if len(changed) == 1 and n + 1 < len(parsed):
+            k = changed[0]
+            nxt = start_key(parsed[n + 1], k)
+            if nxt is not None and nxt.value == cur[k]:
+                name = voices[k] if k < len(voices) else f"voice {k + 1}"
+                warn.append(f"system {n + 1}: {name} read {starts[k].value} for one system only, "
+                            f"others kept theirs: {cur[k]} kept")
+                starts[k].value = cur[k]
+        for k in range(nst):
+            for bar in staves[k] if k < len(staves) else []:
+                for e in bar.events:
+                    if e.kind == "key":
+                        cur[k] = e.value
+
+
+BAR_RANK = {":|": 2, "||": 1, "|": 0}
+
+
+def even_barlines(staves: list[list[Bar]], where: str, first_bar: int, warn: list[str]) -> list[list[Bar]]:
+    """Every voice ends a bar with the barline most of them read (a tie: the
+    stronger, a repeat over a double bar over a plain one). The barline runs
+    through the system, and text2music refuses voices that differ on one: a
+    `:||:` read as a repeat by three voices and as `||` by two (Knüpfer, A-R)."""
+    for j in range(max((len(s) for s in staves), default=0)):
+        marks = [BAR_T2M.get(s[j].barline, "|") for s in staves if j < len(s)]
+        if len(set(marks)) < 2:
+            continue
+        tally = Counter(marks)
+        mark = max(tally, key=lambda m: (tally[m], BAR_RANK.get(m, 0)))
+        line = next(s[j].barline for s in staves if j < len(s) and BAR_T2M.get(s[j].barline, "|") == mark)
+        warn.append(f"{where}: bar {first_bar + j} ends with {mark} in {tally[mark]} voices, "
+                    + ", ".join(f"{m} in {n}" for m, n in tally.items() if m != mark) + f": all {mark}")
+        for s in staves:
+            if j < len(s):
+                s[j] = replace(s[j], barline=line)
+    return staves
+
+
 def _join_cost(a: Bar, b: Bar, q: Fraction | None) -> tuple[int, Fraction, bool, Fraction]:
     """How badly two neighbouring bars make one: (a whole-bar rest or a double
     or repeat barline between them, how far they miss the bar together, whether
@@ -532,13 +639,51 @@ def meter_text(time_tok: str | None, bar_len: Fraction) -> str:
     return f"{bar_len.numerator}/{4 * bar_len.denominator}" if bar_len.denominator in (1, 2, 4, 8) else "4/4"
 
 
+def continuo_voices(parsed: list[list[list[Bar]]]) -> set[int]:
+    """The voices figured in enough of their bars (a fifth, at least 3) to be a continuo part."""
+    out = set()
+    for k in range(max((len(s) for s in parsed), default=0)):
+        bars = [b for staves in parsed if k < len(staves) for b in staves[k]]
+        figured = sum(1 for b in bars if any(e.figs for e in b.events))
+        if figured >= max(3, len(bars) / 5):
+            out.add(k)
+    return out
+
+
+def ficta_to_figures(parsed: list[list[list[Bar]]], voices: list[str], warn: list[str]) -> None:
+    """On a continuo part an accidental over a note is a figure (a raised or
+    lowered third), not ficta: printed over the staff, the two look alike and
+    Lector reads it as either, or both. It becomes the note's first figure
+    column, or goes if that figure was read as well. Continuo parts carry no
+    ficta in the editions read so far (Knüpfer, A-R 1999: 26 such marks, none
+    ficta)."""
+    for k in sorted(continuo_voices(parsed)):
+        moved = 0
+        for staves in parsed:
+            for bar in staves[k] if k < len(staves) else []:
+                for e in bar.events:
+                    fic = next((h.fic for h in e.heads if h.fic in FIG_ACC), None)
+                    if e.kind != "note" or fic is None:
+                        continue
+                    for h in e.heads:
+                        h.fic = None
+                    if FIG_ACC[fic] not in e.figs:
+                        e.figs.insert(0, FIG_ACC[fic])
+                    moved += 1
+        if moved:
+            name = voices[k] if k < len(voices) else f"voice {k + 1}"
+            warn.append(f"{name}: a continuo part, {moved} accidental(s) over notes read as figures, not ficta")
+
+
 def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: str = "untitled",
               warnings: list[str] | None = None) -> str:
     warn = warnings if warnings is not None else []
     nst = max((len(b.staves) for b in blocks), default=0)
     voices = voices or DEFAULT_VOICES.get(nst, [f"V{k + 1}" for k in range(nst)])
-    parsed = [even_bars([parse_tokens(t) for t in b.staves], f"system {n}", b.first_bar,
-                        voices, warn) for n, b in enumerate(blocks, 1)]
+    parsed = [even_barlines(even_bars([parse_tokens(t) for t in b.staves], f"system {n}", b.first_bar, voices, warn),
+                            f"system {n}", b.first_bar, warn) for n, b in enumerate(blocks, 1)]
+    stray_keys(parsed, voices, warn)
+    ficta_to_figures(parsed, voices, warn)
     # header from the first system: clefs, signature, meter
     states = [VoiceState() for _ in range(nst)]
     clefs, key, time_tok = [], "key.0", None

@@ -5,7 +5,9 @@ MEI element's xml:id, inside `system > measure > staff > layer`. That makes
 the labels exact: the staff lines give the geometry, a notehead's y against
 the bottom line gives its staff position, a non-empty `accid` group is a
 printed accidental (its glyph says which), and the MEI element behind each
-id gives value, dots, ties, fermatas and the syllable. Nothing is inferred
+id gives value, dots, ties, fermatas and the syllable. A figured bass column
+(`harm` > `fb`, drawn in the measure, not the staff) is read glyph by glyph
+off its text and put after the note it stands at, by x. Nothing is inferred
 from music theory -- the label is the print.
 
 Coordinates are SVG user units (MEI units x 10) inside the page margin;
@@ -36,6 +38,22 @@ DUR = {"long": "L", "breve": "B", "1": "1", "2": "2", "4": "4", "8": "8", "16": 
 BAR_RIGHT = {None: "bar", "single": "bar", "dashed": "bar", "dotted": "bar", "dbl": "bar.dbl",
              "dbldashed": "bar.dbl", "dbldotted": "bar.dbl", "end": "bar.end", "rptend": "bar.rptend",
              "rptboth": "bar.rptboth", "heavy": "bar.end", "dblheavy": "bar.end", "invis": None}
+# a figure's characters: the text face's digits and plus, or the music font's
+# figure glyphs (Verovio writes U+266F/266D/266E as SMuFL figbassSharp/Flat/Natural)
+FIG_CHAR = {str(d): [f"f.{d}"] for d in range(10)} | {
+    "+": ["f.+"], "#": ["f.s"], "♯": ["f.s"], "♭": ["f.f"], "♮": ["f.n"],
+    "": ["f.s"], "": ["f.f"], "": ["f.n"], "": ["f.+"],
+    "": ["f.0"], "": ["f.1"], "": ["f.2"], "": ["f.3"], "": ["f.4"],
+    "": ["f.5"], "": ["f.6"], "": ["f.7"], "": ["f.8"], "": ["f.9"],
+    "": ["f.2", "f.+"], "": ["f.4", "f.+"], "": ["f.5", "f.+"], "": ["f.5", "f.+"],
+    "": ["f.5", "f.+"], "": ["f.6", "f.+"], "": ["f.6", "f.+"], "": ["f.7", "f.+"],
+    "": ["f.7", "f.+"], "": ["f.9", "f.+"]}
+# where a figure may stand and still be in Lector's window (5 spaces above the
+# top line, 9.7 below the bottom one, less the crop's jitter), in staff spaces
+FIG_ABOVE, FIG_BELOW = 4.4, 9.0
+FIG_TOL = 0.25         # Verovio centres a column on its note, 0.6-1 space right of the head's left edge:
+                       # it belongs to the last event starting left of it (less this margin, in spaces)
+MUSIC_FONTS = ("Leipzig", "Bravura", "Leland", "Gootville", "Petaluma")
 TRANSLATE = re.compile(r"translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*\)")
 PATH_H = re.compile(r"M\s*(-?[\d.]+)\s+(-?[\d.]+)\s*L\s*(-?[\d.]+)\s+(-?[\d.]+)")
 
@@ -230,12 +248,100 @@ def _time_token(g: Any) -> str:
     return "time." + "/".join(parts)
 
 
+@dataclass
+class FigColumn:
+    x: float
+    tokens: list[str]              # fb f.6 f./ f.4
+    top: float                     # ink extent, SVG units (estimated from the font size)
+    bottom: float
+
+
+def _font_px(el: Any) -> float:
+    try:
+        return float((el.get("font-size") or "0").rstrip("px") or 0)
+    except ValueError:
+        return 0.0
+
+
+def figure_column(fb_g: Any) -> FigColumn:
+    """One `fb` group -> its tokens, rows top to bottom."""
+    rows = []
+    for text in fb_g.iter(f"{SVG}text"):
+        toks: list[str] = []
+        size = 0.0
+        for span in text.iter(f"{SVG}tspan"):
+            own = span.text or ""
+            if not own.strip():
+                continue
+            music = (span.get("font-family") or "") in MUSIC_FONTS
+            size = max(size, _font_px(span) * (0.5625 if music else 1.0))   # a music glyph's em is a staff height
+            for ch in own:
+                if ch.isspace():
+                    continue
+                if ch not in FIG_CHAR:
+                    raise Unsupported(f"figure character U+{ord(ch):04X}")
+                toks += FIG_CHAR[ch]
+        if toks:
+            rows.append((float(text.get("y") or 0), float(text.get("x") or 0), toks, size))
+    if not rows:
+        raise Unsupported("empty figure")
+    rows.sort(key=lambda r: r[0])
+    out = ["fb"]
+    for k, (_, _, toks, _) in enumerate(rows):
+        out += (["f./"] if k else []) + toks
+    return FigColumn(min(r[1] for r in rows), out, rows[0][0] - 0.75 * rows[0][3], rows[-1][0] + 0.2 * rows[-1][3])
+
+
+def _measure_figures(mg: Any, mei: MeiIndex) -> dict[str, list[FigColumn] | None]:
+    """The figure columns a measure draws, by staff n (None: one the vocabulary cannot say)."""
+    out: dict[str, list[FigColumn] | None] = {}
+    for g in mg:
+        if g.tag != f"{SVG}g" or _cls0(g) != "harm":
+            continue
+        el = mei.by_id.get(g.get("id") or "")
+        n = ((el.get("staff") if el is not None else None) or "").split(" ")[0]
+        if not n:
+            continue
+        fbs = [s for s in g.iter(f"{SVG}g") if _cls0(s) == "fb"]
+        try:
+            if not fbs:
+                raise Unsupported("harm that is not a figure")
+            cols = [figure_column(fb) for fb in fbs]
+        except Unsupported:
+            out[n] = None
+            continue
+        if n in out and out[n] is None:
+            continue
+        out.setdefault(n, []).extend(cols)          # type: ignore[union-attr]
+    return out
+
+
 class _Reader:
     """Walks one staff of one measure in document (= visual) order."""
 
     def __init__(self, mei: MeiIndex, bottom: float, space: float):
         self.mei, self.bottom, self.space = mei, bottom, space
         self.out: list[str] = []
+        self.anchors: list[tuple[float, int]] = []     # (x of an event, index in out after its tokens)
+
+    def anchor(self, g: Any) -> None:
+        heads = [s for s in g.iter(f"{SVG}g") if _cls0(s) == "notehead"]
+        us = [u for h in heads for u in _uses(h)] or _uses(g)
+        if us:
+            self.anchors.append((min(_use_xy(u)[0] for u in us), len(self.out)))
+
+    def place_figures(self, cols: list[FigColumn], top: float) -> None:
+        """Each column after the last event at or left of it (within FIG_TOL).
+        Inserted right to left, so an earlier insertion point stays valid and two
+        columns after one note keep their order."""
+        tol = FIG_TOL * self.space
+        for col in sorted(cols, key=lambda c: c.x, reverse=True):
+            if col.top < top - FIG_ABOVE * self.space or col.bottom > self.bottom + FIG_BELOW * self.space:
+                raise Unsupported("figure outside the reading window")
+            at = [i for x, i in self.anchors if x <= col.x + tol]
+            if not at:
+                raise Unsupported("figure before any note")
+            self.out[at[-1]:at[-1]] = col.tokens
 
     def mei_el(self, g: Any) -> Any:
         el = self.mei.by_id.get(g.get("id") or "")
@@ -268,6 +374,7 @@ class _Reader:
                 self.out.append("r.bar")
                 if ch.get("id") in self.mei.fermata:
                     self.out.append("ferm")
+                self.anchor(ch)
             elif c == "clef":
                 if _uses(ch):
                     self.out.append(_clef_token(ch, self.bottom, self.space))
@@ -360,6 +467,7 @@ class _Reader:
         toks += self._accid(g, el) + [f"n.{self._head_pos(g)}"]
         toks += self._dur(el) + self._tail(g.get("id"), tup, el) + self._lyric(el)
         self.out += toks
+        self.anchor(g)
 
     def chord(self, g: Any, tup: str | None, grace: bool) -> None:
         el = self.mei_el(g)
@@ -388,6 +496,7 @@ class _Reader:
         for h in heads:
             lyr = lyr or self._lyric(h[3])
         self.out += toks + lyr
+        self.anchor(g)
 
     def rest(self, g: Any) -> None:
         el = self.mei_el(g)
@@ -396,9 +505,11 @@ class _Reader:
         self.out += ["r"] + self._dur(el)
         if g.get("id") in self.mei.fermata:
             self.out.append("ferm")
+        self.anchor(g)
 
 
-def _staff_tokens(staff_g: Any, mei: MeiIndex, bottom: float, space: float) -> list[str]:
+def _staff_tokens(staff_g: Any, mei: MeiIndex, bottom: float, space: float,
+                  figures: list[FigColumn] | None = None, top: float | None = None) -> list[str]:
     layers = [ch for ch in staff_g if ch.tag == f"{SVG}g" and _cls0(ch) == "layer"]
     sounding = [ly for ly in layers if any(_cls0(e) in ("note", "rest", "chord") for e in ly.iter(f"{SVG}g"))]
     if len(sounding) > 1:
@@ -423,6 +534,8 @@ def _staff_tokens(staff_g: Any, mei: MeiIndex, bottom: float, space: float) -> l
         elif c == "layer":
             if not sounding or ch is sounding[0]:
                 r.walk(ch)
+    if figures:
+        r.place_figures(figures, bottom - 4 * space if top is None else top)
     return r.out
 
 
@@ -450,6 +563,7 @@ def parse_page(svg_text: str, mei: MeiIndex) -> Page:
         mgeoms: list[MeasureGeom] = []
         for mi, mg in enumerate(measures):
             mx0, mx1 = None, None
+            figs = _measure_figures(mg, mei)
             for sg in mg:
                 if sg.tag != f"{SVG}g" or _cls0(sg) != "staff":
                     continue
@@ -468,7 +582,10 @@ def parse_page(svg_text: str, mei: MeiIndex) -> Page:
                 mx0 = x0 if mx0 is None else min(mx0, x0)
                 mx1 = x1 if mx1 is None else max(mx1, x1)
                 try:
-                    toks: list[str] | None = _staff_tokens(sg, mei, ys[-1], (ys[-1] - ys[0]) / 4)
+                    if n in figs and figs[n] is None:
+                        raise Unsupported("figure the vocabulary cannot say")
+                    toks: list[str] | None = _staff_tokens(sg, mei, ys[-1], (ys[-1] - ys[0]) / 4,
+                                                           figs.get(n), ys[0])
                 except Unsupported:
                     toks = None
                 cells[n].append(toks)

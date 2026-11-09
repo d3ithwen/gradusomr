@@ -9,6 +9,7 @@ reader has to cope with:
 - transposition (Donemus prints Marenzio a fourth low)
 - Mensurstriche (barlines between the staves only), dashed barlines
 - voice labels printed, abbreviated, renamed or absent; lyrics kept or dropped
+- a figured bass over or under the lowest staff (`corpus/figures.py`), when asked
 - music font (Leipzig, Bravura, Leland, Gootville), lyric typeface and size,
   line/stem/barline weights, note spacing, staff and system distances,
   page width (bars per system)
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import io
 import random
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,6 +38,7 @@ TEXT_FACES = [("Times New Roman", 0.40), ("Palatino Linotype", 0.15), ("Georgia"
               ("Calibri", 0.08)]
 FONT_FILES = ["times.ttf", "timesi.ttf", "georgia.ttf", "georgiai.ttf", "pala.ttf", "palai.ttf",
               "cambria.ttc", "constan.ttf", "arial.ttf", "calibri.ttf"]
+SMUFL_TEXT = ("Leipzig", "Bravura", "Leland", "Gootville", "Petaluma")   # music fonts Verovio sets text in
 TRANSPOSE = [("", 0.55), ("-P4", 0.10), ("P4", 0.05), ("-M2", 0.06), ("M2", 0.06), ("-m3", 0.04),
              ("m3", 0.04), ("P5", 0.03), ("-P5", 0.03), ("-m2", 0.02), ("M3", 0.02)]
 TRANSPOSE_STEPS = {"": 0, "P4": 3, "-P4": -3, "M2": 1, "-M2": -1, "m3": 2, "-m3": -2, "P5": 4,
@@ -135,9 +138,52 @@ def _set_clef(staff_def: Any, clef: str) -> None:
     staff_def.insert(0, el)
 
 
+def _lowest_staff(root: Any) -> str | None:
+    defs = [sd.get("n") for sd in root.iter(f"{MEI}staffDef") if sd.get("n")]
+    return max(defs, key=int) if defs and all(n.isdigit() for n in defs) else None
+
+
+def add_figures(root: Any, rng: random.Random) -> int:
+    """Figure the lowest staff of a piece: one column under (or over) a share of
+    its notes, each tied to its note by `startid`. Returns the columns added; a
+    staff with two voices is left alone."""
+    from gradusomr.corpus import figures as fig  # noqa: PLC0415
+
+    low = _lowest_staff(root)
+    if low is None:
+        return 0
+    st = fig.style(rng)
+    added = 0
+    for k, measure in enumerate(root.iter(f"{MEI}measure")):
+        staff = next((s for s in measure.findall(f"{MEI}staff") if s.get("n") == low), None)
+        if staff is None:
+            continue
+        layers = [ly for ly in staff.findall(f"{MEI}layer") if next(ly.iter(f"{MEI}note"), None) is not None]
+        if len(layers) > 1:
+            return 0
+        for el in (layers[0].iter(f"{MEI}note", f"{MEI}chord") if layers else ()):
+            up = el.getparent()
+            if el.tag == f"{MEI}note" and up is not None and up.tag == f"{MEI}chord":
+                continue
+            if el.get("grace") or (up is not None and up.tag in (f"{MEI}tuplet", f"{MEI}graceGrp")):
+                continue
+            if not el.get(XMLID) or rng.random() >= st.density:
+                continue
+            col = fig.pick(rng, st, False)[0]
+            xml = fig.harm_xml(f"fig{k}x{added}", low, col, st, rng, startid=el.get(XMLID))
+            measure.append(etree.fromstring(f'<x xmlns="{MEI[1:-1]}">{xml}</x>')[0])
+            added += 1
+    return added
+
+
+def figured_staves(root: Any) -> set[str]:
+    return {h.get("staff") for h in root.iter(f"{MEI}harm") if next(h.iter(f"{MEI}fb"), None) is not None}
+
+
 def mutate(mei_text: str, rng: random.Random, transpose: str,
-           barlines: str | None = None) -> tuple[str, str, dict[str, Any]]:
-    """`barlines='single'` keeps plain barlines (no Mensurstriche, no dashes)."""
+           barlines: str | None = None, figures: float = 0.0) -> tuple[str, str, dict[str, Any]]:
+    """`barlines='single'` keeps plain barlines (no Mensurstriche, no dashes);
+    `figures` is the chance a piece without figures gets a figured bass."""
     root = etree.fromstring(mei_text.encode("utf-8"), etree.XMLParser(recover=True, huge_tree=True))
     meta: dict[str, Any] = {}
     # a textless piece gets an underlay most of the time (editions print text)
@@ -145,6 +191,17 @@ def mutate(mei_text: str, rng: random.Random, transpose: str,
         from gradusomr.corpus.lyrics import underlay  # noqa: PLC0415
 
         meta["underlay"] = underlay(root, rng)
+    # a figured bass (no random draw at all when none is asked for or present,
+    # so a variant without one is engraved as before)
+    if figures > 0 and not figured_staves(root) and rng.random() < figures:
+        meta["figures"] = add_figures(root, rng)
+    for n in figured_staves(root):
+        meta.setdefault("figures", True)
+        if rng.random() < 0.7:                      # a continuo part has no words
+            for staff in root.iter(f"{MEI}staff"):
+                if staff.get("n") == n:
+                    for verse in list(staff.iter(f"{MEI}verse")):
+                        verse.getparent().remove(verse)
     # lyrics: one verse, sometimes none
     drop_lyrics = rng.random() < 0.12
     for verse in list(root.iter(f"{MEI}verse")):
@@ -251,6 +308,41 @@ def random_variant(rng: random.Random) -> Variant:
                    transpose=transpose, clef_mode="", space_px=rng.uniform(13.0, 21.0))
 
 
+FIG_SIZE = re.compile(r'font-size="([\d.]+)px"')
+
+
+def tighten_figures(svg_text: str, mei: MeiIndex, scale: float) -> str:
+    """Verovio's figures are large (rows 2.2 staff spaces apart) where editions
+    set them small and close. Every figure column is scaled by `scale` about its
+    row nearest the staff (the top row below the staff, the bottom one above),
+    before the labels are read, so the labels still describe the print."""
+    if scale >= 1.0 or 'class="fb"' not in svg_text:
+        return svg_text
+    from gradusomr.render.svglabels import SVG, _cls0  # noqa: PLC0415
+
+    root = etree.fromstring(svg_text.encode("utf-8"))
+    for g in root.iter(f"{SVG}g"):
+        if _cls0(g) != "harm":
+            continue
+        el = mei.by_id.get(g.get("id") or "")
+        above = el is not None and el.get("place") == "above"
+        for fb in g.iter(f"{SVG}g"):
+            if _cls0(fb) != "fb":
+                continue
+            texts = list(fb.iter(f"{SVG}text"))
+            if not texts:
+                continue
+            ys = [float(tx.get("y") or 0) for tx in texts]
+            pin = max(ys) if above else min(ys)
+            for tx, y in zip(texts, ys):
+                tx.set("y", f"{pin + (y - pin) * scale:.1f}")
+                for span in tx.iter(f"{SVG}tspan"):
+                    m = FIG_SIZE.fullmatch(f'font-size="{span.get("font-size") or ""}"')
+                    if m and float(m.group(1)) > 0:
+                        span.set("font-size", f"{float(m.group(1)) * scale:.0f}px")
+    return etree.tostring(root, encoding="unicode")
+
+
 def render_pages(mei_text: str, variant: Variant, max_pages: int = 50,
                  rng: random.Random | None = None) -> tuple[list[str], MeiIndex]:
     """SVG of up to `max_pages` pages (a random subset when `rng` is given)."""
@@ -266,11 +358,54 @@ def render_pages(mei_text: str, variant: Variant, max_pages: int = 50,
     return [tk.renderToSVG(p) for p in nos], mei
 
 
+def music_font_files() -> list[str]:
+    """Verovio's music fonts as font files resvg can load.
+
+    Verovio draws SMuFL symbols inside text -- a figure's sharp, flat or natural,
+    a raised 6 -- as characters in its music font, which the SVG embeds only as
+    woff2 in CSS. resvg reads no CSS fonts, so without these files every such
+    glyph prints as an empty box. Unpacked once into the data folder."""
+    import base64  # noqa: PLC0415
+
+    from gradusomr.paths import data_dir  # noqa: PLC0415
+
+    global _MUSIC_FONTS
+    if _MUSIC_FONTS is not None:
+        return _MUSIC_FONTS
+    out_dir = data_dir() / "fonts"
+    files: list[str] = []
+    css_dir = Path(_verovio().__file__).parent / "data"
+    for css in sorted(css_dir.glob("*.css")):
+        if css.stem == "Liberation":                 # a text face; the editions' faces are Windows fonts
+            continue
+        target = out_dir / f"{css.stem}.otf"
+        if not target.exists():
+            m = re.search(r"base64,([A-Za-z0-9+/=]+)", css.read_text(encoding="utf-8"))
+            if not m:
+                continue
+            from fontTools.ttLib import TTFont  # noqa: PLC0415
+
+            out_dir.mkdir(parents=True, exist_ok=True)
+            font = TTFont(io.BytesIO(base64.b64decode(m.group(1))))
+            font.flavor = None
+            tmp = target.with_suffix(".tmp")
+            font.save(tmp)
+            tmp.replace(target)
+        files.append(str(target))
+    _MUSIC_FONTS = files
+    return files
+
+
+_MUSIC_FONTS: list[str] | None = None
+
+
 def rasterize(svg_text: str, width_px: int, face: str) -> np.ndarray:
     import resvg_py  # noqa: PLC0415
 
     svg_text = svg_text.replace('font-family="Times, serif"', f'font-family="{face}"')
     fonts = [str(Path("C:/Windows/Fonts") / f) for f in FONT_FILES if (Path("C:/Windows/Fonts") / f).exists()]
+    if fonts and any(f'font-family="{n}"' in svg_text for n in SMUFL_TEXT):
+        fonts += music_font_files()
     png = resvg_py.svg_to_bytes(svg_string=svg_text, width=width_px, background="#ffffff",
                                 skip_system_fonts=bool(fonts), font_files=fonts or None)
     return np.asarray(Image.open(io.BytesIO(bytes(png))).convert("L"))
@@ -278,7 +413,7 @@ def rasterize(svg_text: str, width_px: int, face: str) -> np.ndarray:
 
 def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pages: int = 50,
             transpose: str | None = None, barlines: str | None = None, space_px: float | None = None,
-            ) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
+            figures: float = 0.0) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
     """Pages of one variant of one piece: (raster, labels, pixels per SVG unit).
     `transpose` overrides the random choice ('' = as written); `barlines='single'`
     forces plain barlines; `space_px` fixes the raster scale (about 20 = a 300-dpi scan)."""
@@ -294,11 +429,17 @@ def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pag
         variant.options.pop("transpose", None)
         if transpose:
             variant.options["transpose"] = transpose
-    mutated, mode, meta = mutate(mei_text, rng, variant.transpose, barlines)
+    mutated, mode, meta = mutate(mei_text, rng, variant.transpose, barlines, figures)
     variant.clef_mode = mode
     svgs, mei = render_pages(mutated, variant, max_pages, rng)
+    # figures as an edition sets them: a random size per edition (drawn only
+    # for a figured piece, so others are engraved exactly as before)
+    fig_scale = 1.0
+    if meta.get("figures"):
+        fig_scale = meta["figure_scale"] = round(rng.uniform(0.6, 1.0), 3)
     out = []
     for svg in svgs:
+        svg = tighten_figures(svg, mei, fig_scale)
         page = parse_page(svg, mei)
         if not page.systems:
             continue

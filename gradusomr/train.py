@@ -31,6 +31,7 @@ from torch.utils.data import DataLoader
 
 from gradusomr.data.dataset import (
     CTC_PREFIX,
+    HEIGHT,
     WindowDataset,
     WindowSampler,
     build_index,
@@ -40,13 +41,13 @@ from gradusomr.data.dataset import (
 )
 from gradusomr.model.lector import Lector, LectorConfig
 from gradusomr.paths import runs_dir, shards_dir
-from gradusomr.vocab import Vocab
+from gradusomr.vocab import Vocab, extend
 
 
 def prepare(run: Path, shards: list[str], vocab_from: Path | None = None) -> None:
     dirs = [shards_dir() / s for s in shards]
     if not (run / "vocab.json").exists() and vocab_from:
-        Vocab.load(vocab_from).save(run / "vocab.json")        # keep token ids across runs
+        extend(Vocab.load(vocab_from)).save(run / "vocab.json")   # keep token ids across runs, add new tokens
     if not (run / "vocab.json").exists():
         vocab = make_vocab(dirs)
         vocab.save(run / "vocab.json")
@@ -57,6 +58,25 @@ def prepare(run: Path, shards: list[str], vocab_from: Path | None = None) -> Non
         if not p.exists():
             n = build_index(dirs, split, vocab, p)
             print(f"{split}: {n} systems")
+
+
+def load_grown(model: Lector, state: dict) -> list[str]:
+    """Load a checkpoint whose vocabulary is a prefix of the model's: the token
+    embedding and output rows it has are copied, the new tokens' rows keep their
+    fresh initialisation (the output layer shares the embedding's weights, so
+    both get the same rows). Returns the tensors that grew."""
+    own = model.state_dict()
+    grown = []
+    for k, v in state.items():
+        if k in own and own[k].shape != v.shape:
+            if own[k].shape[1:] != v.shape[1:] or own[k].shape[0] < v.shape[0]:
+                raise ValueError(f"{k}: {tuple(v.shape)} does not fit {tuple(own[k].shape)}")
+            new = own[k].clone()
+            new[: v.shape[0]] = v
+            state = {**state, k: new}
+            grown.append(k)
+    model.load_state_dict(state)
+    return grown
 
 
 def ctc_map(vocab: Vocab) -> tuple[list[int], dict[int, int]]:
@@ -138,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         lut[vid] = cid
     lut = lut.to(device)
 
-    cfg = LectorConfig(vocab_size=len(vocab))
+    cfg = LectorConfig(vocab_size=len(vocab), height=HEIGHT)
     model = Lector(cfg, len(ctc_ids)).to(device)
     print(f"params: {sum(p.numel() for p in model.parameters()) / 1e6:.1f}M; train systems {len(train_ds)}, val {len(val_ds)}")
     decay = [p for n, p in model.named_parameters() if p.ndim >= 2 and "emb" not in n]
@@ -156,8 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"resumed at step {step}")
     elif a.init:
         ck = torch.load(a.init, map_location=device, weights_only=False)
-        model.load_state_dict(ck["model"])
-        print(f"initialized from {a.init}")
+        grown = load_grown(model, ck["model"])
+        print(f"initialized from {a.init}" + (f" ({', '.join(grown)} grown to {len(vocab)} tokens)" if grown else ""))
 
     def lr_at(s: int) -> float:
         if s < a.warmup:
