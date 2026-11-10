@@ -12,9 +12,12 @@ compare). Design and rationale: [ARCHITECTURE.md](ARCHITECTURE.md).
 powershell -ExecutionPolicy Bypass -File setup.ps1
 ```
 
-Creates `%LOCALAPPDATA%\gradusomr\venv` (torch cu126 for the RTX 2080 Ti,
+Creates `~\gradusomr\venv` (torch cu126 for the RTX 2080 Ti,
 verovio, resvg, PyMuPDF, music21 …). Data lives in
-`%LOCALAPPDATA%\gradusomr\data` (`GRADUSOMR_DATA` moves it). The Gradus
+`~\gradusomr\data` (`GRADUSOMR_HOME` moves both, `GRADUSOMR_DATA` the
+data). Not under `%LOCALAPPDATA%`: the Claude desktop app is an MSIX
+package, and what it writes there lands in its private copy, which a
+double-click or another terminal never sees. The Gradus
 checkout is expected next to this repo (`..\gradus\server`; `GRADUS_SERVER`
 overrides).
 
@@ -118,7 +121,7 @@ http://127.0.0.1:8770 that runs the same steps:
 - **Import into Gradus** copies the MEI to the Gradus server over SSH and
   files them there. It needs the server's SSH target (Render dashboard →
   gradus-api → Connect → SSH) and your Gradus account id ("Find accounts"
-  lists them). Both are kept in `%LOCALAPPDATA%\gradusomr\gui.json`.
+  lists them). Both are kept in `~\gradusomr\gui.json`.
 
 One long step runs at a time; its output is in the log at the bottom. The
 page answers only on 127.0.0.1 and only to itself.

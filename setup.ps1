@@ -3,12 +3,14 @@
 #   powershell -ExecutionPolicy Bypass -File setup.ps1 [-Cuda cu126|cpu]
 #
 # The venv lives OUTSIDE the repo, under $env:GRADUSOMR_HOME (default
-# %LOCALAPPDATA%\gradusomr), as gradusml does; data under GRADUSOMR_DATA
-# (default $GRADUSOMR_HOME\data). cu126 serves the RTX 2080 Ti (sm_75).
+# ~\gradusomr); data under GRADUSOMR_DATA (default $GRADUSOMR_HOME\data).
+# Not under AppData: run from inside the Claude desktop app (an MSIX package),
+# whatever is written to %LOCALAPPDATA% lands in the app's private copy, which
+# a double-click or another terminal never sees. cu126 serves the RTX 2080 Ti (sm_75).
 param([string]$Cuda = "cu126")
 
 $ErrorActionPreference = "Stop"
-$home_ = if ($env:GRADUSOMR_HOME) { $env:GRADUSOMR_HOME } else { Join-Path $env:LOCALAPPDATA "gradusomr" }
+$home_ = if ($env:GRADUSOMR_HOME) { $env:GRADUSOMR_HOME } else { Join-Path $env:USERPROFILE "gradusomr" }
 $venv = Join-Path $home_ "venv"
 New-Item -ItemType Directory -Force (Join-Path $home_ "data") | Out-Null
 if (-not (Test-Path (Join-Path $venv "Scripts\python.exe"))) { & python -m venv $venv }

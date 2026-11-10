@@ -1,8 +1,12 @@
 """Where things live on this machine.
 
-Code is in this repo; everything large is local, outside it:
-GRADUSOMR_DATA (default %LOCALAPPDATA%/gradusomr/data) holds the fetched
-corpora, the rendered shards, runs and checkpoints. GRADUS_SERVER names the
+Code is in this repo; everything large is local, outside it, under
+GRADUSOMR_HOME (default ~/gradusomr: the venv and data/). GRADUSOMR_DATA
+(default $GRADUSOMR_HOME/data) holds the fetched corpora, the rendered
+shards, runs and checkpoints. Not under AppData: the Claude desktop app is
+an MSIX package, and what its processes write to %LOCALAPPDATA% lands in the
+app's private copy, which nothing outside the app sees and an uninstall
+deletes (gradusomr's first 18 GB went there). GRADUS_SERVER names the
 Gradus checkout's `server/` folder, whose text2music and `scripts.omr`
 toolkit the pipeline uses for assembly and checking.
 """
@@ -19,8 +23,7 @@ def home() -> Path:
     env = os.environ.get("GRADUSOMR_HOME")
     if env:
         return Path(env)
-    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    return Path(base) / "gradusomr"
+    return Path.home() / "gradusomr"
 
 
 def data_dir() -> Path:
