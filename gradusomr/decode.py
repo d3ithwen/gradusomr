@@ -57,7 +57,7 @@ class Head:
 
 @dataclass
 class Event:
-    kind: str                       # note | rest | barrest | clef | key | time
+    kind: str                       # note | rest | space | barrest | clef | key | time
     heads: list[Head] = field(default_factory=list)
     dur: str = "4"
     dots: int = 0
@@ -70,9 +70,13 @@ class Event:
     value: str = ""                 # clef/key/time token
     dur_set: bool = False
     figs: list[str] = field(default_factory=list)   # figure columns, text2music: '6/4', '#'
+    ottava: int = 0                 # +1 under an 8va line, -1 under 8vb
+    length: Fraction | None = None  # a silent stretch of any length (a voice padded where bars are joined)
 
     @property
     def quarters(self) -> Fraction:
+        if self.length is not None:
+            return self.length
         q = DUR_Q.get(self.dur, Fraction(1))
         add = q
         for _ in range(self.dots):
@@ -81,18 +85,49 @@ class Event:
         return q * Fraction(2, 3) if self.tup else q
 
 
+TIMED = ("note", "rest", "space")
+
+
+def layer_quarters(events: list[Event]) -> Fraction:
+    return sum((e.quarters for e in events if e.kind in TIMED and not e.grace), Fraction(0))
+
+
 @dataclass
 class Bar:
-    events: list[Event]
+    events: list[Event]             # the (first) voice
     barline: str = "bar"
+    more: list[list[Event]] = field(default_factory=list)   # a piano staff's other voices, `lay` apart
+    opens: bool = False             # a repeat begins with it (`|:`)
+
+    @property
+    def layers(self) -> list[list[Event]]:
+        return [self.events, *self.more]
 
     @property
     def quarters(self) -> Fraction:
-        return sum((e.quarters for e in self.events if e.kind in ("note", "rest") and not e.grace), Fraction(0))
+        """How far the bar's longest voice reaches."""
+        return max(layer_quarters(ly) for ly in self.layers)
 
     @property
     def whole_rest(self) -> bool:
         return any(e.kind == "barrest" for e in self.events)
+
+
+def join_bars(a: Bar, b: Bar) -> Bar:
+    """Two bars read as one (a barline that is not there), voice by voice: a
+    voice that stops early in the first is held silent to its end."""
+    la, lb = a.layers, b.layers
+    qa = a.quarters
+    out: list[list[Event]] = []
+    for k in range(max(len(la), len(lb))):
+        x = list(la[k]) if k < len(la) else []
+        if k < len(lb) and lb[k]:
+            gap = qa - layer_quarters(x)
+            if gap > 0:
+                x.append(Event("space", length=gap))
+            x += lb[k]
+        out.append(x)
+    return Bar(out[0], b.barline, out[1:], a.opens)
 
 
 def figure_text(rows: list[list[str]]) -> str | None:
@@ -115,6 +150,8 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
     """One staff's tokens -> its bars (a trailing bar without barline is kept, open)."""
     bars: list[Bar] = []
     cur: list[Event] = []
+    done: list[list[Event]] = []                 # the bar's voices read so far (`lay`)
+    opens = False                                # the bar being read begins a repeat
     pend_acc: str | None = None
     pend_fic: str | None = None
     pend_grace = False
@@ -183,7 +220,7 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
             continue
         elif t.startswith("d."):
             flush_note()
-            if ev is not None and ev.kind in ("note", "rest") and not ev.dur_set:
+            if ev is not None and ev.kind in TIMED and not ev.dur_set:
                 ev.dur, ev.dur_set = t[2:], True
             pend_grace = False
         elif t == "dot" and ev is not None:
@@ -194,6 +231,18 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
             ev.tie = True
         elif t == "ferm" and ev is not None:
             ev.ferm = True
+        elif t in ("o.8va", "o.8vb"):
+            flush_note()
+            if ev is not None and ev.kind == "note":
+                ev.ottava = 1 if t == "o.8va" else -1
+        elif t == "sp":
+            flush_note()
+            ev = Event("space")
+            cur.append(ev)
+        elif t == "lay":
+            flush_note()
+            done.append(cur)
+            cur, ev = [], None
         elif t == "r":
             flush_note()
             ev = Event("rest")
@@ -211,13 +260,17 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
         elif t.startswith("bar"):
             flush_note()
             if t == "bar.rptstart":
+                opens = True
                 continue
-            bars.append(Bar(cur, t))
-            cur, ev = [], None
+            voices = [*done, cur]
+            bars.append(Bar(voices[0], t, voices[1:], opens))
+            cur, done, ev = [], [], None
+            opens = t == "bar.rptboth"
     close_figure()
     flush_note()
-    if cur:
-        bars.append(Bar(cur, ""))
+    if cur or done:
+        voices = [*done, cur]
+        bars.append(Bar(voices[0], "", voices[1:], opens))
     return bars
 
 
@@ -270,7 +323,7 @@ def rest_values(q: Fraction) -> list[str]:
     """A whole-bar rest of `q` quarters as text2music rest durations."""
     table = [(Fraction(8), "/0"), (Fraction(6), "/1."), (Fraction(4), "/1"), (Fraction(3), "/2."),
              (Fraction(2), "/2"), (Fraction(3, 2), "/4."), (Fraction(1), "/4"), (Fraction(1, 2), "/8"),
-             (Fraction(1, 4), "/16")]
+             (Fraction(1, 4), "/16"), (Fraction(1, 8), "/32")]
     out = []
     while q > 0:
         for v, txt in table:
@@ -287,19 +340,41 @@ def _plain(q: Fraction) -> bool:
     return q.denominator & (q.denominator - 1) == 0
 
 
+SHORTEST = Fraction(1, 8)            # text2music's shortest value: a 32nd
+TRIPLET_UNITS = (Fraction(1, 3), Fraction(1, 6), Fraction(1, 12))   # triplet 8th, 16th, 32nd
+
+
+def _sayable_plain(q: Fraction) -> bool:
+    return _plain(q) and (q == 0 or q.denominator <= SHORTEST.denominator)
+
+
+def _triplet_split(q: Fraction) -> Fraction | None:
+    """How much of `q` triplet rests take so plain ones can say the rest
+    (0: none needed; None: no rests say `q`)."""
+    if _sayable_plain(q):
+        return Fraction(0)
+    for unit in TRIPLET_UNITS:
+        c = unit
+        while c <= q:
+            if _sayable_plain(q - c) and _sayable_plain(c * Fraction(3, 2)):
+                return c
+            c += unit
+    return None
+
+
+def fillable(q: Fraction) -> bool:
+    """Can rests fill exactly `q` quarters in text2music (nothing under a 32nd)?"""
+    return q <= 0 or _triplet_split(q) is not None
+
+
 def fill_rests(q: Fraction) -> list[str]:
     """Rests filling exactly `q` quarters. When `q` carries a triplet remainder (a
     triplet group read short), triplet rests take it first, plain ones the rest."""
     if q <= 0:
         return []
-    if _plain(q):
-        return rest_values(q)
-    for unit in (Fraction(1, 3), Fraction(1, 6)):
-        c = unit
-        while c <= q:
-            if _plain(q - c) and _plain(c * Fraction(3, 2)):
-                return [r + "t" for r in rest_values(c * Fraction(3, 2))] + rest_values(q - c)
-            c += unit
+    c = _triplet_split(q)
+    if c:
+        return [r + "t" for r in rest_values(c * Fraction(3, 2))] + rest_values(q - c)
     return rest_values(q)
 
 
@@ -346,16 +421,20 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
             st.dur = None
             st.tied_from = None
             continue
-        if e.kind == "rest":
-            d = dur_text(e)
-            notes.append("r" + (d if d != st.dur else "") + ("^" if e.ferm else ""))
-            st.dur = d
+        if e.kind in ("rest", "space"):
+            if e.length is not None:
+                notes += ["r" + d for d in fill_rests(e.length)]
+                st.dur = None
+            else:
+                d = dur_text(e)
+                notes.append("r" + (d if d != st.dur else "") + ("^" if e.ferm else ""))
+                st.dur = d
             st.tied_from = None
             continue
         bottom = clef_bottom(st.clef)
         pitched = []
         for h in e.heads:
-            dia = bottom + h.pos
+            dia = bottom + h.pos + 7 * e.ottava
             letter, octave = LETTERS[dia % 7], dia // 7
             if h.acc is not None:
                 alter = ACC_ALTER[h.acc]
@@ -370,7 +449,10 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
             if alter != default:
                 acc = ALTER_T2M[alter]
             elif sounded.get(dia, alter) != alter or h.acc == "n":
-                acc = "n"          # a printed natural cancelling this bar's sharp/flat: say so (Gradus's check asks for it)
+                # back to the key's own after another alteration in this bar (a printed
+                # natural cancelling a sharp; a flat after a natural in a flat key):
+                # say so (Gradus's check asks for it) -- the key's accidental, not `n`
+                acc = ALTER_T2M[alter]
             else:
                 acc = ""
             fic =f"({ACC_T2M[h.fic]})" if h.fic else ""
@@ -429,18 +511,23 @@ def fit_bar(bar: Bar, q: Fraction) -> tuple[Bar, Fraction]:
     if bar.whole_rest or q <= 0:
         return bar, Fraction(0)
     events = list(bar.events)
-    timed = [i for i, e in enumerate(events) if e.kind in ("note", "rest") and not e.grace]
+    timed = [i for i, e in enumerate(events) if e.kind in TIMED and not e.grace]
     while timed and Bar(events).quarters > q:
         i = timed.pop()
         start = Bar(events[:i]).quarters
-        fits = value_of(q - start) if start < q and not events[i].tup else None
+        fits = value_of(q - start) if start < q and not events[i].tup and events[i].length is None else None
         if fits:
             # it begins inside the bar: held to the barline (a final long note in
             # a breve bar, a half read as a whole) rather than lost
             events[i] = replace(events[i], dur=fits[0], dots=fits[1], dur_set=True)
         else:
             events.pop(i)
-    timed = [i for i, e in enumerate(events) if e.kind in ("note", "rest") and not e.grace]
+    # what is left must be a length rests can say: a triplet group read short
+    # by a note that is no triplet (two triplet 16ths and a 32nd) leaves 1/24 of
+    # a quarter, which text2music cannot write, and the bar would end early
+    while timed and not fillable(q - Bar(events).quarters):
+        events.pop(timed.pop())
+    timed = [i for i, e in enumerate(events) if e.kind in TIMED and not e.grace]
     if q == 8 and len(timed) == 1 and events[timed[0]].kind == "note" \
             and events[timed[0]].dur == "1" and not events[timed[0]].dots and not events[timed[0]].tup:
         # a breve bar of ONE whole note: an edition's |o| breve (at a cadence,
@@ -486,7 +573,7 @@ def even_bars(staves: list[list[Bar]], where: str, first_bar: int, voices: list[
             j = min(range(len(s) - 1), key=lambda j: _join_cost(s[j], s[j + 1], q))
             warn.append(f"{where}: {name} has {len(s)} bars, others {nbars}: a barline too many, "
                         f"bar {first_bar + j} read on into the next")
-            s[j:j + 2] = [Bar(s[j].events + s[j + 1].events, s[j + 1].barline)]
+            s[j:j + 2] = [join_bars(s[j], s[j + 1])]
         out.append(s)
     return out
 
@@ -592,7 +679,7 @@ def meter_plan(parsed: list[list[list[Bar]]]) -> list[list[tuple[Fraction, str |
             for b in bars:
                 sounded = False
                 for e in b.events:
-                    if e.kind in ("note", "rest") and not e.grace:
+                    if e.kind in TIMED and not e.grace:
                         sounded = True
                     elif e.kind == "time":
                         # a sign after the notes is a courtesy one: it heads the next bar
@@ -610,7 +697,10 @@ def meter_plan(parsed: list[list[list[Bar]]]) -> list[list[tuple[Fraction, str |
         votes: Counter[Fraction] = Counter()
         for i in range(lo, hi):
             votes.update(flat[i][2])
-        mode = votes.most_common(1)[0][0] if votes else None
+        top = votes.most_common()
+        tied = [v for v, c in top if c == top[0][1]] if top else []
+        sign_len = _sign_len(signs.get(lo))
+        mode = sign_len if sign_len in tied else tied[0] if tied else None    # a tie: the sign says
         prev = section[lo] = mode if _bar_value(mode) else _sign_len(signs.get(lo)) or prev  # type: ignore[assignment]
     plan: list[list[tuple[Fraction, str | None]]] = [[] for _ in parsed]
     cur: Fraction | None = None
@@ -748,5 +838,343 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
             lines.append(f"{voices[k]}: " + " ".join(notes))
             if any(x not in ("*",) for x in lyr) and any(x not in ("_", "*") for x in lyr):
                 lines.append("> " + " ".join(lyr))
+        lines.append("")
+    return "\n".join(lines)
+
+
+# --- piano: a grand staff, voices on each staff ---------------------------------------
+PIANO_VOICES = (("RH", "RH2", "RH3"), ("LH", "LH2", "LH3"))
+# a barline before a bar that opens a repeat: Gradus's work file ends the bar
+# with `|` and writes `|:` after it, or `:|:` where one repeat closes as the next opens
+OPEN_REPEAT = {"|": "| |:", ":|": ":|:", "||": "| |:"}
+MAX_LAYERS = 3                      # voices a staff may hold (text2music's limit)
+
+
+@dataclass
+class StaffState:
+    """One staff of the grand staff through the piece: its clef and signature
+    as printed (read in its first voice), what text2music has been told of
+    them (it changes either only at a barline), and per voice the sticky
+    duration and the notes tied on."""
+    clef: str
+    key: str = "key.0"
+    t2m_clef: str = ""
+    t2m_key: str = "key.0"
+    durs: list[str | None] = field(default_factory=lambda: [None] * MAX_LAYERS)
+    ties: list[dict[int, int] | None] = field(default_factory=lambda: [None] * MAX_LAYERS)
+    barline: str = "bar"            # the barline before the bar being written
+
+
+def _spell(h: Head, dia: int, sig: dict[str, int], carry: dict[int, int], sounded: dict[int, int],
+           tied: dict[int, int] | None, shown: dict[str, int] | None = None) -> tuple[int, str]:
+    """A notehead's alteration and its text2music pitch, the bar's carry applied.
+    `sig` is the key it is read in, `shown` the one text2music reads it in (they
+    differ after a key change in mid-bar, which text2music sets at the next barline)."""
+    letter, octave = LETTERS[dia % 7], dia // 7
+    if h.acc is not None:
+        alter = ACC_ALTER[h.acc]
+        carry[dia] = alter
+    elif dia in carry:
+        alter = carry[dia]
+    elif tied and dia in tied:
+        alter = tied[dia]
+    else:
+        alter = sig.get(letter, 0)
+    default = (sig if shown is None else shown).get(letter, 0)
+    if alter != default:
+        acc = ALTER_T2M[alter]
+    elif sounded.get(dia, alter) != alter or h.acc == "n":
+        acc = ALTER_T2M[alter]          # back to the key's own: said, as in `bar_t2m`
+    else:
+        acc = ""
+    fic = f"({ACC_T2M[h.fic]})" if h.fic else ""
+    return alter, f"{letter}{acc}{fic}{octave}"
+
+
+def _t2m_quarters(e: Event) -> Fraction:
+    """An event's length as text2music writes it: it has no 64th, one is a 32nd."""
+    return replace(e, dur="32").quarters if e.dur == "64" and e.length is None else e.quarters
+
+
+def sayable(events: list[Event], warn: list[str], where: str) -> list[Event]:
+    """A voice's bar with its 64ths written as 32nds and the time that adds
+    taken from the nearest note that can give it (a dotted 32nd before a 64th
+    becomes a 32nd), so the bar still fills its length."""
+    timed = [i for i, e in enumerate(events) if e.kind in TIMED and not e.grace]
+    excess = sum((_t2m_quarters(events[i]) - events[i].quarters for i in timed), Fraction(0))
+    if not excess:
+        return events
+    first = next(i for i in timed if events[i].dur == "64")
+    out = list(events)
+    values = [(d, dots, base * (2 - Fraction(1, 2 ** dots))) for d, base in DUR_Q.items() if d != "64"
+              for dots in (0, 1, 2)]
+    for i in sorted(timed, key=lambda i: (abs(i - first), -events[i].quarters)):
+        e = out[i]
+        if excess <= 0:
+            break
+        if e.dur == "64" or e.tup or e.length is not None:
+            continue
+        # the shortest value it can be cut to without giving more than is needed
+        fits = [v for v in values if v[2] < e.quarters and e.quarters - v[2] <= excess]
+        if fits:
+            d, dots, v = min(fits, key=lambda v: v[2])
+            excess -= e.quarters - v
+            out[i] = replace(e, dur=d, dots=dots, dur_set=True)
+    merged = 0
+    while excess >= Fraction(1, 8):
+        # a cadenza of 64ths no note can make room for: two of them become one 32nd
+        # (the second note is lost; text2music has no 64th -- Gradus could learn it)
+        j = next((i for i in range(len(out) - 1) if out[i].dur == "64" and out[i + 1].dur == "64"
+                  and out[i].kind in TIMED and out[i + 1].kind in TIMED
+                  and not out[i].grace and not out[i + 1].grace), None)
+        if j is None:
+            break
+        out[j:j + 2] = [replace(out[j], dur="32", dur_set=True, tie=out[j + 1].tie)]
+        excess -= Fraction(1, 8)
+        merged += 1
+    if merged:
+        warn.append(f"{where}: {merged} pair(s) of 64th notes written as one 32nd each")
+    if excess:
+        warn.append(f"{where}: 64th notes written as 32nds, the bar runs {excess} quarters over")
+    elif not merged:
+        warn.append(f"{where}: 64th notes written as 32nds, the time taken from the notes nearest them")
+    return out
+
+
+def piano_bar(layers: list[list[Event]], st: StaffState, q: Fraction, warn: list[str],
+              where: str, meter_change: bool = False, opens: bool = False) -> list[list[str]]:
+    """One staff's bar, voice by voice -> text2music tokens per voice (no barline).
+
+    The clef and signature belong to the staff: read in its first voice, they
+    hold for every voice from where they stand (by onset). text2music changes
+    them only at a barline, so the first voice says there what is in force at
+    the barline -- a change read later in the bar is said at the next one, two
+    changes that undo each other not at all; a clef also waits while the bar
+    begins with a held note. A printed accidental holds to the barline on its
+    line or space in every voice of the staff, so the notes are spelled in the
+    order they sound, all voices together."""
+    layers = [sayable(ly, warn, where) for ly in layers]
+    out: list[list[str]] = [[] for _ in layers]
+    clef0, key0 = st.clef, st.key
+    changes: list[tuple[Fraction, Event]] = []
+    t = Fraction(0)
+    for e in layers[0]:
+        if e.kind in ("clef", "key"):
+            changes.append((t, e))
+            if e.kind == "clef":
+                st.clef = e.value
+            else:
+                st.key = e.value
+        elif e.kind in TIMED and not e.grace:
+            t += e.quarters
+        elif e.kind == "barrest":
+            t += q                  # a sign after a whole-bar rest is for the next bar
+
+    def in_force(at: Fraction, kind: str, start: str) -> str:
+        v = start
+        for o, e in changes:
+            if o <= at and e.kind == kind:
+                v = e.value
+        return v
+
+    bar_clef, bar_key = in_force(Fraction(0), "clef", clef0), in_force(Fraction(0), "key", key0)
+    new_key = bar_key != st.t2m_key
+    shown = key_alters(bar_key)                  # what text2music reads this bar's notes in
+    order: list[tuple[Fraction, int, int]] = []
+    for k, events in enumerate(layers):
+        t = Fraction(0)
+        for i, e in enumerate(events):
+            if (e.kind in TIMED or e.kind == "barrest") and not e.grace:
+                order.append((t, k, i))
+                t += e.quarters if e.kind in TIMED else 0
+    order.sort()
+    carry: dict[int, int] = {}
+    sounded: dict[int, int] = {}
+    spelled: dict[tuple[int, int], tuple[list[tuple[int, int, str]], bool]] = {}
+    # a tie over a repeat or double bar: text2music holds no value across one,
+    # so the note is written again (its alteration still the tied note's)
+    no_hold = {k for k in range(len(layers))} if st.barline not in ("bar", "") or opens else set()
+    if meter_change or new_key:
+        no_hold.add(0)              # nor after a key or meter change written at the barline
+    for at, k, i in order:
+        e = layers[k][i]
+        if e.kind != "note":
+            st.ties[k] = None
+            continue
+        sig = key_alters(in_force(at, "key", key0))
+        bottom = clef_bottom(in_force(at, "clef", clef0))
+        tied = st.ties[k]
+        pitched: list[tuple[int, int, str]] = []
+        for h in e.heads:
+            dia = bottom + h.pos + 7 * e.ottava
+            alter, text = _spell(h, dia, sig, carry, sounded, tied, shown)
+            if all(p[0] != dia for p in pitched):
+                pitched.append((dia, alter, text))
+        hold = tied is not None and {p[0] for p in pitched} == set(tied) and k not in no_hold
+        no_hold.discard(k)
+        if not hold:
+            sounded.update((p[0], p[1]) for p in pitched)
+        st.ties[k] = {p[0]: p[1] for p in pitched} if e.tie else None
+        spelled[(k, i)] = (pitched, hold)
+
+    for k, events in enumerate(layers):
+        toks = out[k]
+        for i, e in enumerate(events):
+            if e.kind in ("clef", "key", "time") or e.grace:
+                continue
+            if e.figs:
+                warn.append(f"{where}: figures {' '.join(e.figs)} on a piano staff, dropped")
+            if e.kind == "barrest":
+                toks += ["r" + d for d in rest_values(q)]
+                st.durs[k] = None
+                continue
+            if e.kind in ("rest", "space"):
+                if e.length is not None:
+                    toks += ["r" + d for d in fill_rests(e.length)]
+                    st.durs[k] = None
+                else:
+                    d = dur_text(e)
+                    toks.append("r" + (d if d != st.durs[k] else "") + ("^" if e.ferm else ""))
+                    st.durs[k] = d
+                continue
+            pitched, hold = spelled[(k, i)]
+            d = dur_text(e)
+            dtext = d if d != st.durs[k] else ""
+            st.durs[k] = d
+            mark = "^" if e.ferm else ""
+            if hold:
+                toks.append("-" + dtext + mark)
+            elif len(pitched) == 1:
+                toks.append(pitched[0][2] + dtext + mark)
+            else:
+                toks.append("[" + " ".join(p[2] for p in pitched) + "]" + dtext + mark)
+    lead: list[str] = []
+    # a clef cannot stand before a hold (the tied value runs over the barline,
+    # text2music refuses it): it waits -- the pitches are read already, the
+    # clef only says where they are drawn
+    if bar_clef != st.t2m_clef and not (out[0] and out[0][0].startswith("-")):
+        lead.append(f"clef:{clef_t2m(bar_clef)}")
+        st.t2m_clef = bar_clef
+    if new_key:
+        lead.append(f"signature:{key_t2m(bar_key)}")
+        st.t2m_key = bar_key
+    out[0] = lead + out[0]
+    return out
+
+
+def piano_work_file(blocks: list[SystemRead], title: str = "untitled", warnings: list[str] | None = None,
+                    clef_changes: bool = True) -> str:
+    """Systems of a grand staff (treble staff, bass staff) -> a `staves: piano`
+    work file: per staff as many voices as it prints at once anywhere (RH, RH2,
+    LH, ...), each written in every system; a voice silent in a bar rests
+    there (text2music hides a rest under another voice of its staff).
+
+    A second or third voice that never sounds is left out: text2music lays
+    each voice on the staff its register suggests, a silent one counting as
+    middle C, which can put the left hand on the treble staff.
+    `clef_changes=False` writes no `clef:` after the header (text2music's
+    pitches are absolute: a clef only says how the notes are drawn)."""
+    warn = warnings if warnings is not None else []
+    names = ["RH", "LH"]
+    parsed: list[list[list[Bar]]] = []
+    for n, b in enumerate(blocks, 1):
+        staves = list(b.staves)
+        if len(staves) != 2:
+            warn.append(f"system {n}: {len(staves)} staves read, a piano system has 2"
+                        + (": the lowest two kept" if len(staves) > 2 else ""))
+            staves = staves[-2:] if len(staves) > 2 else [*staves, *[[] for _ in range(2 - len(staves))]]
+        bars = even_bars([parse_tokens(t) for t in staves], f"system {n}", b.first_bar, names, warn)
+        parsed.append(even_barlines(bars, f"system {n}", b.first_bar, warn))
+    stray_keys(parsed, names, warn)
+    nl = [1, 1]
+    for staves in parsed:
+        for s, bars in enumerate(staves):
+            for bar in bars:
+                if len(bar.layers) > MAX_LAYERS:
+                    warn.append(f"{names[s]}: {len(bar.layers)} voices read in a bar, the last dropped")
+                nl[s] = max(nl[s], min(MAX_LAYERS, len(bar.layers)))
+    labels = [list(PIANO_VOICES[s][:nl[s]]) for s in range(2)]
+    first = parsed[0] if parsed else [[], []]
+    states = []
+    for s, default in enumerate(("clef.G2", "clef.F4")):
+        c = next((e.value for bar in first[s] for e in bar.events if e.kind == "clef"), default)
+        states.append(StaffState(c))
+    key = next((e.value for bar in first[0][:1] for e in bar.events if e.kind == "key"), "key.0")
+    time_tok = next((e.value for x in first for bar in x[:1] for e in bar.events if e.kind == "time"), None)
+    for st in states:
+        st.key = st.t2m_key = key
+        st.t2m_clef = st.clef                      # the header says them
+    plan = meter_plan(parsed)
+    bar_len0 = next((p[0][0] for p in plan if p), Fraction(4))
+    lines = [f"title: {title}", f"meter: {meter_text(time_tok, bar_len0)}", "staves: piano",
+             "clefs: " + " ".join(clef_t2m(st.clef) for st in states)]
+    if key != "key.0":
+        lines.append(f"signature: {key_t2m(key)}")
+    lines.append("")
+    written: list[tuple[str, dict[str, list[str]]]] = []      # per system: its heading, each voice's tokens
+    for n, (b, staves) in enumerate(zip(blocks, parsed), 1):
+        nbars = max((len(x) for x in staves), default=0)
+        for s, x in enumerate(staves):
+            if len(x) != nbars:
+                warn.append(f"system {n}: {names[s]} has {len(x)} bars, the other {nbars}")
+        lens = [q for q, _ in plan[n - 1]]
+        changes = [c for _, c in plan[n - 1]]
+        opens = [any(j < len(x) and x[j].opens for x in staves) for j in range(nbars)]
+        voice_toks: dict[str, list[str]] = {}
+        written.append((f"## {n} (bars {b.first_bar}-{b.first_bar + nbars - 1})", voice_toks))
+        for s in range(2):
+            st = states[s]
+            st.durs = [None] * MAX_LAYERS                     # restate durations per block
+            texts: list[list[str]] = [[] for _ in range(nl[s])]
+            for j in range(nbars):
+                q = lens[j] if j < len(lens) else bar_len0
+                src = staves[s][j] if j < len(staves[s]) else Bar([], "bar")
+                where = f"system {n}: {names[s]} bar {b.first_bar + j}"
+                fitted: list[tuple[list[Event], Fraction]] = []
+                for k in range(nl[s]):
+                    layer = src.layers[k] if k < len(src.layers) else []
+                    fb, short = fit_bar(Bar(layer, src.barline), q)
+                    lq = layer_quarters(layer)
+                    if k == 0:
+                        if not layer:
+                            warn.append(f"{where} read empty, filled with a rest")
+                        elif len(fb.events) < len(layer):
+                            warn.append(f"{where} read {lq} quarters for {q}: last events dropped")
+                        elif fb.quarters < lq:
+                            warn.append(f"{where} read {lq} quarters for {q}: last note held to the barline")
+                        elif short:
+                            warn.append(f"{where} read {lq} quarters for {q}: rest added")
+                    elif len(fb.events) < len(layer):
+                        warn.append(f"{where}, voice {k + 1}: read {lq} quarters for {q}: last events dropped")
+                    fitted.append((fb.events, short))
+                toks = piano_bar([f[0] for f in fitted], st, q, warn, where,
+                                 s == 0 and j < len(changes) and bool(changes[j]), opens[j])
+                for k in range(nl[s]):
+                    tk = toks[k]
+                    if opens[j]:                    # the barline before it opens a repeat
+                        before = texts[k] if j else (written[-2][1][labels[s][k]] if len(written) > 1 else None)
+                        if before:
+                            before[-1] = OPEN_REPEAT.get(before[-1], before[-1])
+                        else:
+                            tk.insert(0, "|:")
+                    if fitted[k][1] > 0:
+                        tk += ["r" + d for d in fill_rests(fitted[k][1])]
+                        st.durs[k] = None
+                        st.ties[k] = None
+                    tk.append(BAR_T2M.get(src.barline, "|") if src.barline else "|")
+                    st.barline = src.barline
+                    if s == 0 and k == 0 and j < len(changes) and changes[j]:
+                        tk.insert(0, f"meter:{changes[j]}")       # one voice says it for all
+                    texts[k] += tk
+            for k in range(nl[s]):
+                voice_toks[labels[s][k]] = texts[k]
+    silent = {label for row in labels for label in row[1:]
+              if not any(t[:1] in "abcdefg[" for _, vt in written for t in vt.get(label, []))}
+    if silent:
+        warn.append(f"{', '.join(sorted(silent))}: no note read in the whole piece, left out")
+    for head, voice_toks in written:
+        lines.append(head)
+        lines += [f"{label}: " + " ".join(t for t in toks if clef_changes or not t.startswith("clef:"))
+                  for label, toks in voice_toks.items() if label not in silent]
         lines.append("")
     return "\n".join(lines)

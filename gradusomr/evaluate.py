@@ -2,6 +2,7 @@
 
     python -m gradusomr.evaluate --ckpt <run>/best.pt --source seils [--limit 6] [--variants 1]
     python -m gradusomr.evaluate --ckpt <run>/best.pt --source seils --figures 1 --out scratch/eval-fig
+    python -m gradusomr.evaluate --ckpt <run>/best.pt --source mozart_test --piano --out scratch/eval-piano
 
 Per piece and variant: engrave it (untransposed, so the reference compares
 directly), save the PAGES as images, and from there on use only what a real
@@ -19,6 +20,13 @@ the lowest staff, drawn as for training (`corpus/figures.py`). The figures
 are scored against the engraving's own labels, bar by bar in systems whose
 bars the layout found as printed: a column is right when its whole text is
 (`6/4`, `#`), matched in order within the bar.
+
+`--piano` reads grand staves (`infer --piano`) and scores every note of the
+whole score against the source (`notematch`: measures aligned in order, a
+note right by its offset in the bar and MIDI pitch, `exact` also by its
+length) -- Gradus's `compare` pairs voices, which a piano reading splits
+otherwise than the edition does. `matched` / `ref_notes` is the recall,
+`matched` / `read_notes` the precision.
 """
 from __future__ import annotations
 
@@ -32,8 +40,9 @@ from pathlib import Path
 import cv2
 import torch
 
+from gradusomr import layout_fit, notematch
 from gradusomr.decode import SystemRead, parse_tokens, work_file
-from gradusomr.infer import load_model, transcribe
+from gradusomr.infer import PIANO_READ_WIDTH, READ_WIDTH, load_model, piano_text, transcribe
 from gradusomr.paths import corpus_dir, use_gradus
 from gradusomr.render.engrave import engrave, load_mei
 
@@ -119,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="raster scale of the pages: px per staff space (20 ~ a 300-dpi scan)")
     ap.add_argument("--from-tokens", action="store_true", help="reuse each piece's saved reading (no GPU)")
     ap.add_argument("--figures", type=float, default=0.0, help="share of pieces engraved with a figured bass")
+    ap.add_argument("--piano", action="store_true", help="piano scores: grand staves, scored note by note")
     a = ap.parse_args(argv)
 
     use_gradus()
@@ -129,14 +139,15 @@ def main(argv: list[str] | None = None) -> int:
     tolerate_tuplet_rests()
     device = torch.device(a.device)
     model, vocab = (None, None) if a.from_tokens else load_model(a.ckpt, device)
-    files = sorted(p for p in (corpus_dir() / a.source).rglob("*") if p.suffix in (".mei", ".krn") and a.match in str(p))
+    suffixes = (".mei", ".krn", ".mxl", ".xml", ".musicxml") if a.piano else (".mei", ".krn")
+    files = sorted(p for p in (corpus_dir() / a.source).rglob("*") if p.suffix in suffixes and a.match in str(p))
     if a.limit:
         files = files[: a.limit]
     def one(src: Path, mei: str, v: int) -> dict:
         tag = f"{src.stem}-v{v}"
         out = a.out / tag
         saved = out / "tokens.json"
-        ref_text = src.read_text(encoding="utf-8")
+        ref_text = mei if a.piano else src.read_text(encoding="utf-8")
         if a.from_tokens and saved.exists():
             d = json.loads(saved.read_text(encoding="utf-8"))
             blocks = [SystemRead(b["first_bar"], b["staves"]) for b in d["blocks"]]
@@ -148,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
             rng = random.Random(f"eval#{src.name}#{v}")
             pages, variant, meta = engrave(src, rng, mei, max_pages=50, transpose="",
                                            barlines=None if a.any_barlines else "single", space_px=a.space_px,
-                                           figures=a.figures)
+                                           figures=0.0 if a.piano else a.figures, piano=a.piano)
             paths = []
             gold_bars = []
             gold_figs = []
@@ -158,9 +169,12 @@ def main(argv: list[str] | None = None) -> int:
                 paths.append(p)
                 gold_bars += [len(s.measures) for s in page.systems]
                 gold_figs += [bar_figures(s.tokens[-1]) for s in page.systems]
-            layout = lay.render(paths, out, None, None, lay.DPI, 1)
             log: list[str] = []
-            blocks = transcribe(out, model, vocab, device, log)
+            if a.piano:              # as `infer` reads: staves fitted to the grand staff's pattern
+                layout = layout_fit.render(lay, paths, out, None, 2, 1, log)
+            else:                    # Gradus's own grouping, as every SEILS figure so far
+                layout = lay.render(paths, out, None, None, lay.DPI, 1)
+            blocks = transcribe(out, model, vocab, device, log, PIANO_READ_WIDTH if a.piano else READ_WIDTH)
             info = {"font": variant.options["font"], "face": variant.text_face,
                     "clefs": meta.get("clefs"), "barlines": meta.get("barlines", "single"),
                     "figured": bool(meta.get("figures"))}
@@ -171,13 +185,15 @@ def main(argv: list[str] | None = None) -> int:
                              encoding="utf-8")
         got_bars = [s["bars"] for s in layout["systems"]]
         warn: list[str] = []
-        text = work_file(blocks, None, src.stem, warn)
+        text = piano_text(blocks, src.stem, warn) if a.piano else work_file(blocks, None, src.stem, warn)
         wpath = out / "work.txt"
         wpath.write_text(text, encoding="utf-8", newline="\n")
         (out / "decode-warnings.txt").write_text("\n".join(warn), encoding="utf-8")
         res = {"piece": src.stem, "variant": v, **info, "layout_ok": got_bars == gold_bars,
                "systems": len(got_bars), "rereads": rereads, "decode_warnings": len(warn),
-               "ref_notes": sum(len(evs) for _, evs in cmp.parts(ref_text, None)), "exact": 0}
+               "ref_notes": 0 if a.piano else sum(len(evs) for _, evs in cmp.parts(ref_text, None)), "exact": 0}
+        if a.piano:
+            res["matched"] = res["read_notes"] = 0
         if got_bars != gold_bars:
             res["bars_gold"], res["bars_layout"] = gold_bars, got_bars
         if any(c for s in gold_figs for c in s if c):
@@ -188,6 +204,11 @@ def main(argv: list[str] | None = None) -> int:
             res["structure_problems"] = len(wk.check_structure(work, [(s["first_bar"], s["bars"]) for s in layout["systems"]]))
             res["carry_problems"] = len(wk.check_carry(work))
             mine = cmp.mei_of(wpath, keep_ficta=False)
+            if a.piano:
+                sc = notematch.score(mine, ref_text)
+                (out / "compare.json").write_text(json.dumps(sc), encoding="utf-8")
+                res.update(ref_notes=sc["ref"], exact=sc["exact"], matched=sc["matched"], read_notes=sc["mine"])
+                return res
             report = cmp.compare(mine, ref_text, None, Fraction(4))
             (out / "compare.txt").write_text("\n".join(report), encoding="utf-8")
             m = next((TOTAL_RE.search(line) for line in report if TOTAL_RE.search(line)), None)
@@ -195,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
                 res["ref_notes"], res["exact"] = int(m.group(1)), int(m.group(2))
         except Exception as e:  # noqa: BLE001 - a broken transcription is a result too
             res["error"] = f"{type(e).__name__}: {e}"[:300]
+            if a.piano:                  # still count the reference notes it missed
+                res["ref_notes"] = sum(len(m) for m in notematch.measures(ref_text))
         return res
 
     results = []
@@ -217,6 +240,10 @@ def main(argv: list[str] | None = None) -> int:
     summary = {"pieces": len(results), "ref_notes": ref, "exact": ex, "exact_pct": round(100 * ex / max(1, ref), 2),
                "layout_ok": sum(r["layout_ok"] for r in results), "errors": len(results) - len(ok),
                "exact_pct_compiled": round(100 * sum(r["exact"] for r in ok) / max(1, sum(r["ref_notes"] for r in ok)), 2)}
+    if a.piano:
+        m, rd = sum(r.get("matched", 0) for r in results), sum(r.get("read_notes", 0) for r in results)
+        summary.update(matched=m, read_notes=rd, recall_pct=round(100 * m / max(1, ref), 2),
+                       precision_pct=round(100 * m / max(1, rd), 2))
     figs = [r["figures"] for r in results if "figures" in r]
     if figs:
         g, rd, m = (sum(f[k] for f in figs) for k in ("gold", "read", "matched"))

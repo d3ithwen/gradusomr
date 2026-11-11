@@ -23,6 +23,8 @@ pre-encoded) that every DataLoader worker loads for itself.
 """
 from __future__ import annotations
 
+import bisect
+import itertools
 import json
 import math
 import pickle
@@ -55,9 +57,62 @@ MAX_TOKENS = 448
 CTC_PREFIX = ("n.", "r", "bar", "clef.", "key.", "time.")
 
 
+def ctc_keep(tokens: list[str]) -> list[bool]:
+    """Which tokens the CTC head must find: one symbol per printed event, left
+    to right as the picture has them. On a staff of several voices (`lay`)
+    only the first voice's -- the others follow it in the tokens, not on the
+    page --, and of a chord its first notehead (they stand at one x)."""
+    out: list[bool] = []
+    later_voice = chord = False
+    for t in tokens:
+        if t.startswith("bar"):
+            later_voice = False
+        elif t == "lay":
+            later_voice = True
+        if t == "ch":
+            chord = True
+        elif t.startswith("d.") or t in ("r", "r.bar", "sp"):
+            chord = False
+        out.append(t.startswith(CTC_PREFIX) and not later_voice and not (chord and t.startswith("n.")))
+    return out
+
+
 def ctc_target(tokens: list[str]) -> list[str]:
     """One symbol per printed event, in order: what the CTC head must find."""
-    return [t for t in tokens if t.startswith(CTC_PREFIX)]
+    return [t for t, keep in zip(tokens, ctc_keep(tokens)) if keep]
+
+
+def group_of(piece: str) -> str:
+    """The source a piece comes from: its corpus folder (`jrp`, `synth`, `piano`, `mozart`)."""
+    return piece.split("/", 1)[0]
+
+
+def mix_weights(systems: list[SystemRec], mix: dict[str, float]) -> list[float] | None:
+    """Per-system sampling weights that give each group named in `mix` its
+    share of the windows; the groups not named share what is left, in
+    proportion to their systems. None: no mix, every system alike."""
+    if not mix:
+        return None
+    size: Counter[str] = Counter(group_of(r.piece) for r in systems)
+    named = {g: w for g, w in mix.items() if size.get(g)}
+    rest = [g for g in size if g not in named]
+    left = max(0.0, 1.0 - sum(named.values()))
+    n_rest = sum(size[g] for g in rest)
+    share = {**named, **{g: left * size[g] / n_rest for g in rest}} if n_rest else named
+    return [share.get(group_of(r.piece), 0.0) / size[group_of(r.piece)] for r in systems]
+
+
+class _Pick:
+    """Draw a system index, uniformly or by weights."""
+
+    def __init__(self, n: int, weights: list[float] | None):
+        self.n = n
+        self.cum = list(itertools.accumulate(weights)) if weights else None
+
+    def __call__(self, rng: random.Random) -> int:
+        if self.cum is None:
+            return rng.randrange(self.n)
+        return min(self.n - 1, bisect.bisect_right(self.cum, rng.random() * self.cum[-1]))
 
 
 # --- the index ------------------------------------------------------------------
@@ -170,9 +225,10 @@ class WindowSampler(Sampler[list[Window]]):
     each batch holds at most `budget` pixels (HEIGHT x widest x count)."""
 
     def __init__(self, systems: list[SystemRec], budget: int, epoch_windows: int, seed: int = 0,
-                 max_batch: int = 64, endless: bool = False, epoch: int = 0):
+                 max_batch: int = 64, endless: bool = False, epoch: int = 0, weights: list[float] | None = None):
         self.systems, self.budget, self.n, self.seed, self.max_batch = systems, budget, epoch_windows, seed, max_batch
         self.endless, self.epoch = endless, epoch
+        self.pick = _Pick(len(systems), weights)
 
     def set_epoch(self, e: int) -> None:
         self.epoch = e
@@ -191,7 +247,7 @@ class WindowSampler(Sampler[list[Window]]):
         rng = random.Random(self.seed * 1000 + epoch)
         wins: list[tuple[float, Window]] = []
         while len(wins) < self.n:
-            si = rng.randrange(len(self.systems))
+            si = self.pick(rng)
             w = sample_window(self.systems[si], si, rng)
             if w:
                 wins.append((window_width(self.systems[si], w), w))
@@ -215,13 +271,15 @@ class WindowSampler(Sampler[list[Window]]):
         return max(1, self.n // 12)
 
 
-def fixed_windows(systems: list[SystemRec], count: int, seed: int = 1) -> list[Window]:
+def fixed_windows(systems: list[SystemRec], count: int, seed: int = 1,
+                  weights: list[float] | None = None) -> list[Window]:
     rng = random.Random(seed)
+    pick = _Pick(len(systems), weights)
     out: list[Window] = []
     tries = 0
     while len(out) < count and tries < count * 20:
         tries += 1
-        si = rng.randrange(len(systems))
+        si = pick(rng)
         w = sample_window(systems[si], si, rng)
         if w:
             out.append(w)
@@ -326,7 +384,8 @@ class WindowDataset(Dataset[dict[str, Any]]):
         if rng:
             im = augment(im, rng)
         toks = self.tokens(rec, w)
-        ctc = [i for i in toks[1:-1] if self.vocab.tokens[i].startswith(CTC_PREFIX)]
+        inner = toks[1:-1]
+        ctc = [i for i, keep in zip(inner, ctc_keep([self.vocab.tokens[i] for i in inner])) if keep]
         return {"image": im, "tokens": toks, "ctc": ctc, "window": w}
 
     def __getitem__(self, ws: Any) -> Any:   # the batch sampler hands a list of windows

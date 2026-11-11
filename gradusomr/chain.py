@@ -2,6 +2,7 @@
 evaluate in order, resuming a training run that crashed.
 
     python -m gradusomr.chain --wait PID [PID ...]
+    python -m gradusomr.chain --dry-run      # what is done, what would run
 
 The plan (PLAN below): finish lector-v1, evaluate it on SEILS (held out, end
 to end), train lector-v2 from v1's weights on v1 + v2 shards, evaluate it.
@@ -9,6 +10,13 @@ Then figured bass (2026-11-09): build the v3 shards (corpus + fresh synth
 scores, 70 % with a figured bass), train lector-v3 from v2's weights (its
 vocabulary grown by the figure tokens, its window 224 px) on v1 + v2 + v3,
 evaluate it on SEILS as before and on SEILS with figures drawn on its basses.
+Then piano (prepared 2026-11-10, not yet run): build the piano shards (p1:
+6000 procedural grand-staff scores; mozart: the 48 training movements of the
+DCML sonatas, 8 engravings each), train lector-v4 from v3's weights (its
+vocabulary grown by `lay`, `sp`, `o.8va`, `o.8vb`) on everything, 45 % of
+the windows piano, 20 % Mozart, the rest the old sources so v3's reading is
+not forgotten; evaluate it on SEILS (no worse than v3?) and end to end on the
+five held-out Mozart movements (`--piano`).
 A step already done (its shards built, its final EVAL in metrics.jsonl, its
 summary written) is skipped, so the chain can be started again after an
 interruption.
@@ -46,6 +54,14 @@ PLAN = [
     # v2 again on today's engraving (music fonts now loaded: an elision prints
     # as its glyph, not an empty box), so v3's SEILS figure has a fair baseline
     ("eval", "lector-v2+rerender", [], 0),
+    # piano (v4)
+    ("build", "p1", ["--sources", "piano", "--synth-count", "6000", "--workers", "12"], 0),
+    ("build", "mozart", ["--sources", "mozart", "--variants", "8", "--workers", "12"], 0),
+    ("train", "lector-v4", ["--shards", "v1", "v2", "v3", "p1", "mozart", "--workers", "5", "--lr", "2e-4",
+                            "--warmup", "1000", "--budget", str(224 * 28000), "--mix", "piano=0.45", "mozart=0.2",
+                            "--init", "{runs}/lector-v3/best.pt", "--vocab", "{runs}/lector-v3/vocab.json"], 30000),
+    ("eval", "lector-v4", [], 0),
+    ("eval", "lector-v4+mozart", ["--source", "mozart_test", "--piano", "--variants", "2"], 0),
 ]
 REPO = Path(__file__).resolve().parents[1]
 
@@ -136,21 +152,40 @@ def evaluate(name: str, extra: list[str] | None = None) -> bool:
     if (out / "summary.json").exists():
         log(f"{name}: evaluation already there")
         return True
-    log(f"{name}: evaluating on seils {' '.join(extra or [])}".rstrip())
-    rc = run_logged(["-m", "gradusomr.evaluate", "--ckpt", str(runs_dir() / run / "best.pt"), "--source", "seils",
-                     "--out", str(out), *(extra or [])], f"eval-{name.replace('+', '-')}")
+    extra, source = list(extra or []), "seils"
+    if "--source" in extra:
+        i = extra.index("--source")
+        source = extra[i + 1]
+        del extra[i:i + 2]
+    log(f"{name}: evaluating on {source} {' '.join(extra)}".rstrip())
+    rc = run_logged(["-m", "gradusomr.evaluate", "--ckpt", str(runs_dir() / run / "best.pt"), "--source", source,
+                     "--out", str(out), *extra], f"eval-{name.replace('+', '-')}")
     if (out / "summary.json").exists():
         s = json.loads((out / "summary.json").read_text(encoding="utf-8"))["summary"]
-        log(f"{name}: seils {s}")
+        log(f"{name}: {source} {s}")
         return True
     log(f"{name}: evaluation failed ({rc})")
     return False
 
 
+def is_done(kind: str, run: str, steps: int) -> bool:
+    if kind == "train":
+        return final_step(run) >= steps
+    if kind == "build":
+        return any((shards_dir() / run).glob("build-*.json"))
+    return (data_dir() / "evals" / run.replace("+", "-") / "summary.json").exists()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wait", type=int, nargs="*", default=[], help="process ids to wait for first")
+    ap.add_argument("--dry-run", action="store_true", help="list the plan's steps, done or to do, and stop")
     a = ap.parse_args(argv)
+    if a.dry_run:
+        for kind, run, extra, steps in PLAN:
+            mark = "done " if is_done(kind, run, steps) else "to do"
+            print(f"{mark}  {kind:5} {run:22} {' '.join(extra)}{f'  ({steps} steps)' if steps else ''}")
+        return 0
     keep_awake()
     log(f"chain start; waiting for {a.wait}")
     while any(alive(p) for p in a.wait):

@@ -17,20 +17,28 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from fractions import Fraction
 from typing import Any
 
 from lxml import etree
 
-from gradusomr.vocab import POS_MAX, POS_MIN, syllable_tokens
+from gradusomr.vocab import POS_MAX, POS_MIN, POS_WINDOW_MAX, syllable_tokens
 
 SVG = "{http://www.w3.org/2000/svg}"
 XLINK = "{http://www.w3.org/1999/xlink}href"
 MEI = "{http://www.music-encoding.org/ns/mei}"
 XMLID = "{http://www.w3.org/XML/1998/namespace}id"
 
-ACC_GLYPH = {"E260": "f", "E261": "n", "E262": "s", "E263": "x", "E264": "ff", "E265": "ss"}
+# E269 is the two-sharps sign Verovio draws for MEI `ss` (E265 is a triple sharp)
+ACC_GLYPH = {"E260": "f", "E261": "n", "E262": "s", "E263": "x", "E264": "ff", "E269": "ss"}
+# E07A-E07C: the smaller clefs Verovio draws for a change inside the staff
 CLEF_GLYPH = {"E050": ("G", ""), "E052": ("G", "v"), "E053": ("G", "^"), "E05C": ("C", ""),
-              "E062": ("F", ""), "E064": ("F", "v"), "E065": ("F", "^")}
+              "E062": ("F", ""), "E064": ("F", "v"), "E065": ("F", "^"),
+              "E07A": ("G", ""), "E07B": ("C", ""), "E07C": ("F", "")}
+CLEF_OCTAVE = ("E07D", "E07E")                      # an 8 / 15 drawn under or over a clef
+OTTAVA = {("8", "above"): "o.8va", ("8", "below"): "o.8vb"}
+QUARTERS = {"long": Fraction(16), "breve": Fraction(8), "1": Fraction(4), "2": Fraction(2), "4": Fraction(1),
+            "8": Fraction(1, 2), "16": Fraction(1, 4), "32": Fraction(1, 8), "64": Fraction(1, 16)}
 TIME_GLYPH = {f"E08{d}": str(d) for d in range(10)} | {"E08A": "C", "E08B": "C|"}
 MENSUR_GLYPH = {"E910": "O.", "E911": "O", "E912": "O|", "E913": "O.|", "E914": "C.", "E915": "C",
                 "E916": "C|", "E917": "C.|", "E918": "Cr", "E919": "Cr|", "E91A": "C2", "E91B": "O2"}
@@ -97,6 +105,7 @@ class MeiIndex:
     measure_right: dict[str, str | None]
     measure_left: dict[str, str | None]
     staff_n: dict[str, str]
+    cross: set[str] = field(default_factory=set)    # measures with a note drawn on another staff than its own
 
     @classmethod
     def build(cls, mei_text: str) -> MeiIndex:
@@ -123,7 +132,13 @@ class MeiIndex:
         right = {m.get(XMLID): m.get("right") for m in root.iter(f"{MEI}measure")}
         left = {m.get(XMLID): m.get("left") for m in root.iter(f"{MEI}measure")}
         staff_n = {s.get(XMLID): s.get("n") for s in root.iter(f"{MEI}staff") if s.get(XMLID)}
-        return cls(by_id, tie_start, fermata, right, left, staff_n)
+        cross: set[str] = set()
+        for m in root.iter(f"{MEI}measure"):
+            for st in m.findall(f"{MEI}staff"):
+                n = st.get("n")
+                if any((el.get("staff") or n).split(" ")[0] != n for el in st.iter(f"{MEI}note", f"{MEI}chord")):
+                    cross.add(m.get(XMLID))
+        return cls(by_id, tie_start, fermata, right, left, staff_n, cross)
 
 
 # --- the page ---------------------------------------------------------------------
@@ -214,7 +229,7 @@ def _clef_token(g: Any, bottom: float, space: float) -> str:
     # an octave sign drawn as a separate glyph (E07D '8' below a G clef, etc.)
     for u in us[1:]:
         c = _glyph(u)
-        if c in ("E07D", "E07E", "E07C"):
+        if c in CLEF_OCTAVE:
             _, uy = _use_xy(u)
             dis = "v" if uy > y else "^"
     return f"clef.{shape}{line}{dis}"
@@ -316,32 +331,111 @@ def _measure_figures(mg: Any, mei: MeiIndex) -> dict[str, list[FigColumn] | None
     return out
 
 
+@dataclass
+class Ottava:
+    """An 8va / 8vb line over (under) a staff, as drawn: its x extent in SVG units."""
+    x0: float
+    x1: float
+    mark: str | None               # o.8va / o.8vb; None: one the vocabulary cannot say (15ma)
+
+
+def _xs(g: Any) -> list[float]:
+    """Every x an element draws at: its glyphs, paths and polylines."""
+    xs: list[float] = []
+    for u in _uses(g):
+        try:
+            xs.append(_use_xy(u)[0])
+        except Unsupported:
+            pass
+    for p in g.iter(f"{SVG}path"):
+        nums = [float(v) for v in re.findall(r"-?[\d.]+", p.get("d") or "")]
+        xs += nums[0::2]
+    for p in g.iter(f"{SVG}polyline"):
+        nums = [float(v) for v in re.findall(r"-?[\d.]+", p.get("points") or "")]
+        xs += nums[0::2]
+    return xs
+
+
+def gap_tokens(q: Fraction) -> list[str]:
+    """An invisible stretch of `q` quarters as `sp` values: plain values,
+    largest first (dotted where one fits), a triplet remainder first as
+    triplet values -- the one way each length is read."""
+    table = [(Fraction(8), ["d.B"]), (Fraction(6), ["d.1", "dot"]), (Fraction(4), ["d.1"]),
+             (Fraction(3), ["d.2", "dot"]), (Fraction(2), ["d.2"]), (Fraction(3, 2), ["d.4", "dot"]),
+             (Fraction(1), ["d.4"]), (Fraction(3, 4), ["d.8", "dot"]), (Fraction(1, 2), ["d.8"]),
+             (Fraction(3, 8), ["d.16", "dot"]), (Fraction(1, 4), ["d.16"]), (Fraction(1, 8), ["d.32"]),
+             (Fraction(1, 16), ["d.64"])]
+
+    def plain(x: Fraction) -> bool:
+        return x.denominator & (x.denominator - 1) == 0
+
+    def values(x: Fraction, tail: list[str]) -> list[str]:
+        out: list[str] = []
+        while x > 0:
+            for v, toks in table:
+                if v <= x:
+                    out += ["sp", *toks, *tail]
+                    x -= v
+                    break
+            else:
+                raise Unsupported(f"space of {x} quarters")
+        return out
+
+    if q <= 0:
+        return []
+    if plain(q):
+        return values(q, [])
+    for unit in (Fraction(1, 3), Fraction(1, 6), Fraction(1, 12)):
+        c = unit
+        while c <= q:
+            if plain(q - c) and plain(c * Fraction(3, 2)):
+                return values(c * Fraction(3, 2), ["tup3"]) + values(q - c, [])
+            c += unit
+    raise Unsupported(f"space of {q} quarters")
+
+
 class _Reader:
-    """Walks one staff of one measure in document (= visual) order."""
+    """Walks one voice (layer) of one staff of one measure in document (= visual)
+    order. Its reading is a list of items -- an event, a clef, a gap -- each with
+    the x it stands at (None: not drawn), flattened by `out`."""
 
-    def __init__(self, mei: MeiIndex, bottom: float, space: float):
+    def __init__(self, mei: MeiIndex, bottom: float, space: float, staff_n: str | None = None,
+                 ottavas: list[Ottava] | None = None):
         self.mei, self.bottom, self.space = mei, bottom, space
-        self.out: list[str] = []
-        self.anchors: list[tuple[float, int]] = []     # (x of an event, index in out after its tokens)
+        self.staff_n = staff_n
+        self.ottavas = ottavas or []
+        self.items: list[tuple[float | None, str, list[str]]] = []    # (x, kind, tokens)
+        self.ys: list[float] = []          # heads and rests drawn: how high this voice lies
+        self.stems = 0                     # stems drawn up (+1) and down (-1)
+        self.gap = Fraction(0)             # an invisible stretch not yet written (dropped at the end)
 
-    def anchor(self, g: Any) -> None:
+    @property
+    def out(self) -> list[str]:
+        return [t for _, _, toks in self.items for t in toks]
+
+    def _x(self, g: Any) -> float | None:
         heads = [s for s in g.iter(f"{SVG}g") if _cls0(s) == "notehead"]
         us = [u for h in heads for u in _uses(h)] or _uses(g)
-        if us:
-            self.anchors.append((min(_use_xy(u)[0] for u in us), len(self.out)))
+        return min(_use_xy(u)[0] for u in us) if us else None
+
+    def put(self, g: Any, kind: str, toks: list[str]) -> None:
+        """An event: the gap before it first, then its tokens at its x."""
+        if self.gap:
+            self.items.append((None, "sp", gap_tokens(self.gap)))
+            self.gap = Fraction(0)
+        self.items.append((self._x(g), kind, toks))
 
     def place_figures(self, cols: list[FigColumn], top: float) -> None:
-        """Each column after the last event at or left of it (within FIG_TOL).
-        Inserted right to left, so an earlier insertion point stays valid and two
-        columns after one note keep their order."""
+        """Each column after the last event at or left of it (within FIG_TOL)."""
         tol = FIG_TOL * self.space
-        for col in sorted(cols, key=lambda c: c.x, reverse=True):
+        for col in sorted(cols, key=lambda c: c.x):
             if col.top < top - FIG_ABOVE * self.space or col.bottom > self.bottom + FIG_BELOW * self.space:
                 raise Unsupported("figure outside the reading window")
-            at = [i for x, i in self.anchors if x <= col.x + tol]
+            at = [k for k, (x, kind, _) in enumerate(self.items)
+                  if x is not None and kind in ("note", "rest") and x <= col.x + tol]
             if not at:
                 raise Unsupported("figure before any note")
-            self.out[at[-1]:at[-1]] = col.tokens
+            self.items[at[-1]][2].extend(col.tokens)
 
     def mei_el(self, g: Any) -> Any:
         el = self.mei.by_id.get(g.get("id") or "")
@@ -349,7 +443,7 @@ class _Reader:
             raise Unsupported(f"no MEI for {_cls(g)} {g.get('id')}")
         return el
 
-    def walk(self, g: Any, tup: str | None = None, grace: bool = False) -> None:
+    def walk(self, g: Any, tup: str | None = None, grace: bool = False, ratio: Fraction = Fraction(1)) -> None:
         for ch in g:
             if ch.tag != f"{SVG}g":
                 continue
@@ -357,53 +451,90 @@ class _Reader:
             if c in ("layer", "beam", "beamSpan", "fTrem", "bTrem"):
                 if c in ("fTrem", "bTrem"):
                     raise Unsupported("tremolo")
-                self.walk(ch, tup, grace)
+                self.walk(ch, tup, grace, ratio)
             elif c == "tuplet":
                 el = self.mei_el(ch)
-                n = el.get("num")
-                self.walk(ch, "tup3" if n == "3" else "tup", grace)
+                n, nb = el.get("num"), el.get("numbase")
+                r = Fraction(int(nb), int(n)) if (n or "").isdigit() and (nb or "").isdigit() and int(n) else Fraction(1)
+                self.walk(ch, "tup3" if n == "3" else "tup", grace, ratio * r)
             elif c == "graceGrp":
-                self.walk(ch, tup, True)
+                self.walk(ch, tup, True, ratio)
             elif c == "note":
                 self.note(ch, tup, grace)
             elif c == "chord":
                 self.chord(ch, tup, grace)
             elif c == "rest":
-                self.rest(ch)
+                self.rest(ch, ratio, tup)
+            elif c == "space":
+                self.gap += self._quarters(self.mei_el(ch)) * ratio
             elif c == "mRest":
-                self.out.append("r.bar")
-                if ch.get("id") in self.mei.fermata:
-                    self.out.append("ferm")
-                self.anchor(ch)
+                self._y(ch)
+                self.put(ch, "rest", ["r.bar"] + (["ferm"] if ch.get("id") in self.mei.fermata else []))
             elif c == "clef":
                 if _uses(ch):
-                    self.out.append(_clef_token(ch, self.bottom, self.space))
+                    self.items.append((self._x(ch), "clef", [_clef_token(ch, self.bottom, self.space)]))
             elif c == "keySig":
-                self.out.append(_key_token(ch))
+                self.items.append((self._x(ch), "sign", [_key_token(ch)]))
             elif c in ("meterSig", "mensur"):
                 if _uses(ch):
-                    self.out.append(_time_token(ch))
+                    self.items.append((self._x(ch), "sign", [_time_token(ch)]))
             elif c in ("meterSigGrp",):
-                self.walk(ch, tup, grace)
+                self.walk(ch, tup, grace, ratio)
             elif c in ("multiRest", "mRpt", "mRpt2", "beatRpt", "halfmRpt", "multiRpt", "ligature",
                        "neume", "syllable", "tabGrp", "mSpace"):
                 if c == "mSpace":
                     continue
                 raise Unsupported(c)
-            elif c in ("space", "custos", "dot", "barLine", "artic", "verse", "dir", "label",
-                       "ledgerLines", "accid", "stem", "flag", "dots", "notehead", "keyAccid"):
-                continue
             else:
-                # anything else engraved inside a layer we do not model (e.g. a bracket)
+                # dots, stems, articulations, verses, ... and anything else engraved
+                # inside a layer we do not model (e.g. a bracket)
                 continue
 
     # -- events
+    def _y(self, g: Any) -> None:
+        us = _uses(g)
+        if us:
+            self.ys.append(_use_xy(us[0])[1])
+
+    def _stem(self, g: Any) -> None:
+        """Count the stem `g` draws (its own, not a chord member's), up or down
+        from its heads."""
+        stem = next((s for s in g if s.tag == f"{SVG}g" and _cls0(s) == "stem"), None)
+        heads = [_use_xy(u)[1] for h in g.iter(f"{SVG}g") if _cls0(h) == "notehead" for u in _uses(h)]
+        if stem is None or not heads:
+            return
+        ys = [float(v) for p in stem.iter(f"{SVG}path") for v in re.findall(r"-?[\d.]+", p.get("d") or "")[1::2]]
+        if not ys:
+            return
+        if min(ys) < min(heads) - self.space:
+            self.stems += 1
+        elif max(ys) > max(heads) + self.space:
+            self.stems -= 1
+
+    def _quarters(self, el: Any) -> Fraction:
+        d = el.get("dur")
+        if d not in QUARTERS:
+            raise Unsupported(f"duration {d}")
+        q = add = QUARTERS[d]
+        for _ in range(int(el.get("dots") or 0)):
+            add /= 2
+            q += add
+        return q
+
     def _head_pos(self, note_g: Any) -> int:
+        p = self._head_pos_any(note_g)
+        if p > POS_WINDOW_MAX:
+            raise Unsupported(f"notehead at {p}, above the reading window")
+        return p
+
+    def _head_pos_any(self, note_g: Any) -> int:
         for sub in note_g:
             if sub.tag == f"{SVG}g" and _cls0(sub) == "notehead":
                 us = _uses(sub)
                 if us:
-                    return _pos(_use_xy(us[0])[1], self.bottom, self.space)
+                    y = _use_xy(us[0])[1]
+                    self.ys.append(y)
+                    return _pos(y, self.bottom, self.space)
                 ys = [float(v) for poly in sub.iter(f"{SVG}polygon")
                       for v in (poly.get("points") or "").replace(",", " ").split()[1::2]]
                 if ys:                               # a longa/maxima drawn as polygons
@@ -461,22 +592,41 @@ class _Reader:
             out.append("ferm")
         return out
 
+    def _own_staff(self, el: Any) -> None:
+        n = (el.get("staff") or "").split(" ")[0]
+        if n and self.staff_n and n != self.staff_n:
+            raise Unsupported("a note drawn on another staff")
+
+    def _ottava(self, g: Any) -> list[str]:
+        x = self._x(g)
+        if x is None:
+            return []
+        for o in self.ottavas:
+            if o.x0 - 0.5 * self.space <= x <= o.x1:
+                if o.mark is None:
+                    raise Unsupported("an octave line the vocabulary cannot say")
+                return [o.mark]
+        return []
+
     def note(self, g: Any, tup: str | None, grace: bool) -> None:
         el = self.mei_el(g)
+        self._own_staff(el)
         toks = ["grace"] if (grace or el.get("grace")) else []
         toks += self._accid(g, el) + [f"n.{self._head_pos(g)}"]
-        toks += self._dur(el) + self._tail(g.get("id"), tup, el) + self._lyric(el)
-        self.out += toks
-        self.anchor(g)
+        toks += self._dur(el) + self._tail(g.get("id"), tup, el) + self._ottava(g) + self._lyric(el)
+        self._stem(g)
+        self.put(g, "note", toks)
 
     def chord(self, g: Any, tup: str | None, grace: bool) -> None:
         el = self.mei_el(g)
+        self._own_staff(el)
         notes = [n for n in g if n.tag == f"{SVG}g" and _cls0(n) == "note"]
         if not notes:
             raise Unsupported("empty chord")
         heads = []
         for n in notes:
             nel = self.mei_el(n)
+            self._own_staff(nel)
             heads.append((self._head_pos(n), self._accid(n, nel), n.get("id"), nel))
         heads.sort(key=lambda h: h[0])
         toks = ["grace"] if (grace or el.get("grace")) else []
@@ -492,51 +642,123 @@ class _Reader:
             toks.append("tie")
         if g.get("id") in self.mei.fermata:
             toks.append("ferm")
+        toks += self._ottava(g)
         lyr = self._lyric(el)
         for h in heads:
             lyr = lyr or self._lyric(h[3])
-        self.out += toks + lyr
-        self.anchor(g)
+        self._stem(g)
+        self.put(g, "note", toks + lyr)
 
-    def rest(self, g: Any) -> None:
+    def rest(self, g: Any, ratio: Fraction = Fraction(1), tup: str | None = None) -> None:
         el = self.mei_el(g)
-        if el.get("visible") == "false":
+        if el.get("visible") == "false":             # time passes, nothing is printed
+            self.gap += self._quarters(el) * ratio
             return
-        self.out += ["r"] + self._dur(el)
+        toks = ["r"] + self._dur(el) + ([tup] if tup else [])     # a rest in a triplet is one too (v4)
         if g.get("id") in self.mei.fermata:
-            self.out.append("ferm")
-        self.anchor(g)
+            toks.append("ferm")
+        self._y(g)
+        self.put(g, "rest", toks)
+
+
+LAYER_EVENTS = ("note", "rest", "chord", "mRest")
+
+
+def _voices(readers: list[_Reader], space: float) -> list[str]:
+    """Several voices of one staff joined by `lay`: the voice with its stems up
+    first, then one without stems (whole notes, rests), then stems down; voices
+    alike the higher first. A clef change belongs to the staff: wherever MEI
+    keeps it, it is read in the first voice, before that voice's first event
+    right of it."""
+    if len(readers) == 1:
+        return readers[0].out
+
+    def order(r: _Reader) -> tuple[int, float]:
+        return (0 if r.stems > 0 else 1 if r.stems == 0 else 2,
+                sum(r.ys) / len(r.ys) if r.ys else float("inf"))
+
+    readers = sorted(readers, key=order)
+    top = readers[0]
+    moved = [it for r in readers[1:] for it in r.items if it[1] == "clef"]
+    for r in readers[1:]:
+        r.items = [it for it in r.items if it[1] != "clef"]
+    for x, _, toks in sorted(moved, key=lambda it: it[0] or 0.0):
+        if any(kind == "clef" and t == toks and xx is not None and x is not None and abs(xx - x) < space
+               for xx, kind, t in top.items):
+            continue                                  # drawn for both voices at one place: one clef
+        at = next((k for k, (xx, kind, _) in enumerate(top.items)
+                   if kind in ("note", "rest") and xx is not None and x is not None and xx > x), len(top.items))
+        while at > 0 and top.items[at - 1][1] == "sp":   # before the gap that leads up to that event
+            at -= 1
+        top.items.insert(at, (x, "clef", toks))
+    out: list[str] = []
+    for k, r in enumerate(readers):
+        out += (["lay"] if k else []) + r.out
+    return out
 
 
 def _staff_tokens(staff_g: Any, mei: MeiIndex, bottom: float, space: float,
-                  figures: list[FigColumn] | None = None, top: float | None = None) -> list[str]:
+                  figures: list[FigColumn] | None = None, top: float | None = None,
+                  staff_n: str | None = None, ottavas: list[Ottava] | None = None) -> list[str]:
     layers = [ch for ch in staff_g if ch.tag == f"{SVG}g" and _cls0(ch) == "layer"]
-    sounding = [ly for ly in layers if any(_cls0(e) in ("note", "rest", "chord") for e in ly.iter(f"{SVG}g"))]
-    if len(sounding) > 1:
-        raise Unsupported("two voices on one staff")
-    r = _Reader(mei, bottom, space)
+    sounding = [ly for ly in layers if any(_cls0(e) in LAYER_EVENTS for e in ly.iter(f"{SVG}g"))]
+    head = _Reader(mei, bottom, space, staff_n, ottavas)
+    readers: list[_Reader] = []
+
+    def at(g: Any) -> float | None:
+        xs = _xs(g)
+        return min(xs) if xs else None
+
     for ch in staff_g:
         if ch.tag != f"{SVG}g":
             continue
         c = _cls0(ch)
         if c == "clef":
             if _uses(ch):
-                r.out.append(_clef_token(ch, bottom, space))
+                head.items.append((at(ch), "clef", [_clef_token(ch, bottom, space)]))
         elif c == "keySig":
-            r.out.append(_key_token(ch))
+            head.items.append((at(ch), "sign", [_key_token(ch)]))
         elif c in ("meterSig", "mensur"):
             if _uses(ch):
-                r.out.append(_time_token(ch))
+                head.items.append((at(ch), "sign", [_time_token(ch)]))
         elif c == "meterSigGrp":
             for sub in ch:
                 if sub.tag == f"{SVG}g" and _uses(sub):
-                    r.out.append(_time_token(sub))
-        elif c == "layer":
-            if not sounding or ch is sounding[0]:
-                r.walk(ch)
+                    head.items.append((at(sub), "sign", [_time_token(sub)]))
+        elif c == "layer" and (ch in sounding or not sounding):
+            r = _Reader(mei, bottom, space, staff_n, ottavas)
+            r.walk(ch)
+            if r.items:
+                readers.append(r)
     if figures:
-        r.place_figures(figures, bottom - 4 * space if top is None else top)
-    return r.out
+        if len(readers) > 1:
+            raise Unsupported("figures on a staff of several voices")
+        (readers[0] if readers else head).place_figures(figures, bottom - 4 * space if top is None else top)
+    # a staff's own clef, key or time right of all the bar's notes is a courtesy
+    # sign at the end of a line, for the next bar: read where it stands, last
+    ends = [x for r in readers for x, kind, _ in r.items if x is not None and kind in ("note", "rest")]
+    last = max(ends) if ends else None
+    trail = [it for it in head.items if last is not None and it[0] is not None and it[0] > last]
+    lead = [t for it in head.items if it not in trail for t in it[2]]
+    return lead + (_voices(readers, space) if readers else []) + [t for it in trail for t in it[2]]
+
+
+def _system_ottavas(sys_g: Any, mei: MeiIndex) -> dict[str, list[Ottava]]:
+    """The 8va / 8vb lines drawn in a system, by staff n, each from its sign to
+    the end of its line (Verovio draws a line running on into the next system
+    again there)."""
+    out: dict[str, list[Ottava]] = {}
+    for g in sys_g.iter(f"{SVG}g"):
+        if _cls0(g) != "octave":
+            continue
+        el = mei.by_id.get(g.get("id") or "")
+        xs = _xs(g)
+        if el is None or not xs:
+            continue
+        n = (el.get("staff") or "").split(" ")[0]
+        mark = OTTAVA.get((el.get("dis") or "", el.get("dis.place") or "above"))
+        out.setdefault(n, []).append(Ottava(min(xs), max(xs), mark))
+    return out
 
 
 def _label_text(g: Any) -> str:
@@ -561,9 +783,11 @@ def parse_page(svg_text: str, mei: MeiIndex) -> Page:
         order: list[str] = []
         cells: dict[str, list[list[str] | None]] = {}
         mgeoms: list[MeasureGeom] = []
+        ottavas = _system_ottavas(sys_g, mei)
         for mi, mg in enumerate(measures):
             mx0, mx1 = None, None
             figs = _measure_figures(mg, mei)
+            cross = (mg.get("id") or "") in mei.cross
             for sg in mg:
                 if sg.tag != f"{SVG}g" or _cls0(sg) != "staff":
                     continue
@@ -584,8 +808,12 @@ def parse_page(svg_text: str, mei: MeiIndex) -> Page:
                 try:
                     if n in figs and figs[n] is None:
                         raise Unsupported("figure the vocabulary cannot say")
+                    if cross:
+                        # a note drawn on the other staff of a piano staff: in neither
+                        # staff's reading as printed, so the bar is not trained on
+                        raise Unsupported("cross-staff notes")
                     toks: list[str] | None = _staff_tokens(sg, mei, ys[-1], (ys[-1] - ys[0]) / 4,
-                                                           figs.get(n), ys[0])
+                                                           figs.get(n), ys[0], n, ottavas.get(n))
                 except Unsupported:
                     toks = None
                 cells[n].append(toks)

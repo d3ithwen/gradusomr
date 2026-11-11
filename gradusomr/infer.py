@@ -2,6 +2,7 @@
 
     python -m gradusomr.infer SCORE.pdf --out DIR [--pages 5-10] [--staves 5]
         [--voices Canto Alto Tenore Quinto Basso] [--title "..."] [--ckpt best.pt]
+    python -m gradusomr.infer SONATA.pdf --out DIR --piano      # lector-v4 once trained
 
 1. LAYOUT -- Gradus's own staff and barline detection (the skill's `render`), systems
    fitted to the score's staff pattern (`layout_fit`; `--clean` first for a scan):
@@ -12,6 +13,11 @@
 3. WRITE -- `decode.work_file`: positions through clefs, signature and
    carried accidentals into text2music, one `## n (bars a-b)` block per
    system: the skill's work file, ready for `scripts.omr check / assemble`.
+
+`--piano` reads a grand staff (two staves a system, voices on each; a
+reader from v4 on) and writes a `staves: piano` work file
+(`decode.piano_work_file`); its windows are narrower, a piano bar holding
+more to read than a part's.
 """
 from __future__ import annotations
 
@@ -27,12 +33,13 @@ import numpy as np
 import torch
 
 from gradusomr.data.dataset import ABOVE, MAX_WIDTH, SPACE, below_for, collate, cut
-from gradusomr.decode import SystemRead, work_file
+from gradusomr.decode import SystemRead, piano_work_file, work_file
 from gradusomr.model.lector import Lector, LectorConfig
 from gradusomr.paths import runs_dir, use_gradus
 from gradusomr.vocab import Vocab
 
 READ_WIDTH = 1500          # px of normalized window the reader is given at most
+PIANO_READ_WIDTH = 1100    # a piano staff: denser, so fewer bars a window (training windows hold <= 448 tokens)
 
 
 @dataclass
@@ -127,14 +134,40 @@ def stopped_early(job: Job) -> bool:
     return bool(t) and t[-1] == "bar.end" and n_bars(t) < job.b - job.a + 1
 
 
+def piano_text(blocks: list[SystemRead], title: str, warn: list[str]) -> str:
+    """The piano work file, made to compile. text2music lays each voice on the
+    staff its register suggests, so after a misread clef two voices of one
+    staff can name different clefs at one barline, and the whole piece is
+    refused. Its pitches are absolute, a clef change only says how notes are
+    drawn: such a file is written again without clef changes."""
+    text = piano_work_file(blocks, title, warn)
+    try:
+        use_gradus()
+        from app.music.text2music import Text2MusicError, compile_text  # noqa: PLC0415
+        from scripts.omr import work as wk  # noqa: PLC0415
+    except (ImportError, OSError):
+        return text
+    try:
+        compile_text(wk.assemble(wk.parse_work(text)))
+    except Text2MusicError as e:
+        if "clef" not in str(e):
+            return text
+        warn.append(f"text2music refused a clef change ({str(e)[:160]}): written without clef changes, "
+                    "the notes unchanged")
+        return piano_work_file(blocks, title, [], clef_changes=False)
+    except Exception:  # noqa: BLE001 - Gradus's own checks report the rest
+        return text
+    return text
+
+
 def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.device,
-               log: list[str]) -> list[SystemRead]:
+               log: list[str], read_width: int = READ_WIDTH) -> list[SystemRead]:
     layout = json.loads((layout_dir / "layout.json").read_text(encoding="utf-8"))
     systems = layout["systems"]
     images = [cv2.imread(str(layout_dir / s["image"]), cv2.IMREAD_GRAYSCALE) for s in systems]
     jobs: list[Job] = []
     for si, (s, img) in enumerate(zip(systems, images)):
-        jobs += plan_windows(img, s, si, height=model.cfg.height)
+        jobs += plan_windows(img, s, si, read_width, height=model.cfg.height)
     read(model, vocab, jobs, device)
     # a system whose staves ALL read the same number of barlines, other than the
     # layout's: the layout found a barline that is not there (or missed one) --
@@ -198,12 +231,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--first-bar", type=int, default=1)
     ap.add_argument("--voices", nargs="*")
     ap.add_argument("--title", default="untitled")
-    ap.add_argument("--ckpt", type=Path, default=runs_dir() / "lector-v3" / "best.pt")
+    ap.add_argument("--ckpt", type=Path, help="default lector-v3; with --piano lector-v4 once it is trained")
     ap.add_argument("--skip-layout", action="store_true", help="reuse OUT/layout.json")
     ap.add_argument("--clean", action="store_true",
                     help="a scan: flatten, binarize, deskew and dewarp the pages before layout (gradusomr.scan)")
     ap.add_argument("--device", help="cuda or cpu (default: cuda when available)")
+    ap.add_argument("--piano", action="store_true", help="a piano score: grand staves, a staves: piano work file")
     a = ap.parse_args(argv)
+    if a.ckpt is None:
+        v4 = runs_dir() / "lector-v4" / "best.pt"
+        a.ckpt = v4 if a.piano and v4.exists() else runs_dir() / "lector-v3" / "best.pt"
+    if a.piano and a.staves is None:
+        a.staves = 2
 
     use_gradus()
     from scripts.omr import layout as lay  # noqa: PLC0415 - Gradus's own layout detection
@@ -222,9 +261,11 @@ def main(argv: list[str] | None = None) -> int:
     print(lay.summary(lay.load_layout(a.out)))
     device = torch.device(a.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     model, vocab = load_model(a.ckpt, device)
-    blocks = transcribe(a.out, model, vocab, device, log)
+    if a.piano and "lay" not in vocab.index:
+        log.append(f"{a.ckpt} was not trained on piano staves (no `lay` in its vocabulary): expect one voice a staff")
+    blocks = transcribe(a.out, model, vocab, device, log, PIANO_READ_WIDTH if a.piano else READ_WIDTH)
     warn: list[str] = []
-    text = work_file(blocks, a.voices, a.title, warn)
+    text = piano_text(blocks, a.title, warn) if a.piano else work_file(blocks, a.voices, a.title, warn)
     (a.out / "work.txt").write_text(text, encoding="utf-8", newline="\n")
     (a.out / "lector.json").write_text(json.dumps({"blocks": [b.__dict__ for b in blocks], "log": log,
                                                    "warnings": warn}, ensure_ascii=False, indent=0), encoding="utf-8")

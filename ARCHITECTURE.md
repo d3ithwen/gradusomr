@@ -215,6 +215,141 @@ only the reading was missing.
   a 7 as 7. Both Knüpfer prints need cleaning (pages skewed 0.3°), the
   Hammerschmidt scan straightening (staff lines bowed by up to 20 px).
 
+## Piano (2026-11-10: prepared, v4 not trained yet)
+
+Lector v4 is meant to read a grand staff with the same model: one staff at a
+time, as before, but a staff may now print two or three voices at once
+(stems up and down) and chords. Gradus takes piano already (text2music
+`staves: piano`, voices `RH RH2 … LH LH2 …`); only the reading was missing.
+
+- **Tokens.** A bar reads voice by voice, joined by `lay`: stems up first,
+  then voices without stems, then stems down (the order a pianist names
+  them, highest first). `sp d.V [dot] [tup3]` is the stretch a voice is
+  silent without a printed rest (MEI's invisible space). A note under an
+  8va/8vb line carries `o.8va`/`o.8vb` after it; its position is where it
+  is printed. A clef change belongs to the staff and is read in the first
+  voice. Four tokens (`lay sp o.8va o.8vb`), appended to v3's vocabulary.
+  Two label changes from v4 on, for every new shard: a rest in a triplet
+  carries `tup3`, and a clef, key or time sign printed after the bar's last
+  note (a courtesy sign at a line's end) is read last, after every voice
+  (before, first). The old shards keep the old order.
+- **Training pages.** Two sources, both engraved through `engrave(piano=True)`
+  (no words, no figures, DCML's harmony labels removed, the brace labelled
+  now and then, barlines through the system 90 % of the time):
+  - `piano`: procedural grand-staff scores (`corpus/piano.py`): melody,
+    thirds and sixths, block chords, octaves, runs, arpeggios and triplets
+    over Alberti, broken-chord, oom-pah, octave and walking basses; a second
+    voice that enters late or stops early; 8va/8vb lines; the bass in the
+    treble clef; every key to seven accidentals, simple and compound meters, ties over
+    the barline, graces, whole-bar rests, repeats, a key change; and what a
+    reader must look past (dynamics, hairpins, slurs, pedal, fingering,
+    ornaments, arpeggio signs, a tempo word). Shard `p1`: 6000 scores.
+  - `mozart`: the DCML Annotated Mozart Sonatas as Gradus keeps them
+    (MusicXML through Verovio's import), 48 movements, 8 engravings each
+    (shard `mozart`). Five are held out for evaluation (`mozart_test`:
+    K282-1, K331-3, K457-1, K545-1, K570-2). CC BY-NC-SA.
+- **Labels.** `svglabels` walks each layer of the staff in the bar (an empty
+  one left out). A measure with a note drawn on the other
+  staff (cross-staff) is masked, as is one with a notehead more than 4.5
+  spaces over the top line (outside the window, `POS_WINDOW_MAX`).
+  Verovio 6.4.1 draws a double sharp as E269 (E265 is its triple sharp), so
+  that glyph reads `acc.ss`; the generator prints double sharps as `x`.
+- **Decoding** (`decode.piano_work_file`). Each staff gets as many voices as
+  it prints at once anywhere (at most 3, text2music's limit), each written
+  in every system block; a voice silent in a bar rests there (text2music
+  hides a rest under another voice of its staff). The clef and signature
+  are the staff's: read in its first voice, they hold for every voice from
+  the onset where they stand. text2music changes them only at a barline, so
+  a change read inside a bar is said at the next one, and a clef waits while
+  the bar begins with a hold. A printed accidental holds to the barline on
+  its line or space in every voice of the staff, so the notes are spelled in
+  the order they sound, all voices together. text2music holds no tie over a
+  repeat sign or double bar, or into a bar that changes the key or meter at
+  its barline; there the note is written again. A repeat that opens is
+  written `| |:` (Gradus's checks take `|:` alone for no barline).
+  text2music has no 64th note: one is written as a 32nd, the time taken from
+  the nearest note that can give it, and a run of 64ths that no note can make
+  room for goes as pairs of 64ths written as one 32nd (one note lost, with a
+  warning).
+- **Which staff a voice sits on is text2music's guess.** `staves: piano` has
+  no way to say it: text2music lays each voice on the treble or bass staff
+  by its median register (a silent voice counting as middle C), so a left
+  hand that plays around middle C (K545's Alberti bass) can share the treble
+  staff with the right hand. Two guards: a second or third voice that never
+  sounds in the piece is left out, and when text2music refuses the piece
+  because two voices of one staff name different clefs at one barline (after
+  a misread clef), `infer.piano_text` writes it again without clef changes.
+  text2music's pitches are absolute, so the notes stay the same; only the
+  drawing loses its clef changes. The real fix is in Gradus: let a piano
+  voice name its staff (RH/LH).
+- **Training** (`train --mix piano=0.45 mozart=0.2`): windows are drawn so
+  each named source gets its share, the others share the rest by their
+  number of systems; validation draws its windows the same way and reports
+  the music SER per source. The CTC head expects one symbol per printed
+  event left to right; on a piano staff that is the first voice only (the
+  others follow in the tokens, not on the page) and the first notehead of a
+  chord (`dataset.ctc_keep`). v4 starts from v3's weights.
+- **Reading** (`infer --piano`): two staves per system; windows at most
+  1100 px wide instead of 1500, since a piano bar holds more tokens (a
+  training window holds at most 448).
+- **Staves** (`layout_fit.find_staves`). Gradus's layout refuses a group of
+  more than five line-like rows ("6 line(s) ... not a five-line staff"),
+  and on a piano page the long flat beams of an Alberti bass or a row of
+  ledger lines join the staff that way: K545 lost staves on four of its
+  five pages, and grouping by count then paired a treble staff with the
+  next system's. From such a group the five evenly spaced rows that ink the
+  page widest are taken. `evaluate --piano` lays out the pages as `infer`
+  does (`layout_fit`, staves fitted to the grand staff's pattern), not with
+  Gradus's grouping as the SEILS figures. Gradus's barlines still take a stem
+  through a whole staff for a barline now and then (a 3-bar system found
+  with 4 or 5 bars): that only moves where a reading window is cut.
+- **Scoring** (`notematch`, `evaluate --piano`). Gradus's `compare` pairs
+  voices, and a reading may split them differently from the edition (which
+  notes are RH2, where a voice pauses). So every note of the whole score
+  counts: notes come from Verovio's timemap with their measure, the measures
+  of reading and source are aligned in order (dynamic programming), and a
+  note is right by its offset in its measure and its MIDI pitch, `exact`
+  also by its length. Grace notes, arpeggio signs (they roll the onsets),
+  repeats and MusicXML's `<expansion>` (they double the notes) are removed
+  first. Verovio 6.4.1 crashes on a timemap with an unpaired repeat or an
+  id that points at a removed note, so those are cleaned too.
+- **Upper bound** (gold labels through the whole chain: tokens → work file →
+  text2music → notes against the source): procedural scores 0-59, 99.2 %
+  exact (the rest are in masked cells; 0-19 alone 100 %); ten Mozart
+  training movements, all compile, 95.9-99.9 % each, about 98 % in all; the
+  five held-out movements 98.1 % (6942 / 7077), K545-1 99.9 %. What is lost:
+  64ths, a mid-bar clef read in a later voice (placed by that voice's
+  onset), and the masked cells.
+- **A misread bar must still compile.** text2music refuses a whole piece for
+  one bar that does not fill its meter, and its shortest value is a 32nd. So
+  `fit_bar` cuts a voice's bar back until what is missing is a length rests
+  can say (two triplet 16ths and a plain 32nd leave 1/24 of a quarter, which
+  none can), `rest_values` has a 32nd rest, and where the voice-bars of a
+  section are split evenly between two lengths the time sign decides. Before
+  these, four of the five held-out movements read by the smoke model were
+  refused outright. The vocal path decodes v3's SEILS readings exactly as
+  before (23358 / 23460).
+- **Smoke-tested** (2026-11-10, nothing trained for real): `smoke-v4`, 300
+  steps from v3 on v1 + v2 + v3 + a small fresh piano shard (`smoke_p4`:
+  200 procedural scores, 8 Mozart movements x 2), mix as planned. Grown
+  vocabulary 257 → 261 ids, every old id kept; validation music SER on the
+  piano windows 16.6 % at step 150, 10.7 % at step 300, the old sources at
+  0.1-1.8 %; about 22 windows/s at step 200, as v3 at the same point. End to
+  end on the five held-out movements (`evaluate --piano`): all compile,
+  **70.0 % of 7077 notes exact** (recall 72.4 %, precision 74.6 %), K545-1
+  93.3 %, K282-1 51 %. `infer --piano --clean` on
+  a real plate engraving (Prinsessan Eugénie's *Sorgmarsch*, Levande
+  Musikarv, pp. 3-4): 6 systems, 28 bars found, key, meter, double bar and
+  most of the left hand read sensibly. v4 itself (30000 steps) is the
+  chain's to train: about 3.5-4.5 h, after about an hour of shard builds.
+- **Known limits.** An upbeat is written as a whole bar (its notes on the
+  downbeat, a rest after them): text2music has `pickup:`, the decoder (vocal
+  too) does not write it yet. Cross-staff notes are not read (their bars are
+  masked in training). The old shards read a courtesy sign first, the new
+  ones last. Validation holds about 2 % of the systems by piece hash, so the
+  Mozart group may have only one movement there or none; the held-out five
+  are the measure.
+
 ## Measures
 
 - `train.py` evaluates greedy decoding of 600 fixed validation windows
@@ -511,9 +646,8 @@ decoder had to fill or cut, which is where a misread hides.
   edition would need a fix there, in Gradus, not here.
 - A learned layout model if fitted systems + `scan.py` still fail on a scan
   (so far they have not).
-- Keyboard scores need a polyphonic staff reader (two voices per staff,
-  chords): a different model.
-- Incipits, mensural notation, keyboard scores: out of scope, as in the skill.
+- Incipits, mensural notation: out of scope, as in the skill. (Keyboard
+  scores were too; Lector v4 reads them with the same model, see Piano.)
 - Figured bass: continuation lines (a figure held over the next notes) and
   figures over a rest are not read.
 - Lector stops reading at a final double bar in mid-system: every training
@@ -529,3 +663,7 @@ decoder had to fill or cut, which is where a misread hides.
   resting staves (Knüpfer's opening Sonata: Vn 1, Vn 2, B.c. only) comes out
   scrambled there (not a figure problem). `collection plan` takes a change
   of staff count for a new piece or part instead; not tried on this print.
+- Piano (v4, prepared, not trained): cross-staff notes (masked in training),
+  figures in a piano score, 64th notes (text2music has none), the old
+  shards' sign order (above). `collection` and the GUI still take vocal
+  parts only; `infer --piano` is the way in.

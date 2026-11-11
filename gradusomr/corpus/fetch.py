@@ -10,8 +10,12 @@ data is the music Gradus holds) and stores the raw files under
 - seils      SEILS (Il Lauro Secco), MEI from GitHub -- HELD OUT as the test set:
              it holds Marenzio's *Mentre l'aura spiro*, the omr skill's blind test
 - palestrina the music21 corpus (John Miller / Bret Aarden), **kern, local
+- mozart     the Annotated Mozart Sonatas (DCML), MusicXML as Gradus keeps them
+             (`server/datasets/files/mozart_dcml`): the piano corpus. Five
+             movements are held out as `mozart_test` (MOZART_TEST), the piano
+             reader's end-to-end test
 
-    python -m gradusomr.corpus.fetch [jrp crim seils palestrina]
+    python -m gradusomr.corpus.fetch [jrp crim seils palestrina mozart]
 
 Idempotent: a file already present (and matching its pin) is not fetched again.
 """
@@ -121,7 +125,29 @@ def fetch_palestrina(out: Path) -> int:
     return n
 
 
-FETCHERS = {"jrp": fetch_jrp, "crim": fetch_crim, "seils": fetch_seils, "palestrina": fetch_palestrina}
+# held out from training: slow and fast, ornate and plain, major and minor
+MOZART_TEST = ("K282-1", "K331-3", "K457-1", "K545-1", "K570-2")
+
+
+def fetch_mozart(out: Path) -> int:
+    """Gradus's own copy (the dataset's local source); the held-out movements
+    go to a sibling folder, `mozart_test`."""
+    m = _manifest("mozart_dcml")
+    src = gradus_server() / m["source"]["root"]
+    test = out.parent / "mozart_test"
+    test.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for pat in m["source"].get("include", ["*"]):
+        for p in sorted(src.glob(pat)):
+            dest = (test if p.stem in MOZART_TEST else out) / p.name
+            if not dest.exists() or dest.read_bytes() != p.read_bytes():
+                shutil.copyfile(p, dest)
+            n += 1
+    return n
+
+
+FETCHERS = {"jrp": fetch_jrp, "crim": fetch_crim, "seils": fetch_seils, "palestrina": fetch_palestrina,
+            "mozart": fetch_mozart}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -2,6 +2,7 @@
 
     python -m gradusomr.train --run lector-v1 --shards v1 [--steps 200000]
     python -m gradusomr.train --run lector-v1 --resume          # continue a run
+    python -m gradusomr.train --run lector-v4 --shards v3 p1 mozart --init <v3>/best.pt         --vocab <v3>/vocab.json --mix piano=0.45 mozart=0.2           # a share of the windows per source
 
 The run folder (`<data>/runs/<run>/`) holds the vocabulary, the compact
 indices, `metrics.jsonl`, `last.pt` and `best.pt` (lowest music SER on the
@@ -10,6 +11,8 @@ fixed validation windows).
 Metrics, all on greedy decoding of whole windows: SER = token edit distance /
 reference length over every token; music SER over the non-lyric tokens;
 lyric CER over the lyric characters; exact = windows read without one error.
+With several sources, music SER is also given per source (`groups`), so a
+run that learns a new kind of staff can be watched for forgetting the old.
 """
 from __future__ import annotations
 
@@ -37,7 +40,9 @@ from gradusomr.data.dataset import (
     build_index,
     collate,
     fixed_windows,
+    group_of,
     make_vocab,
+    mix_weights,
 )
 from gradusomr.model.lector import Lector, LectorConfig
 from gradusomr.paths import runs_dir, shards_dir
@@ -96,6 +101,7 @@ def evaluate(model: Lector, ds: WindowDataset, windows: list, device: torch.devi
     v = ds.vocab
     err = ref = merr = mref = cerr = cref = exact = 0
     samples = []
+    per: dict[str, list[int]] = {}            # source -> [music errors, music reference]
     order = list(range(len(windows)))
     with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
         for k in range(0, len(order), bs):
@@ -115,11 +121,28 @@ def evaluate(model: Lector, ds: WindowDataset, windows: list, device: torch.devi
                 cerr += Levenshtein.distance(hc, gc)
                 cref += len(gc)
                 exact += e == 0
+                g = per.setdefault(group_of(ds.systems[it["window"].sys].piece), [0, 0])
+                g[0] += Levenshtein.distance(hm, gm)
+                g[1] += len(gm)
                 if len(samples) < 3 and e:
                     samples.append({"gold": " ".join(gold[:60]), "hyp": " ".join(hyp[:60])})
     model.train()
-    return {"ser": err / max(1, ref), "music_ser": merr / max(1, mref), "lyric_cer": cerr / max(1, cref),
-            "exact": exact / max(1, len(windows)), "samples": samples}
+    out = {"ser": err / max(1, ref), "music_ser": merr / max(1, mref), "lyric_cer": cerr / max(1, cref),
+           "exact": exact / max(1, len(windows)), "samples": samples}
+    if len(per) > 1:
+        out["groups"] = {g: round(e / max(1, r), 4) for g, (e, r) in sorted(per.items())}
+    return out
+
+
+def parse_mix(items: list[str]) -> dict[str, float]:
+    """['piano=0.45', 'mozart=0.2'] -> {'piano': 0.45, 'mozart': 0.2}"""
+    out = {}
+    for it in items:
+        g, _, w = it.partition("=")
+        out[g] = float(w)
+    if sum(out.values()) > 1.0 + 1e-9:
+        raise SystemExit(f"--mix shares add up to {sum(out.values())}, more than 1")
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -139,7 +162,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--eval-every", type=int, default=3000)
     ap.add_argument("--eval-windows", type=int, default=600)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mix", nargs="*", default=[],
+                    help="share of the windows per source, e.g. piano=0.45 mozart=0.2 (the rest share what is left)")
     a = ap.parse_args(argv)
+    mix = parse_mix(a.mix)
 
     run = runs_dir() / a.run
     run.mkdir(parents=True, exist_ok=True)
@@ -185,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
         p = (s - a.warmup) / max(1, a.steps - a.warmup)
         return a.lr * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * min(1.0, p))))
 
-    val_windows = fixed_windows(val_ds.systems, a.eval_windows, seed=7) if val_ds.systems else []
+    val_windows = fixed_windows(val_ds.systems, a.eval_windows, seed=7,
+                                weights=mix_weights(val_ds.systems, mix)) if val_ds.systems else []
     (run / "config.json").write_text(json.dumps({"args": vars(a), "model": asdict(cfg)}, indent=1, default=str), encoding="utf-8")
     log = open(run / "metrics.jsonl", "a", encoding="utf-8")
     model.train()
@@ -194,7 +221,14 @@ def main(argv: list[str] | None = None) -> int:
     run_loss = run_ctc = 0.0
     # one endless sampler and one set of workers for the whole run (re-spawning
     # Windows workers, each unpickling the index, costs ~a minute per epoch)
-    sampler = WindowSampler(train_ds.systems, a.budget, epoch_windows=20000, seed=a.seed, endless=True, epoch=epoch)
+    weights = mix_weights(train_ds.systems, mix)
+    if weights:
+        share: dict[str, float] = {}
+        for r, w in zip(train_ds.systems, weights):
+            share[group_of(r.piece)] = share.get(group_of(r.piece), 0.0) + w
+        print("mix: " + ", ".join(f"{g} {v:.0%}" for g, v in sorted(share.items())))
+    sampler = WindowSampler(train_ds.systems, a.budget, epoch_windows=20000, seed=a.seed, endless=True, epoch=epoch,
+                            weights=weights)
     dl = DataLoader(train_ds, batch_sampler=None, sampler=sampler, batch_size=None,
                     collate_fn=partial(collate, pad=vocab.pad), num_workers=a.workers,
                     persistent_workers=False, prefetch_factor=4 if a.workers else None, pin_memory=True)

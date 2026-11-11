@@ -24,15 +24,18 @@ overrides).
 ## Commands (with the venv's python)
 
 ```
-python -m gradusomr.corpus.fetch                  # JRP, CRIM, SEILS, Palestrina (pinned, as Gradus ingests them)
+python -m gradusomr.corpus.fetch                  # JRP, CRIM, SEILS, Palestrina, Mozart (pinned, as Gradus ingests them)
 python -m gradusomr.corpus.lyrics                 # syllable bank for textless voices
 python -m gradusomr.render.build --name v1 --variants 2            # corpora -> shards
 python -m gradusomr.render.build --name v2 --sources synth --synth-count 6000
 python -m gradusomr.train --run lector-v1 --shards v1              # train (resume: --resume)
 python -m gradusomr.chain --wait <pid> ...                       # the plan unattended: v1 -> eval -> v2 -> eval
+python -m gradusomr.chain --dry-run                                # which steps are done, which would run
 python -m gradusomr.evaluate --ckpt <data>\runs\lector-v1\best.pt --source seils   # end to end, held out
+python -m gradusomr.evaluate --ckpt <data>\runs\lector-v4\best.pt --source mozart_test --piano   # piano, note by note
 python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --staves 5 --voices Canto Alto Tenore Quinto Basso
 python -m gradusomr.infer SCAN.pdf --out scratch\omr\scan --pages 2-4 --staves 5 --clean   # a scan: clean the pages first
+python -m gradusomr.infer SONATA.pdf --out scratch\omr\sonata --pages 3-9 --piano --clean   # a grand staff (lector-v4 once trained)
 python -m gradusomr.collection plan MASS.pdf --out scans\out\mass --title "Missa …" --composer "…"   # a whole print
 python -m gradusomr.collection build scans\out\mass                # after reviewing plan.json
 python -m gradusomr.gui                                            # the same in a window (or gui.cmd)
@@ -44,6 +47,26 @@ own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`). It reads
 with `lector-v3` by default (it also reads figured bass; `--ckpt` for another run). Give `--staves` (staves per system): systems are
 fitted to that pattern, so a staff the layout cannot see is put back in its
 place. Real PDFs go in `scans/` (git-ignored).
+
+### Piano (v4: prepared 2026-11-10, not trained yet)
+
+Everything for a reader of grand staves is in place; the training is the
+chain's last steps (`chain --dry-run` lists them):
+
+```
+python -m gradusomr.corpus.fetch mozart                                    # the DCML Mozart sonatas (5 movements held out)
+python -m gradusomr.render.build --name p1 --sources piano --synth-count 6000 --workers 12
+python -m gradusomr.render.build --name mozart --sources mozart --variants 8 --workers 12
+python -m gradusomr.train --run lector-v4 --shards v1 v2 v3 p1 mozart --workers 5 --lr 2e-4 --warmup 1000 ^
+    --budget 6272000 --steps 30000 --mix piano=0.45 mozart=0.2 ^
+    --init <data>\runs\lector-v3\best.pt --vocab <data>\runs\lector-v3\vocab.json
+python -m gradusomr.chain                                                  # or all of it, unattended (skips what is done)
+```
+
+Then `infer --piano` writes a `staves: piano` work file (RH, RH2, LH, ...) for
+Gradus's own check, assemble and compare; it reads with `lector-v4` once that
+run has a `best.pt` (until then v3, one voice a staff). Design, the label
+grammar, the smoke-test figures and what is lost: ARCHITECTURE.md, "Piano".
 
 A whole print (a mass, a book of madrigals) goes through `collection`:
 
@@ -136,14 +159,15 @@ page answers only on 127.0.0.1 and only to itself.
 | `gradusomr/data/dataset.py` | windows, crops, augmentation, batching |
 | `gradusomr/model/lector.py` | the network |
 | `gradusomr/train.py` | training + validation metrics |
-| `gradusomr/decode.py` | tokens -> work file (clefs, signature, carried accidentals, ties, lyrics) |
+| `gradusomr/decode.py` | tokens -> work file (clefs, signature, carried accidentals, ties, lyrics; piano: `piano_work_file`) |
 | `gradusomr/infer.py` | PDF/images -> work file |
 | `gradusomr/layout_fit.py` | Gradus's staff/barline detection, systems fitted to the score's staff pattern |
 | `gradusomr/scan.py` | `--clean`: flatten, binarize, deskew, dewarp a scanned page |
 | `gradusomr/collection.py` | a whole print: pieces proposed (page map), read, built for import as one collection |
 | `gradusomr/review.py` | proofreading system by system: flags, the original of each system, marks written into builds |
 | `gradusomr/gui/` | the local GUI over `collection` (standard-library server + one page) |
-| `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` |
+| `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` (piano: `notematch`) |
+| `gradusomr/notematch.py` | piano scoring: every note by its offset in the bar and pitch, measures aligned |
 | `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |
 
 ## Data licences

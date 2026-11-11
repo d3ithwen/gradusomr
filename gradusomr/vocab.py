@@ -24,9 +24,24 @@ over, one `fb` per figure column, left to right:
 
 `f./` goes down a row; `f.0`..`f.9` are digits, `f.s f.f f.n` a sharp, flat
 or natural where it is printed (before or after the number), `f.+` a plus or
-the stroke through a raised figure. A rest is `r d.V [dot]*` (or `r.bar` for a whole-bar rest). Staff
+the stroke through a raised figure. A rest is `r d.V [dot]* [tup3]` (or `r.bar` for a whole-bar rest;
+`tup3` on a rest from v4). Staff
 signs: `clef.<shape><line>[v|^]`, `key.<n><s|f>`, `time.<sign>`. Every bar
 ends with its barline: `bar`, `bar.dbl`, `bar.end`, `bar.rptend`, ...
+
+A piano staff (from v4) may print two or three voices at once, stems up and
+down. A bar then reads voice by voice, the highest first, joined by `lay`:
+
+    n.9 d.2 n.8 d.2 lay sp d.4 n.4 d.4 n.3 d.2 bar
+
+`sp d.V [dot] [tup3]` is the stretch of the bar a voice is silent without a
+printed rest (MEI's invisible space), measured against the voice above it;
+a voice that stops before the barline just ends. A clef change in the bar
+belongs to the staff: it is read in the first voice, where it stands. A
+note under an 8va (8vb) line carries `o.8va` (`o.8vb`); its position is
+where it is printed. A clef, key or time sign printed after a bar's last
+note (a courtesy sign at the end of a line, for the next bar) is read last,
+after every voice (v4; earlier labels read it first).
 
 Fixed tokens are listed here; `time.*` signs and lyric characters `c.*` are
 collected from the rendered data (`build_vocab`) and saved with each run.
@@ -48,6 +63,9 @@ CLEF_SHAPES = ["G", "F", "C"]
 BARS = ["bar", "bar.dbl", "bar.end", "bar.rptend", "bar.rptstart", "bar.rptboth"]
 MARKS = ["dot", "tup3", "tup", "tie", "ferm", "grace", "ch", "r", "r.bar", "ly", "ly.-", "ly.|"]
 FIGURES = ["fb", "f./", "f.+", "f.s", "f.f", "f.n"] + [f"f.{d}" for d in range(10)]
+PIANO = ["lay", "sp", "o.8va", "o.8vb"]
+# a notehead above this position is outside the reading window (5 spaces over the top line)
+POS_WINDOW_MAX = 17
 
 
 def fixed_tokens() -> list[str]:
@@ -60,6 +78,7 @@ def fixed_tokens() -> list[str]:
     out += BARS + MARKS
     out += ["time.?", "c.?"]
     out += FIGURES
+    out += PIANO
     return out
 
 

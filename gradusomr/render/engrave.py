@@ -10,6 +10,9 @@ reader has to cope with:
 - Mensurstriche (barlines between the staves only), dashed barlines
 - voice labels printed, abbreviated, renamed or absent; lyrics kept or dropped
 - a figured bass over or under the lowest staff (`corpus/figures.py`), when asked
+- a piano score (`piano=True`) keeps its clefs and clef changes, has no words
+  and no figures, perhaps "Piano" before its brace, and loses any analysis
+  printed in it (DCML's Roman numerals under the bass)
 - music font (Leipzig, Bravura, Leland, Gootville), lyric typeface and size,
   line/stem/barline weights, note spacing, staff and system distances,
   page width (bars per system)
@@ -49,6 +52,9 @@ NAMES = [["Cantus", "Altus", "Tenor", "Bassus", "Quintus", "Sextus"],
          ["Soprano", "Alto", "Tenor", "Bass", "Quintus", "Sextus"],
          ["S", "A", "T", "B", "Q", "6"]]
 STEP = {c: i for i, c in enumerate("cdefgab")}
+PIANO_TRANSPOSE = [("", 0.75), ("-M2", 0.05), ("M2", 0.05), ("-m3", 0.04), ("m3", 0.03), ("P4", 0.03),
+                   ("-P4", 0.03), ("-m2", 0.02)]
+PIANO_LABELS = ["Piano", "PIANO.", "Pianoforte", "Klavier", "Piano."]
 
 # clef -> diatonic number of its bottom line (sounding), c4 = 28
 CLEFS = {"G2": 30, "G2v": 23, "G1": 32, "F4": 18, "F3": 20, "F5": 16,
@@ -180,11 +186,41 @@ def figured_staves(root: Any) -> set[str]:
     return {h.get("staff") for h in root.iter(f"{MEI}harm") if next(h.iter(f"{MEI}fb"), None) is not None}
 
 
+def mutate_piano(root: Any, rng: random.Random) -> dict[str, Any]:
+    """A piano score as an edition prints it: clefs and clef changes as written,
+    no words, no analysis (DCML's harmony labels are `harm` text under the bass),
+    the brace labelled now and then."""
+    meta: dict[str, Any] = {"piano": True, "lyrics": False}
+    for el in list(root.iter(f"{MEI}harm", f"{MEI}verse")):
+        el.getparent().remove(el)
+    for sd in root.iter(f"{MEI}staffDef"):
+        sd.attrib.pop("label", None)
+        sd.attrib.pop("label.abbr", None)
+        for lab in sd.findall(f"{MEI}label") + sd.findall(f"{MEI}labelAbbr"):
+            sd.remove(lab)
+    groups = list(root.iter(f"{MEI}staffGrp"))
+    for g in groups:
+        for lab in g.findall(f"{MEI}label") + g.findall(f"{MEI}labelAbbr"):
+            g.remove(lab)
+    if groups and rng.random() < 0.25:
+        lab = etree.Element(f"{MEI}label")
+        lab.text = rng.choice(PIANO_LABELS)
+        groups[0].insert(0, lab)
+        meta["label"] = lab.text
+    for g in groups:
+        if rng.random() < 0.9:
+            g.set("bar.thru", "true")
+    return meta
+
+
 def mutate(mei_text: str, rng: random.Random, transpose: str,
-           barlines: str | None = None, figures: float = 0.0) -> tuple[str, str, dict[str, Any]]:
+           barlines: str | None = None, figures: float = 0.0, piano: bool = False) -> tuple[str, str, dict[str, Any]]:
     """`barlines='single'` keeps plain barlines (no Mensurstriche, no dashes);
     `figures` is the chance a piece without figures gets a figured bass."""
     root = etree.fromstring(mei_text.encode("utf-8"), etree.XMLParser(recover=True, huge_tree=True))
+    if piano:
+        meta = mutate_piano(root, rng)              # edits the tree: before it is written out
+        return etree.tostring(root, encoding="unicode"), "piano", meta
     meta: dict[str, Any] = {}
     # a textless piece gets an underlay most of the time (editions print text)
     if next(root.iter(f"{MEI}syl"), None) is None and rng.random() < 0.65:
@@ -413,12 +449,19 @@ def rasterize(svg_text: str, width_px: int, face: str) -> np.ndarray:
 
 def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pages: int = 50,
             transpose: str | None = None, barlines: str | None = None, space_px: float | None = None,
-            figures: float = 0.0) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
+            figures: float = 0.0, piano: bool = False) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
     """Pages of one variant of one piece: (raster, labels, pixels per SVG unit).
     `transpose` overrides the random choice ('' = as written); `barlines='single'`
-    forces plain barlines; `space_px` fixes the raster scale (about 20 = a 300-dpi scan)."""
+    forces plain barlines; `space_px` fixes the raster scale (about 20 = a 300-dpi scan);
+    `piano` engraves a piano score (`mutate_piano`)."""
     mei_text = mei_text or load_mei(path)
     variant = random_variant(rng)
+    if piano:
+        variant.transpose = _pick(rng, PIANO_TRANSPOSE)
+        variant.options.pop("transpose", None)
+        if variant.transpose:
+            variant.options["transpose"] = variant.transpose
+        variant.options["spacingStaff"] = rng.randint(6, 13)
     if space_px:
         # a scan: fixed scale, and the last system justified like the others
         # (Gradus's layout needs staff lines across 40 % of the page)
@@ -429,7 +472,7 @@ def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pag
         variant.options.pop("transpose", None)
         if transpose:
             variant.options["transpose"] = transpose
-    mutated, mode, meta = mutate(mei_text, rng, variant.transpose, barlines, figures)
+    mutated, mode, meta = mutate(mei_text, rng, variant.transpose, barlines, figures, piano)
     variant.clef_mode = mode
     svgs, mei = render_pages(mutated, variant, max_pages, rng)
     # figures as an edition sets them: a random size per edition (drawn only

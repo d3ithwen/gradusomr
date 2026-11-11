@@ -16,6 +16,12 @@ slot no staff fills is put back at its place in the pattern -- its voice is
 read there like any other; Lector reads staff lines broken by a watermark
 well. Everything else is Gradus's own code: staff lines, barlines (from the
 staves found, not the put-back ones), crops and the layout.json it writes.
+
+One exception, for piano scores (`find_staves`): Gradus's layout refuses a
+group of more than five line-like rows, and on a piano page the long flat
+beams of an Alberti bass or a row of ledger lines run close enough to the
+staff to join it. The five evenly spaced rows that ink the page widest are
+taken from such a group.
 """
 from __future__ import annotations
 
@@ -34,6 +40,49 @@ STRETCH = 0.15    # how much an engraver's staff spacing varies from system to s
 COMB = 2.0        # credit for an empty slot where five lines ARE printed (a staff the layout refused)
 SAMPLE = 8        # pages a staff pattern is judged on
 READ_BELOW = 10.0  # spaces kept below a system's lowest staff: Lector's window reaches 9.7 (figured bass)
+
+
+def _row_fill(ink: np.ndarray, y: float) -> float:
+    yi = int(round(y))
+    return float(ink[max(0, yi - 1):yi + 2].any(axis=0).mean())
+
+
+def find_staves(lay: Any, ink: np.ndarray) -> tuple[list[Any], list[str]]:
+    """Gradus's five-line staves, and a staff recovered from each group of
+    more than five rows: the five evenly spaced rows (at the page's line
+    spacing) that ink the page widest -- a staff line runs the system's
+    width, a beam or a ledger line does not."""
+    staves, notes = lay.find_staves(ink)
+    lines = lay.staff_line_rows(ink)
+    if len(lines) < 6:
+        return staves, notes
+    space = float(np.median([s.space for s in staves])) if staves else float(np.median(np.diff(lines)))
+    groups: list[list[float]] = [[lines[0]]]
+    for a, b in zip(lines, lines[1:]):
+        if b - a <= lay.STAFF_GAP * float(np.median(np.diff(lines))):
+            groups[-1].append(b)
+        else:
+            groups.append([b])
+    for g in groups:
+        if len(g) <= 5 or len(g) > 12:
+            continue
+        best: tuple[float, tuple[float, ...]] | None = None
+        for five in itertools.combinations(g, 5):
+            gaps = np.diff(five)
+            if np.abs(gaps - gaps.mean()).max() > 0.15 * gaps.mean() or abs(gaps.mean() - space) > 0.15 * space:
+                continue
+            fill = min(_row_fill(ink, y) for y in five)
+            if best is None or fill > best[0]:
+                best = (fill, five)
+        if best is None:
+            continue
+        five = list(best[1])
+        x0, x1 = lay._extent(ink, five)
+        staves.append(lay.Staff(five[0], five[-1], (five[-1] - five[0]) / 4, x0, x1))
+        notes = [n for n in notes if not n.startswith(f"{len(g)} line(s) at y={g[0]:.0f} skipped")]
+        notes.append(f"{len(g)} line(s) at y={g[0]:.0f}: the staff in them taken, the rest beams or ledger lines")
+    staves.sort(key=lambda s: s.top)
+    return staves, notes
 
 
 @dataclass
@@ -335,7 +384,7 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
         ov.save(out / ov_name)
         overviews.append(ov_name)
         ink = np.asarray(img) < lay.INK
-        every, page_notes = lay.find_staves(ink)
+        every, page_notes = find_staves(lay, ink)
         staves = [s for s in every if keep(page_no, s)] if keep is not None else every
         notes += [f"page {page_no}: {x}" for x in page_notes]
         if not staves:
