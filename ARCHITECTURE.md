@@ -215,9 +215,9 @@ only the reading was missing.
   a 7 as 7. Both Knüpfer prints need cleaning (pages skewed 0.3°), the
   Hammerschmidt scan straightening (staff lines bowed by up to 20 px).
 
-## Piano (2026-11-10: prepared, v4 not trained yet)
+## Piano (2026-11-10/11: Lector v4)
 
-Lector v4 is meant to read a grand staff with the same model: one staff at a
+Lector v4 reads a grand staff with the same model: one staff at a
 time, as before, but a staff may now print two or three voices at once
 (stems up and down) and chords. Gradus takes piano already (text2music
 `staves: piano`, voices `RH RH2 … LH LH2 …`); only the reading was missing.
@@ -340,8 +340,31 @@ time, as before, but a staff may now print two or three voices at once
   93.3 %, K282-1 51 %. `infer --piano --clean` on
   a real plate engraving (Prinsessan Eugénie's *Sorgmarsch*, Levande
   Musikarv, pp. 3-4): 6 systems, 28 bars found, key, meter, double bar and
-  most of the left hand read sensibly. v4 itself (30000 steps) is the
-  chain's to train: about 3.5-4.5 h, after about an hour of shard builds.
+  most of the left hand read sensibly.
+- **Built and trained** (2026-11-11, `chain`): shards `p1` (6000 procedural
+  scores, 14 min) and `mozart` (48 movements x 8, 4 min); lector-v4 30000
+  steps from v3 on v1 + v2 + v3 + p1 + mozart, mix piano 45 % / Mozart 20 %,
+  about 4 h 20 min of training. The Claude desktop app updated itself at
+  step 6800 and ended the run with everything it had started; it resumed
+  from step 6000, started through Explorer this time (`chain.cmd`). best.pt =
+  step 27000: validation music SER 0.37 % (piano windows 0.34 %, the old
+  sources 0-0.9 %), 93.2 % of windows exact.
+- **Measured.** The five held-out Mozart movements, two engravings each
+  (`evaluate --piano --variants 2`), every system found, all compile:
+  **93.0 % of 14154 notes exact** (recall 93.8 %, precision 93.8 %;
+  the upper bound with gold labels 98.1 %).
+
+  | Movement | v4, engraving 1 / 2 | gold labels |
+  |---|---|---|
+  | K331-3 | 98.4 / 98.5 % | 99.9 % |
+  | K545-1 | 94.7 / 96.8 % | 99.9 % |
+  | K570-2 | 92.9 / 92.2 % | 97.6 % |
+  | K282-1 | 90.9 / 90.3 % | 97.1 % |
+  | K457-1 | 90.0 / 88.4 % | 96.6 % |
+
+  SEILS, the vocal test, is not worse for it: 99.59 % (23363 / 23460), v3
+  99.57 %; Marenzio 1028 / 1028, 20 pieces 100 %. No real piano print has
+  been scored yet (there is no reference for the *Sorgmarsch*).
 - **Known limits.** An upbeat is written as a whole bar (its notes on the
   downbeat, a rest after them): text2music has `pickup:`, the decoder (vocal
   too) does not write it yet. Cross-staff notes are not read (their bars are
@@ -366,6 +389,7 @@ time, as before, but a staff may now print two or three voices at once
 | lector-v1, best.pt (step 39000 of 40000) | 92.3 % | 969 / 1028; all 30 SEILS: 97.0 % (22764 / 23460), 2 pieces 100 % |
 | lector-v2, best.pt (step 24000 of 40000; v1 + underlay + synth) | 93.8 % | **1028 / 1028**; all 30 SEILS: **99.4 %** (23318 / 23460), 20 pieces 100 %, 0 errors |
 | lector-v3, best.pt (step 24000 of 30000 from v2; + figured shards, 224 px) | 94.0 % | **1028 / 1028**; all 30 SEILS: **99.57 %** (23358 / 23460), 20 pieces 100 %, 0 errors; v2 on the same pages and code 99.39 % |
+| lector-v4, best.pt (step 27000 of 30000 from v3; + piano shards) | 93.2 % | **1028 / 1028**; all 30 SEILS: **99.59 %** (23363 / 23460), 20 pieces 100 %, 0 errors; held-out Mozart (piano, `notematch`): 93.0 % of 14154 notes |
 
 SEILS figures: pages engraved at ~300-dpi scale (20 px per staff space),
 plain barlines, layout detected on the pixels; every piece counts, a work file
@@ -663,7 +687,7 @@ decoder had to fill or cut, which is where a misread hides.
   resting staves (Knüpfer's opening Sonata: Vn 1, Vn 2, B.c. only) comes out
   scrambled there (not a figure problem). `collection plan` takes a change
   of staff count for a new piece or part instead; not tried on this print.
-- Piano (v4, prepared, not trained): cross-staff notes (masked in training),
+- Piano (v4): cross-staff notes (masked in training),
   figures in a piano score, 64th notes (text2music has none), the old
   shards' sign order (above). `collection` and the GUI still take vocal
   parts only; `infer --piano` is the way in.

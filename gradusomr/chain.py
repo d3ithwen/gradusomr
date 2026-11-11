@@ -10,7 +10,7 @@ Then figured bass (2026-11-09): build the v3 shards (corpus + fresh synth
 scores, 70 % with a figured bass), train lector-v3 from v2's weights (its
 vocabulary grown by the figure tokens, its window 224 px) on v1 + v2 + v3,
 evaluate it on SEILS as before and on SEILS with figures drawn on its basses.
-Then piano (prepared 2026-11-10, not yet run): build the piano shards (p1:
+Then piano (2026-11-10/11): build the piano shards (p1:
 6000 procedural grand-staff scores; mozart: the 48 training movements of the
 DCML sonatas, 8 engravings each), train lector-v4 from v3's weights (its
 vocabulary grown by `lay`, `sp`, `o.8va`, `o.8vb`) on everything, 45 % of

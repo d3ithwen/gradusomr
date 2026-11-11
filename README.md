@@ -35,7 +35,7 @@ python -m gradusomr.evaluate --ckpt <data>\runs\lector-v1\best.pt --source seils
 python -m gradusomr.evaluate --ckpt <data>\runs\lector-v4\best.pt --source mozart_test --piano   # piano, note by note
 python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --staves 5 --voices Canto Alto Tenore Quinto Basso
 python -m gradusomr.infer SCAN.pdf --out scratch\omr\scan --pages 2-4 --staves 5 --clean   # a scan: clean the pages first
-python -m gradusomr.infer SONATA.pdf --out scratch\omr\sonata --pages 3-9 --piano --clean   # a grand staff (lector-v4 once trained)
+python -m gradusomr.infer SONATA.pdf --out scratch\omr\sonata --pages 3-9 --piano --clean   # a grand staff (lector-v4)
 python -m gradusomr.collection plan MASS.pdf --out scans\out\mass --title "Missa …" --composer "…"   # a whole print
 python -m gradusomr.collection build scans\out\mass                # after reviewing plan.json
 python -m gradusomr.gui                                            # the same in a window (or gui.cmd)
@@ -44,14 +44,16 @@ python -m pytest tests
 
 `infer` writes `work.txt` in the skill's format; continue with the skill's
 own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`). It reads
-with `lector-v3` by default (it also reads figured bass; `--ckpt` for another run). Give `--staves` (staves per system): systems are
+with `lector-v3` by default (it also reads figured bass), with `--piano` `lector-v4`; `--ckpt` for another run. Give `--staves` (staves per system): systems are
 fitted to that pattern, so a staff the layout cannot see is put back in its
 place. Real PDFs go in `scans/` (git-ignored).
 
-### Piano (v4: prepared 2026-11-10, not trained yet)
+### Piano (Lector v4, 2026-11-11)
 
-Everything for a reader of grand staves is in place; the training is the
-chain's last steps (`chain --dry-run` lists them):
+`infer --piano` reads grand staves with `lector-v4`: 93.0 % of the notes of
+five held-out Mozart movements exact, end to end (SEILS, the vocal test,
+99.59 %, as v3). How it was built (the chain's last steps; `chain --dry-run`
+lists what is done):
 
 ```
 python -m gradusomr.corpus.fetch mozart                                    # the DCML Mozart sonatas (5 movements held out)
@@ -63,10 +65,14 @@ python -m gradusomr.train --run lector-v4 --shards v1 v2 v3 p1 mozart --workers 
 python -m gradusomr.chain                                                  # or all of it, unattended (skips what is done)
 ```
 
+Or double-click `chain.cmd` (the same, in a window of its own; closing it
+stops the run, starting it again resumes). Do not start a long run from a
+shell inside the Claude desktop app: an app update ends everything the app
+started (it killed v4's first run at step 6800).
+
 Then `infer --piano` writes a `staves: piano` work file (RH, RH2, LH, ...) for
-Gradus's own check, assemble and compare; it reads with `lector-v4` once that
-run has a `best.pt` (until then v3, one voice a staff). Design, the label
-grammar, the smoke-test figures and what is lost: ARCHITECTURE.md, "Piano".
+Gradus's own check, assemble and compare. Design, the label grammar, the
+figures and what is lost: ARCHITECTURE.md, "Piano".
 
 A whole print (a mass, a book of madrigals) goes through `collection`:
 

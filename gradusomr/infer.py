@@ -2,7 +2,7 @@
 
     python -m gradusomr.infer SCORE.pdf --out DIR [--pages 5-10] [--staves 5]
         [--voices Canto Alto Tenore Quinto Basso] [--title "..."] [--ckpt best.pt]
-    python -m gradusomr.infer SONATA.pdf --out DIR --piano      # lector-v4 once trained
+    python -m gradusomr.infer SONATA.pdf --out DIR --piano      # reads with lector-v4
 
 1. LAYOUT -- Gradus's own staff and barline detection (the skill's `render`), systems
    fitted to the score's staff pattern (`layout_fit`; `--clean` first for a scan):
