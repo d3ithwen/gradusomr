@@ -324,3 +324,35 @@ def test_voices_renamed_take_their_marks_and_octave_along_and_go_to_the_pieces_t
     with pytest.raises(ValueError, match="piece 2 has 2 voices, not 3"):
         rv.name_voices(tmp_path, swapped, 2, ["a", "b", "c"])
     assert rv.name_voices(tmp_path, swapped, 2, ["Superius", "B"]) == []        # nothing to rename
+
+
+TINY_MEI = """<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="4.0.1"><music><body><mdiv><score>
+<scoreDef><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef>
+<section><measure n="1" xml:id="m1"><staff n="1"><layer n="1"><note pname="c" oct="5" dur="1"/></layer></staff></measure>
+</section></score></mdiv></body></music></mei>"""
+
+
+def test_a_toolkit_made_in_a_request_thread_finds_its_fonts() -> None:
+    """The GUI answers each request in a thread of its own; Verovio keeps its fonts' path per
+    thread. A toolkit made in another thread than the one that imported verovio engraved
+    nothing, so the review's transcript stayed blank once the editor had engraved first."""
+    pytest.importorskip("verovio")
+    import threading
+
+    import verovio  # noqa: F401 -- imported here, in this thread, as the GUI's first request does
+
+    pages: list[int] = []
+
+    def make() -> None:
+        tk = rv.toolkit({"svgHtml5": True})
+        rv.load_mei(tk, TINY_MEI)
+        pages.append(tk.getPageCount())
+
+    for _ in range(2):
+        t = threading.Thread(target=make)
+        t.start()
+        t.join()
+    assert pages == [1, 1]
+    with pytest.raises(ValueError, match="Verovio could not engrave it"):
+        rv.load_mei(rv.toolkit({}), "<mei")

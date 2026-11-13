@@ -592,19 +592,38 @@ _TK: list[Any] = []       # one Verovio toolkit, used under the lock: toolkits m
                           # in several threads at once engrave nothing
 
 
-def svg(mei: str, first: int, last: int) -> str:
-    """Bars first..last of an MEI on one line, as Verovio engraves them."""
+def toolkit(options: dict[str, Any]) -> Any:
+    """A Verovio toolkit with `options`. Verovio keeps the path to its fonts
+    per thread, set in the thread that imported it, and this GUI answers each
+    request in a thread of its own: a toolkit made in another thread found no
+    fonts and engraved nothing (the review's transcript stayed blank once the
+    editor had engraved first). So the path is set in the thread that makes
+    the toolkit; made, it engraves in any thread."""
+    from importlib.resources import files  # noqa: PLC0415
+
     import verovio  # noqa: PLC0415
 
+    verovio.setDefaultResourcePath(str(files("verovio") / "data"))
+    tk = verovio.toolkit()
+    tk.setOptions(options)
+    return tk
+
+
+def load_mei(tk: Any, mei: str) -> None:
+    """The MEI into a toolkit, or ValueError: a page left blank says nothing."""
+    if not tk.loadData(mei):
+        raise ValueError("Verovio could not engrave it (its log in the GUI's window says why)")
+
+
+def svg(mei: str, first: int, last: int) -> str:
+    """Bars first..last of an MEI on one line, as Verovio engraves them."""
     with _RENDER:
         if not _TK:
-            tk = verovio.toolkit()
-            tk.setOptions({"breaks": "none", "adjustPageHeight": True, "scale": 40, "header": "none",
-                           "footer": "none", "svgViewBox": True, "pageMarginLeft": 20, "pageMarginRight": 20,
-                           "pageMarginTop": 20, "pageMarginBottom": 20, "svgHtml5": True})
-            _TK.append(tk)
+            _TK.append(toolkit({"breaks": "none", "adjustPageHeight": True, "scale": 40, "header": "none",
+                                "footer": "none", "svgViewBox": True, "pageMarginLeft": 20, "pageMarginRight": 20,
+                                "pageMarginTop": 20, "pageMarginBottom": 20, "svgHtml5": True}))
         tk = _TK[0]
-        tk.loadData(mei)
+        load_mei(tk, mei)
         tk.select({"measureRange": f"{first}-{last}"})
         tk.redoLayout()
         return str(tk.renderToSVG(1))

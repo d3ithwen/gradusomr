@@ -161,22 +161,22 @@ _TK: list[Any] = []
 
 def engrave(mei: str, starts: list[int]) -> list[str]:
     """The whole piece as Verovio engraves it, a new system at each bar of
-    `starts` (where the print begins one): one SVG per page."""
-    import verovio  # noqa: PLC0415
-
+    `starts` (where the print begins one): one SVG per page. ValueError if
+    Verovio engraves nothing."""
     for a in sorted(set(starts))[1:]:
         mei = re.sub(rf'(<measure n="{a}"[\s>])', r"<sb/>\1", mei, count=1)
     with rv._RENDER:
-        if not _TK:
-            tk = verovio.toolkit()
-            tk.setOptions({"breaks": "encoded", "adjustPageHeight": True, "pageHeight": 60000, "pageWidth": 2400,
-                           "scale": 40, "header": "none", "footer": "none", "svgViewBox": True, "svgHtml5": True,
-                           "pageMarginLeft": 30, "pageMarginRight": 30, "pageMarginTop": 30,
-                           "pageMarginBottom": 30, "spacingSystem": 12})
-            _TK.append(tk)
+        if not _TK:       # made as the review's is: with the fonts' path set in this thread
+            _TK.append(rv.toolkit({"breaks": "encoded", "adjustPageHeight": True, "pageHeight": 60000,
+                                   "pageWidth": 2400, "scale": 40, "header": "none", "footer": "none",
+                                   "svgViewBox": True, "svgHtml5": True, "pageMarginLeft": 30, "pageMarginRight": 30,
+                                   "pageMarginTop": 30, "pageMarginBottom": 30, "spacingSystem": 12}))
         tk = _TK[0]
-        tk.loadData(mei)
-        return [str(tk.renderToSVG(p)) for p in range(1, tk.getPageCount() + 1)]
+        rv.load_mei(tk, mei)
+        pages = [str(tk.renderToSVG(p)) for p in range(1, tk.getPageCount() + 1)]
+    if not pages:
+        raise ValueError("Verovio engraved no page (its log in the GUI's window says why)")
+    return pages
 
 
 # --- the print -------------------------------------------------------------------------
@@ -332,6 +332,12 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
         except Exception as exc:  # noqa: BLE001 -- Gradus's reason, shown in the editor
             error = compile_error(exc)
     ranges = rv.bar_ranges(blocks)
+    pages: list[str] = []
+    if mei:
+        try:
+            pages = engrave(mei, [a for a, _ in ranges])
+        except ValueError as exc:
+            error, mei = str(exc), ""
     mapping = code_map(text, p["voices"])
     dropped = check_map(mapping, mei) if mei else []
     systems = print_systems(out, plan, ids)
@@ -339,7 +345,7 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
         a, z = ranges[ids.index(s["id"])]
         s["k"], s["first"], s["last"] = ids.index(s["id"]) + 1, a, z
     return {"n": n, "title": p["title"], "voices": p["voices"], "ids": ids, "text": text, "current": current,
-            "mei": mei, "svg": engrave(mei, [a for a, _ in ranges]) if mei else [], "map": mapping,
+            "mei": mei, "svg": pages, "map": mapping,
             "approximate": dropped, "ranges": ranges, "systems": systems,
             "pages": sorted({s["page"] for s in systems}), "problems": problems, "error": error}
 
