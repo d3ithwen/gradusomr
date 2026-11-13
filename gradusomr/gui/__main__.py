@@ -478,6 +478,22 @@ def do_octave(a: dict[str, Any]) -> dict[str, Any]:
     return {"changed": changed, "project": project(d.name)}
 
 
+def do_voices(a: dict[str, Any]) -> dict[str, Any]:
+    """Piece n's voices named anew, and the same names in the pieces given;
+    their review marks are renamed along."""
+    d = folder(str(a.get("name") or ""))
+    busy(d.name)
+    try:
+        n, also = int(a.get("n")), [int(k) for k in a.get("also") or []]  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise Refused("which piece?") from None
+    names = a.get("voices")
+    if not isinstance(names, list):
+        raise Refused("the voices' names, top staff first")
+    changed = rv.name_voices(d, load_plan(d), n, [str(x) for x in names], also)
+    return {"changed": changed, "project": project(d.name)}
+
+
 def do_stop(a: dict[str, Any]) -> dict[str, Any]:
     if JOB is not None and JOB.running:
         JOB.proc.kill()
@@ -504,7 +520,7 @@ POSTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "/api/views": do_views, "/api/dryrun": do_dryrun, "/api/settings": do_settings,
     "/api/accounts": do_accounts, "/api/import": do_import, "/api/open": do_open, "/api/stop": do_stop,
     "/api/review": do_review, "/api/review/check": do_review_check, "/api/done": do_done, "/api/octave": do_octave,
-    "/api/piece/check": do_piece_check, "/api/piece/save": do_piece_save,
+    "/api/piece/check": do_piece_check, "/api/piece/save": do_piece_save, "/api/voices": do_voices,
 }
 
 

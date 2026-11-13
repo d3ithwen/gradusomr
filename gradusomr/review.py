@@ -175,6 +175,53 @@ def set_octave(out: Path, plan: dict[str, Any], ns: list[int], voice: str, octav
     return changed
 
 
+def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also: list[int] | tuple[int, ...] = ()
+                ) -> list[int]:
+    """Name piece n's voices `names`, top staff first, and save the plan. The
+    pieces `also` take the same new names for the voices they have of the old
+    ones (by name: Altus -> Haute-Contre wherever an Altus is). Their review
+    marks are renamed along, so they stay applied; a piece done stays done; a
+    voice's octave stays with it. Checked whole before anything is saved.
+    Returns the pieces changed."""
+    from gradusomr import collection as col  # noqa: PLC0415
+
+    plan = {**plan, "pieces": [dict(p) for p in plan["pieces"]]}
+    by_n = {p["n"]: p for p in plan["pieces"]}
+    p = by_n.get(n)
+    if p is None:
+        raise ValueError(f"no piece {n} in the plan")
+    if len(names) != len(p["voices"]):
+        raise ValueError(f"piece {n} has {len(p['voices'])} voices, not {len(names)}")
+    names = [col.voice_name(x) for x in names]
+    renamed = {old: new for old, new in zip(p["voices"], names) if old != new}
+    runs = _runs(plan)
+    data = _data(out)
+    marks = data.get("systems", {})
+    changed = []
+    for q in [p, *(by_n[k] for k in dict.fromkeys(also) if k in by_n and k != n)]:
+        new = names if q is p else [renamed.get(v, v) for v in q["voices"]]
+        twice = sorted({v for v in new if [x.lower() for x in new].count(v.lower()) > 1})
+        if twice:
+            raise ValueError(f"piece {q['n']} would have two voices named {', '.join(twice)}")
+        here = {old: v for old, v in zip(q["voices"], new) if old != v}
+        if not here:
+            continue
+        for sid in runs.get(q["n"], []):
+            m = marks.get(sid)
+            for key in ("read", "text") if m else ():
+                if key in m:
+                    m[key] = col.rename_voices(str(m[key]), here)
+        q["octaves"] = {here.get(v, v): by for v, by in (q.get("octaves") or {}).items()}
+        q["voices"] = new
+        changed.append(q["n"])
+    if not changed:
+        return []
+    col.save_plan(out, plan)          # first: marks renamed without it would not match what is read
+    data["systems"] = marks
+    _write(out, data)
+    return changed
+
+
 # --- a work file's blocks ----------------------------------------------------------
 @dataclass
 class Block:

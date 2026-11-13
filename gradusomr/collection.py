@@ -631,6 +631,41 @@ def apply_octaves(text: str, voices: list[str], octaves: dict[str, int]) -> str:
     return text
 
 
+# --- the voices' names ----------------------------------------------------------------
+VOICE_NAME = re.compile(r"^[A-Za-z][\w .'-]{0,31}$")
+# text2music reads a line that begins with one of these as its header (the last word of
+# a name too, as an inline meter/key/clef)
+HEADER_WORDS = frozenset({"title", "key", "signature", "sig", "meter", "variant", "staves", "clefs", "clef",
+                          "pickup", "to", "stages", "tempo", "target"})
+
+
+def voice_name(name: str) -> str:
+    """A voice's name as the work file and text2music can take it (spaces
+    tidied), or ValueError with the reason."""
+    name = " ".join(str(name).split())
+    if not name:
+        raise ValueError("every voice needs a name")
+    if not VOICE_NAME.match(name):
+        raise ValueError(f"“{name}”: a voice's name begins with a letter A-Z and holds letters, digits, "
+                         "spaces, . ' and - (at most 32)")
+    if name.lower() in HEADER_WORDS or name.split()[-1].lower() in HEADER_WORDS:
+        raise ValueError(f"“{name}”: text2music would read it as a header word ({name.split()[-1]}:), "
+                         "name the voice otherwise")
+    return name
+
+
+def rename_voices(text: str, names: dict[str, str]) -> str:
+    """A work file, or one system's block, with its voice lines renamed
+    (`names`: old name -> new; swapping two names is fine). Lyrics and the
+    header are untouched."""
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        m = VOICE_LINE.match(line)
+        if m and m.group(1).strip() in names:
+            lines[i] = names[m.group(1).strip()] + line[m.end(1):]
+    return "\n".join(lines)
+
+
 def _header(text: str, key: str) -> str:
     m = re.search(rf"^{key}:\s*(.*)$", text, re.M)
     return m.group(1).strip() if m else ""

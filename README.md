@@ -130,6 +130,16 @@ http://127.0.0.1:8770 that runs the same steps:
   page map, click a system to start a new piece there, or click a piece's
   first system to join it to the piece before. Click a page number to see the
   page large.
+- **The voices' names:** Lector names a piece's voices by how many there are
+  (Cantus, Altus, Tenor, Bassus …). Click a piece's voices in the Pieces table
+  ("Rename the voices" in the review, "Voices" in the editor) to name them as
+  the print does, top staff first; Gradus shows them as the parts' names. The
+  new names can go to the other pieces that have the old ones: tick those
+  where it is the same part (a print's voice names follow its number of
+  voices, so Le Jeune's Haute-Contre is an Altus in one piece and a Tenor in
+  another). Ticked at first: the pieces with the same voices in the same
+  clefs. The review marks and a voice's octave go along, and a piece done
+  stays done; build again (and import) to carry the names into Gradus.
 - **Review against the print** (or press R): one system at a time, the
   print as Lector read it beside the transcript as Verovio engraves it
   ("Side by side" / "Stacked" in the header, or L, puts one above the other;

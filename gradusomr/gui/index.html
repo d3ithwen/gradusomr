@@ -234,6 +234,23 @@ pre.text { font: 12px/1.55 var(--mono); background: var(--panel); border: 1px so
 .ed-sys span { position: absolute; left: -1px; top: 0; transform: translateY(-100%); font-size: 10px; line-height: 14px; color: #2f5d8a; background: rgba(255, 255, 255, .9); padding: 0 4px; border-radius: 3px; white-space: nowrap; }
 .ed-hl { position: absolute; pointer-events: none; background: rgba(47, 120, 200, .2); outline: 2px solid rgba(47, 120, 200, .8); border-radius: 2px; }
 .ed-hl.col { background: rgba(47, 120, 200, .07); outline: 1px solid rgba(47, 120, 200, .4); }
+/* a small dialog over everything: the voices' names */
+#dialog { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: none; align-items: center; justify-content: center; z-index: 9; padding: 16px; }
+#dialog.on { display: flex; }
+.dlg { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 32px rgba(0, 0, 0, .25);
+  width: min(600px, 100%); max-height: 88vh; overflow: auto; padding: 18px 20px; }
+.dlg h3 { margin: 0 0 4px; font-size: 16px; }
+.vn-rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin: 12px 0 4px; }
+.vn-rows .k { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.vn-rows input.was { border-color: var(--accent); }
+.vn-also { margin: 6px 0 0; padding: 0; list-style: none; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.vn-also li { padding: 5px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.vn-also li:last-child { border-bottom: none; }
+.vn-also label { display: flex; gap: 8px; align-items: baseline; margin: 0; color: var(--ink); font-size: 13px; cursor: pointer; }
+.vn-also .m { color: var(--muted); font-size: 12px; }
+.vn-err { color: var(--bad); font-size: 13px; min-height: 1.2em; margin-top: 8px; }
+td button.voices { text-align: left; font-size: 12px; line-height: 1.35; }
+#toast { z-index: 10; }
 </style>
 </head>
 <body>
@@ -285,6 +302,7 @@ pre.text { font: 12px/1.55 var(--mono); background: var(--panel); border: 1px so
 <div id="lightbox"></div>
 <div id="review" role="dialog" aria-label="Review"></div>
 <div id="editor" role="dialog" aria-label="Edit a piece"></div>
+<div id="dialog" role="dialog" aria-modal="true" aria-label="The voices' names"></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -480,7 +498,7 @@ function piecesCard(plan) {
         el('input', { type: 'text', value: p.title, 'aria-label': `Title of piece ${p.n}`, onchange: e => save({ pieces: [{ n: p.n, title: e.target.value }] }) }), secs),
       el('td', { class: 'num', text: p.pages }),
       el('td', { class: 'num', text: `${p.first}–${p.last}` }),
-      el('td', { class: 'num', text: p.staves }),
+      el('td', {}, el('button', { class: 'link voices', title: 'Rename the voices', onclick: () => openVoices(p.n, () => renderProject()) }, p.voices.join(' · '))),
       el('td', { class: 'num', text: p.bars }),
       el('td', { class: 'num', text: p.meter }),
       el('td', {}, el('input', { type: 'checkbox', checked: p.include, 'aria-label': `Import piece ${p.n}`, onchange: e => save({ pieces: [{ n: p.n, include: e.target.checked }] }) })),
@@ -874,8 +892,10 @@ function rvClefs(pc) {
       sel.value = String(now);
       return el('label', {}, v, sel);
     }),
-    el('span', { class: 'note', text: 'A voice printed in the treble clef to be sung an octave lower: 8 lower (G2v).' }));
+    el('span', { class: 'note', text: 'A voice printed in the treble clef to be sung an octave lower: 8 lower (G2v).' }),
+    R.edit ? null : el('button', { class: 'link', onclick: () => openVoices(pc.n, rvAfterVoices), title: 'Name the voices as the print does' }, 'Rename the voices'));
 }
+async function rvAfterVoices() { R.q = await api('/api/review?name=' + encodeURIComponent(S.current)); R.svg = {}; renderReview(); }
 // the same voice in another piece: as named, read in the same clef and lying within a fourth
 // (a print's voice names follow its count of voices, not the part: Le Jeune's Haute-Contre is
 // Altus, Tenor or Quintus by turns, and an Altus elsewhere can be a Contralto sung as written)
@@ -1047,7 +1067,7 @@ async function rvSave() {
 }
 
 document.addEventListener('keydown', e => {
-  if (edOpen()) return;                 // the editor has keys of its own
+  if (edOpen() || dialogOpen()) return;          // the editor and the dialog have keys of their own
   const open = $('#review').classList.contains('on');
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   if (!open) {
@@ -1181,6 +1201,7 @@ function edRender() {
     piece.done ? el('span', { class: 'badge accepted', text: 'piece done' }) : null,
     el('span', { class: 'spacer' }),
     el('span', { class: 'note', id: 'edState' }),
+    el('button', { onclick: edVoices, title: 'Name the voices of this piece (and of others)' }, 'Voices'),
     el('button', { class: 'primary', id: 'edSaveBtn', onclick: edSave, title: 'Keep the changed systems as corrections: the next build writes them in' }, 'Save', el('kbd', { text: 'Ctrl+S' })),
     el('button', { onclick: () => closeEditor() }, 'Close', el('kbd', { text: 'Esc' })));
   const modes = el('div', { class: 'seg', id: 'edModes', role: 'group', 'aria-label': 'The code' }, [['code', 'text2music'], ['mei', 'MEI']].map(([m, label]) =>
@@ -1621,13 +1642,83 @@ function edMode(m) {
   edShowCode(); edShowProblems();
 }
 
+function edVoices() {
+  if (edDirty()) { toast('Save or undo your changes first: naming the voices rewrites the text', true); return; }
+  openVoices(ED.n, () => openEditor(ED.n));
+}
+
 document.addEventListener('keydown', e => {
-  if (!edOpen()) return;
+  if (!edOpen() || dialogOpen()) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); edSave(); }
   else if (e.key === 'Escape') { e.preventDefault(); closeEditor(); }
 });
 window.addEventListener('beforeunload', e => { if (edOpen() && edDirty()) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('resize', () => { if (edOpen()) edSyncScroll(); });
+
+// --- the voices' names --------------------------------------------------------
+// Piece by piece: Lector names them by their number (Cantus, Altus …). The new names can go to
+// the other pieces that have the old ones, where you tick them: a print's voice names follow
+// its number of voices, not the part, so the same name may be another part elsewhere. Ticked
+// at first: the pieces with the same voices in the same clefs.
+function dialogOpen() { return $('#dialog').classList.contains('on'); }
+function closeDialog() { $('#dialog').classList.remove('on'); $('#dialog').replaceChildren(); }
+function clefsOf(p) { const c = (p.clefs || '').split(/\s+/).filter(Boolean); return p.voices.map((_, k) => c[k] || ''); }
+function openVoices(n, after) {
+  const plan = S.p.plan, p = plan.pieces.find(x => x.n === n);
+  if (!p) return;
+  const clefs = clefsOf(p);
+  const same = q => q.voices.join('|') === p.voices.join('|') && clefsOf(q).join(' ') === clefs.join(' ');
+  const ticked = new Set(plan.pieces.filter(q => q.n !== n && same(q)).map(q => q.n));
+  const inputs = p.voices.map((v, k) => el('input', { type: 'text', value: v, maxlength: '40', spellcheck: 'false', 'aria-label': `Staff ${k + 1}`, oninput: () => show() }));
+  const also = el('ul', { class: 'vn-also' }), alsoHead = el('div'), err = el('div', { class: 'vn-err', role: 'alert' });
+  const names = () => inputs.map(i => i.value.trim().replace(/\s+/g, ' '));
+  const renamed = () => { const m = {}; names().forEach((w, k) => { if (w && w !== p.voices[k]) m[p.voices[k]] = w; }); return m; };
+  const go = async () => {
+    const m = renamed();
+    if (!Object.keys(m).length) return;
+    const alsoNs = plan.pieces.filter(q => q.n !== n && ticked.has(q.n) && q.voices.some(v => v in m)).map(q => q.n);
+    okBtn.disabled = true;
+    try {
+      const r = await api('/api/voices', { name: S.current, n, voices: names(), also: alsoNs });
+      S.p = r.project;
+      closeDialog();
+      toast(r.changed.length ? `Voices renamed in piece${r.changed.length > 1 ? 's' : ''} ${r.changed.join(', ')}. Build again for Gradus.` : 'Nothing changed.');
+      if (after) await act(() => after(r));
+    } catch (e) { err.textContent = e.message; okBtn.disabled = false; }
+  };
+  const okBtn = el('button', { class: 'primary', onclick: go }, 'Rename', el('kbd', { text: 'Enter' }));
+  function show() {
+    const m = renamed(), olds = Object.keys(m), now = names();
+    inputs.forEach((i, k) => i.classList.toggle('was', now[k] !== p.voices[k]));
+    const others = olds.length ? plan.pieces.filter(q => q.n !== n && q.voices.some(v => v in m)) : [];
+    alsoHead.replaceChildren(others.length ? el('p', { class: 'hint', text: `The same names in the other pieces with ${olds.join(', ')}? Tick those where it is the same part.` }) : '');
+    also.style.display = others.length ? '' : 'none';
+    also.replaceChildren(...others.map(q => el('li', {}, el('label', {},
+      el('input', { type: 'checkbox', checked: ticked.has(q.n), onchange: e => { if (e.target.checked) ticked.add(q.n); else ticked.delete(q.n); } }),
+      el('div', {}, `${q.n} · ${q.title}`,
+        el('div', { class: 'm', text: `${q.voices.map((v, k) => `${v} ${clefsOf(q)[k]}`.trim()).join(' · ')} — ${q.voices.filter(v => v in m).map(v => `${v} → ${m[v]}`).join(', ')}` }))))));
+    okBtn.disabled = !olds.length;
+    err.textContent = '';
+  }
+  const box = el('div', { class: 'dlg', onkeydown: e => {
+    e.stopPropagation();                       // not the page's keys, the editor's or the review's
+    if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
+    else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type === 'text') { e.preventDefault(); go(); }
+  } },
+    el('h3', { text: `Voices of piece ${p.n}` }),
+    el('div', { class: 'note', text: p.title }),
+    el('div', { class: 'vn-rows' }, p.voices.map((v, k) => [
+      el('span', { class: 'k', text: `staff ${k + 1}` }), inputs[k],
+      el('span', { class: 'note', text: clefs[k] + ((p.octaves || {})[v] ? (p.octaves[v] < 0 ? ' · 8 lower' : ' · 8 higher') : '') })]).flat()),
+    el('p', { class: 'hint', text: 'Top staff first. A name begins with a letter A–Z and holds letters, digits, spaces, . \' and -; Gradus shows it as the part’s name. The review marks and a voice’s octave go along.' }),
+    alsoHead, also, err,
+    el('div', { class: 'row end', style: { marginTop: '12px' } }, el('button', { onclick: closeDialog }, 'Cancel', el('kbd', { text: 'Esc' })), okBtn));
+  $('#dialog').replaceChildren(box);
+  $('#dialog').classList.add('on');
+  show();
+  inputs[0].focus(); inputs[0].select();
+}
+$('#dialog').addEventListener('mousedown', e => { if (e.target.id === 'dialog') closeDialog(); });
 
 // --- the job drawer -----------------------------------------------------------
 function openDrawer(open) {

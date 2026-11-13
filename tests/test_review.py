@@ -279,3 +279,48 @@ def test_a_voice_sung_an_octave_lower_takes_its_clef_and_its_marks_along(tmp_pat
     assert rv.set_octave(tmp_path, back, [1], "T", -1) == [] and rv.set_octave(tmp_path, back, [1], "S", 0) == []
     with pytest.raises(ValueError, match="one octave"):
         rv.set_octave(tmp_path, back, [1], "S", -2)
+
+
+def test_voices_renamed_take_their_marks_and_octave_along_and_go_to_the_pieces_ticked(tmp_path) -> None:
+    plan = _print(tmp_path)
+    plan["pieces"][0]["octaves"] = {"S": -1}
+    second = {**plan["pieces"][0], "n": 2, "title": "Beta", "first": "2.1", "last": "2.1", "octaves": {}}
+    plan["pieces"][0]["last"] = "1.2"
+    plan["pieces"].append(second)
+    rv.mark(tmp_path, plan, "1.1", "accept", _block(tmp_path, plan, "1.1"))
+    read = _block(tmp_path, plan, "1.2")
+    marks = rv.load(tmp_path)
+    marks["1.2"] = {"status": "corrected", "read": read, "text": read.replace("|", "||", 1), "at": "x"}
+    rv.save(tmp_path, marks)
+    rv.mark_piece(tmp_path, plan, 1, True)
+
+    assert rv.name_voices(tmp_path, plan, 1, ["Dessus", " Basse  contre "]) == [1]
+    named = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert named["pieces"][0]["voices"] == ["Dessus", "Basse contre"] and named["pieces"][0]["octaves"] == {"Dessus": -1}
+    assert named["pieces"][1]["voices"] == ["S", "B"]                   # not ticked: as it was
+    text = rv.pieces_of(tmp_path, named)[0]["text"]
+    assert "\nDessus: " in text and "\nBasse contre: " in text and "\nS: " not in text
+    applied, _, info = rv.apply(text, ["1.1", "1.2"], [], rv.load(tmp_path))
+    assert info["stale"] == [] and info["accepted"] == 1 and info["corrected"] == 1
+    assert rv.load(tmp_path)["1.2"]["text"].startswith("Dessus: ") and rv.done(tmp_path, named) == {1}
+
+    def plan_now() -> dict[str, Any]:
+        return json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+
+    # a new name goes to a piece ticked by the old name, where it has it
+    assert rv.name_voices(tmp_path, named, 2, ["Dessus", "B"]) == [2]
+    assert rv.name_voices(tmp_path, plan_now(), 1, ["Superius", "Basse contre"], [2]) == [1, 2]
+    assert [p["voices"] for p in plan_now()["pieces"]] == [["Superius", "Basse contre"], ["Superius", "B"]]
+    # two names swapped: the octave stays with its staff, the marks still apply
+    assert rv.name_voices(tmp_path, plan_now(), 1, ["Basse contre", "Superius"]) == [1]
+    swapped = plan_now()
+    assert swapped["pieces"][0]["voices"] == ["Basse contre", "Superius"]
+    assert swapped["pieces"][0]["octaves"] == {"Basse contre": -1}
+    assert rv.apply(rv.pieces_of(tmp_path, swapped)[0]["text"], ["1.1", "1.2"], [], rv.load(tmp_path))[2]["stale"] == []
+    with pytest.raises(ValueError, match="piece 2 would have two voices named Dessus"):
+        rv.name_voices(tmp_path, swapped, 2, ["Dessus", "dessus"])
+    with pytest.raises(ValueError, match="header word"):
+        rv.name_voices(tmp_path, swapped, 2, ["Dessus", "Tempo"])
+    with pytest.raises(ValueError, match="piece 2 has 2 voices, not 3"):
+        rv.name_voices(tmp_path, swapped, 2, ["a", "b", "c"])
+    assert rv.name_voices(tmp_path, swapped, 2, ["Superius", "B"]) == []        # nothing to rename

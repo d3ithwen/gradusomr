@@ -365,3 +365,25 @@ def test_recut_keeps_a_voice_sung_an_octave_lower(tmp_path) -> None:
     joined = recut(tmp_path, plan, ["1.1", "3.1"])
     assert joined["pieces"][0]["octaves"] == {"A": -1} and joined["pieces"][1]["octaves"] == {}
     assert joined["pieces"][0]["clefs"].split()[1] == "G2v"
+
+
+def test_a_voice_takes_a_name_the_work_file_and_text2music_can_read() -> None:
+    import pytest
+
+    from gradusomr.collection import voice_name
+
+    assert voice_name("  Haute-Contre ") == "Haute-Contre"
+    assert voice_name("Basse  contre") == "Basse contre" and voice_name("Sup. II") == "Sup. II"
+    for bad, why in [("", "needs a name"), ("2nd Tenor", "begins with a letter"), ("Taille: haute", "begins with a letter"),
+                     ("X" * 33, "at most 32"), ("Meter", "header word"), ("Bass clef", "header word")]:
+        with pytest.raises(ValueError, match=why):
+            voice_name(bad)
+
+
+def test_voices_renamed_their_lines_only_and_two_names_can_swap() -> None:
+    from gradusomr.collection import rename_voices
+
+    out = rename_voices(WORK, {"Cantus": "Bassus", "Bassus": "Cantus"})
+    assert "Bassus: r/1 | r/1 |" in out and "Cantus: d3/2 f3 | g3/1 |" in out and "> Ky- ri- e _" in out
+    assert out.splitlines()[:4] == WORK.splitlines()[:4]          # the header as it was
+    assert rename_voices(WORK, {"Cantus": "Dessus"}).count("Dessus:") == 2
