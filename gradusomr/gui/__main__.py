@@ -27,6 +27,12 @@ PRINTS = REPO / "scans"                 # the prints (git-ignored)
 OUT = PRINTS / "out"                    # one folder per print read
 SETTINGS = home() / "gui.json"          # the SSH target and Gradus account, kept between runs
 SSH = Path(r"C:\Windows\System32\OpenSSH\ssh.exe")    # the one that reaches the Bitwarden agent
+AGENT_PIPE = "openssh-ssh-agent"        # the pipe that agent answers on, while Bitwarden runs
+NO_AGENT = ("no SSH agent is running, so the Gradus server cannot be reached: the key is in Bitwarden. "
+            "Start Bitwarden and unlock it (its SSH agent must be on: Settings → SSH agent), then try again")
+KEY_REFUSED = ("Permission denied (publickey)",
+               "→ The server took no key. Unlock Bitwarden and allow the request if it asks; the key must also be "
+               "in Render → Account Settings → SSH public keys.")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 SSH_TARGET = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$")
 BUILD_ID = r"\d{4}-\d\d-\d\d_\d{6}(?:-\d+)?"
@@ -41,9 +47,11 @@ class Refused(Exception):
 # --- jobs: the long steps, one at a time ---------------------------------------------
 class Job:
     def __init__(self, label: str, project: str | None, cmd: list[str], cwd: Path,
-                 env: dict[str, str] | None = None, stdin: bytes | None = None) -> None:
+                 env: dict[str, str] | None = None, stdin: bytes | None = None,
+                 hint: tuple[str, str] | None = None) -> None:
         self.id = uuid.uuid4().hex[:8]
         self.label, self.project, self.cmd = label, project, cmd
+        self.hint = hint                # (text in the output, a line added below it when the step fails)
         self.lines: list[str] = []
         self.code: int | None = None
         self.started, self.ended = time.time(), None
@@ -70,8 +78,11 @@ class Job:
             self.lines.append(raw.decode("utf-8", "replace").rstrip("\r\n"))
             if len(self.lines) > 3000:
                 del self.lines[:1000]
-        self.code = self.proc.wait()
+        code = self.proc.wait()
+        if code and self.hint and any(self.hint[0] in line for line in self.lines):
+            self.lines.append(self.hint[1])
         self.ended = time.time()
+        self.code = code                # last: the page sees the step end with its hint in place
 
     @property
     def running(self) -> bool:
@@ -295,12 +306,24 @@ def ssh_cmd(remote: str) -> list[str]:
     target = settings().get("ssh", "")
     if not target:
         raise Refused("enter the SSH target of the Gradus server first")
+    if not agent_running():
+        raise Refused(NO_AGENT)
     exe = str(SSH) if SSH.exists() else "ssh"
     return [exe, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", target, remote]
 
 
+def agent_running() -> bool:
+    """Whether Windows OpenSSH has an agent to ask for the key (elsewhere: assume so, ssh will say)."""
+    if os.name != "nt":
+        return True
+    try:
+        return AGENT_PIPE in os.listdir("//./pipe/")
+    except OSError:
+        return True
+
+
 def do_accounts(a: dict[str, Any]) -> dict[str, Any]:
-    return start("Gradus accounts", None, ssh_cmd("python -m scripts.ingest_dataset --list-users 2>&1"))
+    return start("Gradus accounts", None, ssh_cmd("python -m scripts.ingest_dataset --list-users 2>&1"), hint=KEY_REFUSED)
 
 
 def do_import(a: dict[str, Any]) -> dict[str, Any]:
@@ -320,7 +343,7 @@ def do_import(a: dict[str, Any]) -> dict[str, Any]:
                 tar.add(f, arcname=f"import/{f.name}")
     remote = (f"rm -rf .cache/omr/{slug} && mkdir -p .cache/omr/{slug} && tar xzf - -C .cache/omr/{slug} && "
               f"python -m scripts.omr import .cache/omr/{slug}/import --owner-id {owner} 2>&1")
-    return start(f"Importing “{spec['name']}” into Gradus", name, ssh_cmd(remote), stdin=buf.getvalue())
+    return start(f"Importing “{spec['name']}” into Gradus", name, ssh_cmd(remote), stdin=buf.getvalue(), hint=KEY_REFUSED)
 
 
 def do_open(a: dict[str, Any]) -> dict[str, Any]:

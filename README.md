@@ -165,7 +165,9 @@ http://127.0.0.1:8770 that runs the same steps:
   corrected in Gradus itself since ("kept"). It needs the server's SSH
   target (Render dashboard → gradus-api → Connect → SSH) and your Gradus
   account id ("Find accounts" lists them). Both are kept in
-  `~\gradusomr\gui.json`.
+  `~\gradusomr\gui.json`. The SSH key is in Bitwarden's SSH agent, so
+  Bitwarden must be running and unlocked: without the agent, Find accounts
+  and Import refuse, and say so.
 
 One long step runs at a time; its output is in the log at the bottom. The
 page answers only on 127.0.0.1 and only to itself.
