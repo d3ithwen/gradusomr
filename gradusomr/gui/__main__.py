@@ -19,6 +19,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
 from gradusomr import collection as col
+from gradusomr import editor as ed
 from gradusomr import review as rv
 from gradusomr.paths import REPO, gradus_server, home, use_gradus
 
@@ -394,6 +395,41 @@ def get_original(q: dict[str, str]) -> bytes:
     return rv.original_png(d, where)
 
 
+# --- the piece editor: the work file, its engraving and the print, linked note by note --
+def piece_no(a: dict[str, Any]) -> int:
+    try:
+        return int(a.get("n"))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise Refused("which piece?") from None
+
+
+def get_piece(q: dict[str, str]) -> dict[str, Any]:
+    d, plan, _ = review_args(q)
+    return ed.view(d, plan, piece_no(q))
+
+
+def get_page(q: dict[str, str]) -> bytes:
+    d, plan, _ = review_args(q)
+    page = str(q.get("page") or "")
+    if not page.isdigit():
+        raise Refused("which page?")
+    return ed.page_jpeg(d, plan, int(page))
+
+
+def do_piece_check(a: dict[str, Any]) -> dict[str, Any]:
+    d, plan, _ = review_args(a)
+    return ed.view(d, plan, piece_no(a), str(a.get("text") or ""))
+
+
+def do_piece_save(a: dict[str, Any]) -> dict[str, Any]:
+    """The systems the edited text changes, kept as review corrections."""
+    d, plan, _ = review_args(a)
+    busy(d.name)
+    n = piece_no(a)
+    saved = ed.save(d, plan, n, str(a.get("text") or ""))
+    return {**saved, "piece": ed.view(d, plan, n), "project": project(d.name)}
+
+
 def do_review(a: dict[str, Any]) -> dict[str, Any]:
     d, plan, sid = review_args(a)
     busy(d.name)
@@ -468,6 +504,7 @@ POSTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "/api/views": do_views, "/api/dryrun": do_dryrun, "/api/settings": do_settings,
     "/api/accounts": do_accounts, "/api/import": do_import, "/api/open": do_open, "/api/stop": do_stop,
     "/api/review": do_review, "/api/review/check": do_review_check, "/api/done": do_done, "/api/octave": do_octave,
+    "/api/piece/check": do_piece_check, "/api/piece/save": do_piece_save,
 }
 
 
@@ -510,6 +547,10 @@ class App(BaseHTTPRequestHandler):
                 return self._json(get_notation(q))
             if u.path == "/api/original":
                 return self._send(200, get_original(q), "image/png", "max-age=3600")   # ?v= the plan's version
+            if u.path == "/api/piece":
+                return self._json(get_piece(q))
+            if u.path == "/api/page":
+                return self._send(200, get_page(q), "image/jpeg", "max-age=3600")
             if u.path.startswith("/files/"):
                 name, _, rel = unquote(u.path[len("/files/"):]).partition("/")
                 f = folder(name, must_exist=False) / rel

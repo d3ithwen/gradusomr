@@ -163,6 +163,28 @@ http://127.0.0.1:8770 that runs the same steps:
   collection's description says how much was proofread. A print read again
   keeps a mark only where the system still reads the same; a piece re-cut or
   read again is open again.
+- **Edit a piece** (E; "edit" in the Pieces table; in the review, E opens the
+  piece at the system shown): for the errors no flag points at, a whole piece
+  in three columns, as mei-friend shows an encoding:
+  - left, its text2music, or ("MEI" above it) the MEI text2music makes of it,
+    read only;
+  - middle, the transcript as Verovio engraves it, broken into systems where
+    the print breaks them;
+  - right, the print's pages as Lector read them, each system outlined with
+    its bars.
+
+  Click a note in the transcript: the cursor goes to its token in the text
+  and its bar lights on the print. Click a bar on the print, or move the
+  cursor in the text, and the other two follow. The notes are linked by
+  text2music's ids (`v1-<voice>-n<k>`); a voice whose text and engraving
+  disagree from some note on is linked by bar from there, and the editor says
+  so. The transcript is engraved again as you type, with what Gradus finds
+  below the text (click one to go there). **Save** (Ctrl+S) keeps every system
+  you changed as a correction, as Correct in the review does, and the next
+  build writes it in; a system changed back to its read is accepted. The
+  header (title, meter, clefs) comes from the plan and is not saved from
+  here. Drag between the columns to resize them; − and + zoom the transcript
+  and the print. The browser keeps both.
 - **Build** the text2music and MEI. "Outputs on this PC" lists every kept
   build, with each piece's text2music and MEI to open.
 - **Check with Gradus** runs the dry run with the local Gradus checkout.
@@ -197,6 +219,7 @@ page answers only on 127.0.0.1 and only to itself.
 | `gradusomr/scan.py` | `--clean`: flatten, binarize, deskew, dewarp a scanned page |
 | `gradusomr/collection.py` | a whole print: pieces proposed (page map), read, built for import as one collection |
 | `gradusomr/review.py` | proofreading system by system: flags, the original of each system, marks written into builds |
+| `gradusomr/editor.py` | a whole piece: its work file linked note by note to its engraving and to the print; saved as review corrections |
 | `gradusomr/gui/` | the local GUI over `collection` (standard-library server + one page) |
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` (piano: `notematch`) |
 | `gradusomr/notematch.py` | piano scoring: every note by its offset in the bar and pitch, measures aligned |

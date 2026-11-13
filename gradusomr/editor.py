@@ -1,0 +1,394 @@
+"""The piece editor: a whole piece's work file beside its engraving and the
+print, linked note by note -- as mei-friend links its encoding, its notation
+and its facsimile through the notes' xml:ids.
+
+- THE MAP. text2music names every note it writes by voice and number:
+  `v1-<voice>-n<k>` is voice <voice>'s k-th note or chord, a value it splits
+  over a barline or into tied values adds `-t2` …, a chord's notes `-c0` …,
+  the moving notes inside a chord `-s2` …. Counting each voice line's notes
+  the same way gives every id its token in the work file, so a note clicked
+  in the engraving shows its token and the cursor in the text lights its
+  note. Rests and holds take no number: they are found by bar. Each mapped
+  note is checked against the MEI (the same letter); from the first that
+  differs, a voice is mapped by bar only.
+- THE ENGRAVING. The whole piece, broken into systems where the print breaks
+  them, so it reads system by system beside the print.
+- THE PRINT. The pages the piece is on, as Lector read them (cleaned), with
+  each system's bars and staves where the layout found them, as fractions of
+  the page: what a click is outlined with, and what a click on the page finds.
+- SAVING. The edited text is cut into its systems again; a system whose
+  lines changed is kept as a review correction (`review.json`, as the review
+  keeps one), so every later build writes it in. The header comes from the
+  plan and is not edited here.
+"""
+from __future__ import annotations
+
+import io
+import json
+import re
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from gradusomr import review as rv
+
+TOKEN = re.compile(r'"[^"]*"|\S+')
+DUR = r"(?:/\d+\.{0,2}t?)?[\^'>_~]*"
+NOTE_CORE = re.compile(rf"^([a-g])(?:##|#|x|bb|b|n)?(?:\([^)]*\))?\d?{DUR}$")
+REST_CORE = re.compile(rf"^r{DUR}$")
+HOLD_CORE = re.compile(rf"^-{DUR}$")
+BAR_TOKEN = re.compile(r"^:?\|\|?:?(?:\d\.)?$")
+VOICE_START = re.compile(r"^(\s*)([A-Za-z][\w .'-]{0,31}?)\s*:\s*")
+NOTE_ID = re.compile(r"^(v1-(\d+)-n(\d+))(?:-s\d+)?(?:-t\d+)?(?:-c\d+)?$")
+MEI_NS = "{http://www.music-encoding.org/ns/mei}"
+XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
+
+
+# --- the map ---------------------------------------------------------------------------
+def _core(tok: str) -> str:
+    """A token without the slur brackets around it: `(c4` `e4)` -> c4, e4."""
+    core = tok.lstrip("(")
+    if core.endswith(")") and not NOTE_CORE.match(core):
+        core = core[:-1]
+    return core
+
+
+def code_map(text: str, voices: list[str]) -> dict[str, Any]:
+    """Where each note, rest and bar of every voice is written in a work file:
+    {"notes": {"v1-2-n17": [line, start, end, letter]}, "rests": {"2": {"5": [[line,
+    start, end], …]}}, "bars": {"2": {"5": [line, column]}}} -- lines from 0,
+    columns in characters, voices numbered from 1 as text2music numbers them."""
+    notes: dict[str, list[Any]] = {}
+    rests: dict[str, dict[str, list[list[int]]]] = {}
+    bars: dict[str, dict[str, list[int]]] = {}
+    count: dict[int, int] = {}
+    bar: dict[int, int] = {}
+    fresh: dict[int, bool] = {}          # the next token begins a bar
+    last: tuple[str, int, int] | None = None   # ("voice", voice, indent) or ("lyric", 0, indent)
+    chord: list[Any] | None = None             # an open [chord]: [voice, line, start, letter]
+    for ln, line in enumerate(text.split("\n")):
+        code = line.split("//", 1)[0] if "//" in line else line
+        if not code.strip():
+            continue
+        indent = len(code) - len(code.lstrip())
+        m = VOICE_START.match(code)
+        start: int
+        if m and m.group(2).strip() in voices:
+            vi = voices.index(m.group(2).strip()) + 1
+            last, start = ("voice", vi, indent), m.end()
+            bar.setdefault(vi, 1)
+            fresh.setdefault(vi, True)
+        elif last is not None and indent > last[2] and not code.lstrip().startswith(">"):
+            if last[0] != "voice":
+                continue                  # a lyric line goes on
+            vi, start = last[1], indent
+        else:
+            last = ("lyric", 0, indent) if code.lstrip().startswith(">") else None
+            continue
+        for t in TOKEN.finditer(code, start):
+            tok, a, z = t.group(0), t.start(), t.end()
+            if chord is not None:         # inside [ … ]: one note, up to the closing bracket
+                if "]" in tok:
+                    count[vi] = count.get(vi, 0) + 1
+                    notes[f"v1-{vi}-n{count[vi]}"] = [chord[1], chord[2], z if chord[1] == ln else chord[2] + 1, chord[3]]
+                    chord = None
+                continue
+            if BAR_TOKEN.match(tok):
+                if not fresh[vi]:
+                    bar[vi] += 1
+                fresh[vi] = True
+                continue
+            if tok.startswith('"') or tok.startswith("!"):
+                continue
+            if fresh[vi]:
+                bars.setdefault(str(vi), {}).setdefault(str(bar[vi]), [ln, a])
+                fresh[vi] = False
+            core = _core(tok)
+            if core.startswith("["):
+                letter = re.match(r"\[\(?([a-g])?", core)
+                chord = [vi, ln, a, letter.group(1) if letter and letter.group(1) else ""]
+                if "]" in core:            # [c4]/4 written as one token
+                    count[vi] = count.get(vi, 0) + 1
+                    notes[f"v1-{vi}-n{count[vi]}"] = [ln, a, z, chord[3]]
+                    chord = None
+                continue
+            n = NOTE_CORE.match(core)
+            if n:
+                count[vi] = count.get(vi, 0) + 1
+                notes[f"v1-{vi}-n{count[vi]}"] = [ln, a, z, n.group(1)]
+            elif REST_CORE.match(core):
+                rests.setdefault(str(vi), {}).setdefault(str(bar[vi]), []).append([ln, a, z])
+    return {"notes": notes, "rests": rests, "bars": bars}
+
+
+def _key(key: str) -> tuple[str, int]:
+    """'v1-2-n17' -> ('2', 17)."""
+    _, vi, n = key.split("-")
+    return vi, int(n[1:])
+
+
+def check_map(mapping: dict[str, Any], mei: str) -> list[str]:
+    """Each mapped note against the MEI, by letter (a chord is not compared):
+    from the first that differs, or that the MEI lacks, a voice is mapped by
+    bar only. Returns those first notes, to say so."""
+    root = ET.fromstring(mei.encode("utf-8"))
+    letters: dict[str, str] = {}
+    for el in root.iter(f"{MEI_NS}note"):
+        xid = el.get(XML_ID, "")
+        m = NOTE_ID.match(xid)
+        if m and "-c" not in xid[len(m.group(1)):]:
+            letters.setdefault(m.group(1), el.get("pname", ""))
+    chords = {m.group(1) for el in root.iter(f"{MEI_NS}chord") if (m := NOTE_ID.match(el.get(XML_ID, "")))}
+    notes = mapping["notes"]
+    first: dict[str, int] = {}
+    for key, entry in notes.items():
+        if key in chords:
+            continue
+        if letters.get(key) != entry[3]:
+            vi, k = _key(key)
+            first[vi] = min(k, first.get(vi, k))
+    for key in list(notes):
+        vi, k = _key(key)
+        if vi in first and k >= first[vi]:
+            del notes[key]
+    return [f"v1-{vi}-n{k}" for vi, k in sorted(first.items())]
+
+
+# --- the engraving ---------------------------------------------------------------------
+_TK: list[Any] = []
+
+
+def engrave(mei: str, starts: list[int]) -> list[str]:
+    """The whole piece as Verovio engraves it, a new system at each bar of
+    `starts` (where the print begins one): one SVG per page."""
+    import verovio  # noqa: PLC0415
+
+    for a in sorted(set(starts))[1:]:
+        mei = re.sub(rf'(<measure n="{a}"[\s>])', r"<sb/>\1", mei, count=1)
+    with rv._RENDER:
+        if not _TK:
+            tk = verovio.toolkit()
+            tk.setOptions({"breaks": "encoded", "adjustPageHeight": True, "pageHeight": 60000, "pageWidth": 2400,
+                           "scale": 40, "header": "none", "footer": "none", "svgViewBox": True, "svgHtml5": True,
+                           "pageMarginLeft": 30, "pageMarginRight": 30, "pageMarginTop": 30,
+                           "pageMarginBottom": 30, "spacingSystem": 12})
+            _TK.append(tk)
+        tk = _TK[0]
+        tk.loadData(mei)
+        return [str(tk.renderToSVG(p)) for p in range(1, tk.getPageCount() + 1)]
+
+
+# --- the print -------------------------------------------------------------------------
+def _page_source(out: Path, seg: str, sy: dict[str, Any]) -> tuple[Path | None, int]:
+    """The page image a system was read from (a cleaned page), or None and
+    the PDF page to render."""
+    lay = json.loads((out / "segments" / seg / "layout.json").read_text(encoding="utf-8"))
+    sources = lay.get("sources", [])
+    src = sources[sy["page"] - 1] if 0 < sy["page"] <= len(sources) else ""
+    m = re.search(r"-p(\d+)\.png$", src, re.I)
+    if m:
+        p = Path(src.replace("\\", "/"))
+        return (p if p.is_absolute() else out.parents[2] / p), int(m.group(1))
+    return None, sy["page"]
+
+
+def _page_size(out: Path, plan: dict[str, Any], png: Path | None, page: int, dpi: float) -> tuple[int, int]:
+    if png is not None:
+        from PIL import Image  # noqa: PLC0415
+
+        with Image.open(png) as im:
+            return im.size
+    import fitz  # noqa: PLC0415
+
+    with fitz.open(plan["source"]) as doc:
+        r = doc[page - 1].rect
+        return round(r.width * dpi / 72), round(r.height * dpi / 72)
+
+
+def print_systems(out: Path, plan: dict[str, Any], ids: list[str]) -> list[dict[str, Any]]:
+    """Each system of a piece on its page: {"id", "page", "box": [l, t, r, b],
+    "bars": [[l, r], …], "staves": [[t, b], …]} as fractions of the page."""
+    where = rv.originals(out, plan)
+    found = []
+    sizes: dict[int, tuple[int, int]] = {}
+    for sid in ids:
+        w = where.get(sid)
+        if not w:
+            continue
+        sy = w["sys"]
+        png, page = _page_source(out, w["seg"], sy)
+        if png is not None and not png.exists():
+            continue
+        dpi = json.loads((out / "segments" / w["seg"] / "layout.json").read_text(encoding="utf-8")).get("dpi", 200)
+        if page not in sizes:
+            sizes[page] = _page_size(out, plan, png, page, dpi)
+        pw, ph = sizes[page]
+        cx, cy = sy["crop"][0], sy["crop"][1]
+        st = sy["staves"]
+        left, right = min(s["x0"] for s in st), max(s["x1"] for s in st)
+        edges = [left, *[x for x in sy.get("barlines", []) if x > left + 1]]
+        found.append({
+            "id": sid, "page": page,
+            "box": [round((cx + left) / pw, 4), round((cy + st[0]["top"] - 2 * st[0]["space"]) / ph, 4),
+                    round((cx + right) / pw, 4), round((cy + st[-1]["bottom"] + 2 * st[-1]["space"]) / ph, 4)],
+            "bars": [[round((cx + a) / pw, 4), round((cx + b) / pw, 4)] for a, b in zip(edges, edges[1:])],
+            "staves": [[round((cy + s["top"] - s["space"]) / ph, 4), round((cy + s["bottom"] + s["space"]) / ph, 4)]
+                       for s in st],
+        })
+    return found
+
+
+def page_jpeg(out: Path, plan: dict[str, Any], page: int, width: int = 1600) -> bytes:
+    """A page of the print as Lector read it (cleaned, if it was), `width` wide."""
+    from PIL import Image  # noqa: PLC0415
+
+    png = None
+    dpi = 200.0
+    for w in rv.originals(out, plan).values():
+        p, pg = _page_source(out, w["seg"], w["sys"])
+        if pg == page:
+            png = p
+            dpi = json.loads((out / "segments" / w["seg"] / "layout.json").read_text(encoding="utf-8")).get("dpi", 200)
+            break
+    else:
+        raise ValueError(f"page {page} holds no system that was read")
+    if png is not None:
+        im = Image.open(png)
+    else:
+        import fitz  # noqa: PLC0415
+
+        with fitz.open(plan["source"]) as doc:
+            pix = doc[page - 1].get_pixmap(dpi=dpi)
+            im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    with im:
+        im = im.convert("L")
+        if im.width > width:
+            im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=82)
+        return buf.getvalue()
+
+
+# --- the piece -------------------------------------------------------------------------
+def _piece(out: Path, plan: dict[str, Any], n: int) -> dict[str, Any]:
+    piece = next((p for p in rv.pieces_of(out, plan) if p["p"]["n"] == n), None)
+    if piece is None:
+        raise ValueError(f"no piece {n} in the plan")
+    return piece
+
+
+def problems_of(text: str) -> list[dict[str, Any]]:
+    """What Gradus's checks find in a work file, and voices with different
+    bars, each with the system and the bar it is in: [{"text", "k", "bar"}]."""
+    out: list[dict[str, Any]] = []
+    _, blocks = rv.split(text)
+    for k, b in enumerate(blocks, 1):
+        odd = rv.uneven(b.body)
+        if odd:
+            out.append({"text": f"system {k}: {odd}", "k": k, "bar": rv.bar_ranges([b])[0][0]})
+    struct, carry = rv.checks(text)
+    for w in struct:
+        out.append({"text": w, "k": rv.system_no(w), "bar": None})
+    for w in carry:
+        m = rv.AT_BAR.match(w)
+        out.append({"text": w, "k": None, "bar": int(m.group(1)) if m else None})
+    return out
+
+
+def compile_error(exc: Exception) -> str:
+    """text2music's reason, without its line number: that counts the lines of
+    the text2music Gradus assembles from the work file, not the work file's."""
+    first = str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__
+    return "does not compile: " + re.sub(r"^line \d+:\s*", "", first)
+
+
+def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> dict[str, Any]:
+    """Piece n for the editor, as it stands (its corrections in) or as `text`:
+    the work file, its MEI and engraving, the map between them, its systems on
+    the print, and what Gradus finds. A text that does not parse or compile
+    comes back with its `error` (a parse error names the work file's line)
+    and without MEI or engraving; one with another number of systems than the
+    print raises ValueError."""
+    from scripts.omr import work as wk  # noqa: PLC0415
+
+    piece = _piece(out, plan, n)
+    p, ids = piece["p"], piece["ids"]
+    current, _, _ = rv.apply(piece["text"], ids, [], rv.load(out))
+    text = current if text is None else text.replace("\r\n", "\n")
+    header, blocks = rv.split(text)
+    if len(blocks) != len(ids):
+        raise ValueError(f"the piece has {len(ids)} systems (## lines); this text has {len(blocks)}")
+    rv.renumber(blocks)
+    shown = rv.join(header, blocks) if text != current else text
+    error, problems, mei = None, [], ""
+    try:
+        problems = problems_of(shown)
+    except wk.WorkError as exc:
+        error = str(exc)
+    if error is None:
+        try:
+            mei = rv.mei_of(shown)
+        except Exception as exc:  # noqa: BLE001 -- Gradus's reason, shown in the editor
+            error = compile_error(exc)
+    ranges = rv.bar_ranges(blocks)
+    mapping = code_map(text, p["voices"])
+    dropped = check_map(mapping, mei) if mei else []
+    systems = print_systems(out, plan, ids)
+    for s in systems:
+        a, z = ranges[ids.index(s["id"])]
+        s["k"], s["first"], s["last"] = ids.index(s["id"]) + 1, a, z
+    return {"n": n, "title": p["title"], "voices": p["voices"], "ids": ids, "text": text, "current": current,
+            "mei": mei, "svg": engrave(mei, [a for a, _ in ranges]) if mei else [], "map": mapping,
+            "approximate": dropped, "ranges": ranges, "systems": systems,
+            "pages": sorted({s["page"] for s in systems}), "problems": problems, "error": error}
+
+
+def save(out: Path, plan: dict[str, Any], n: int, text: str) -> dict[str, list[str]]:
+    """Keep the systems of piece n that `text` changes as review corrections
+    (a system changed back to what Lector read is accepted). The header is
+    the plan's; the systems stay as many as the print has. Checked whole
+    before anything is kept: it compiles, every voice has its line, every
+    voice of a system the same bars."""
+    piece = _piece(out, plan, n)
+    p, ids = piece["p"], piece["ids"]
+    marks = rv.load(out)
+    current, _, _ = rv.apply(piece["text"], ids, [], marks)
+    head_now, now = rv.split(current)
+    _, read = rv.split(piece["text"])
+    header, blocks = rv.split(text.replace("\r\n", "\n"))
+    if [x.strip() for x in header.strip().splitlines()] != [x.strip() for x in head_now.strip().splitlines()]:
+        raise ValueError("the header (title, meter, clefs …) comes from the plan and is not changed here: "
+                         "undo your change to it (a voice's octave is set in the review's Clefs)")
+    if len(blocks) != len(ids):
+        raise ValueError(f"the piece has {len(ids)} systems (## lines); this text has {len(blocks)}")
+    changed = {sid: b.body for sid, b, old in zip(ids, blocks, now) if b.body.strip("\n") != old.body.strip("\n")}
+    for k, sid in enumerate(ids, 1):
+        if sid in changed:
+            body = changed[sid]
+            try:
+                rv._check_voices(body, p["voices"])
+            except ValueError as exc:
+                raise ValueError(f"system {k} ({sid}): {exc}") from None
+            odd = rv.uneven(body)
+            if odd:
+                raise ValueError(f"system {k} ({sid}): {odd}")
+    if not changed:
+        return {"corrected": [], "accepted": []}
+    whole, _, _ = rv.apply(piece["text"], ids, [], marks, changed)
+    try:
+        rv.mei_of(whole)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError("not saved: it " + compile_error(exc)) from None
+    stamp = datetime.now().isoformat(timespec="seconds")
+    done: dict[str, list[str]] = {"corrected": [], "accepted": []}
+    for sid, body in changed.items():
+        r = read[ids.index(sid)].body
+        if body.strip("\n") == r.strip("\n"):
+            marks[sid] = {"status": "accepted", "read": r, "at": stamp}
+            done["accepted"].append(sid)
+        else:
+            marks[sid] = {"status": "corrected", "read": r, "text": body.strip("\n"), "at": stamp}
+            done["corrected"].append(sid)
+    rv.save(out, marks)
+    return done
