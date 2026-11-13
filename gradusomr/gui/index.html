@@ -567,7 +567,7 @@ function importCard(built) {
         if (!confirm(`File the ${count} done piece${count > 1 ? 's' : ''} (${built.pieces.map(p => p.file.slice(0, 2).replace(/^0/, '')).join(', ')}) into Gradus as the ${built.kind} collection “${built.name}” (${built.visibility.toLowerCase()})?\n\nThis writes to the live Gradus database.`)) return;
         S.job = await api('/api/import', { name: S.current }); openDrawer(true); pollJob(); }),
         text: count ? `Import the ${count} done piece${count > 1 ? 's' : ''} into Gradus` : 'Import into Gradus' })),
-    el('p', { class: 'hint', text: 'Only pieces marked done go in. Copies their MEI to the server and files them there, in the print’s order. Import again as more pieces are done: Gradus knows each piece by its file and adds the new ones; a piece it has already keeps its notes as first imported.' }));
+    el('p', { class: 'hint', text: 'Only pieces marked done go in. Copies their MEI to the server and files them there, in the print’s order. Import again as more pieces are done or corrected: Gradus knows each piece by its file and adds the new ones; a piece it has already gets its new notes when its MEI changed since the last import (“refreshed” in the log), unless it was corrected in Gradus itself since (“kept”).' }));
 }
 
 // --- the review: each flagged system beside the print ----------------------------

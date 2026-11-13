@@ -159,11 +159,13 @@ http://127.0.0.1:8770 that runs the same steps:
 - **Check with Gradus** runs the dry run with the local Gradus checkout.
 - **Import into Gradus** copies the MEI of the done pieces to the Gradus
   server over SSH and files them there, in the print's order. Import again as
-  more pieces are done: Gradus knows each piece by its file name and adds the
-  new ones (a piece it has already keeps the notes it was first imported
-  with). It needs the server's SSH target (Render dashboard →
-  gradus-api → Connect → SSH) and your Gradus account id ("Find accounts"
-  lists them). Both are kept in `~\gradusomr\gui.json`.
+  more pieces are done or corrected: Gradus knows each piece by its file name
+  and adds the new ones; a piece it has already gets its new notes when its
+  MEI changed since the last import ("refreshed" in the log), unless it was
+  corrected in Gradus itself since ("kept"). It needs the server's SSH
+  target (Render dashboard → gradus-api → Connect → SSH) and your Gradus
+  account id ("Find accounts" lists them). Both are kept in
+  `~\gradusomr\gui.json`.
 
 One long step runs at a time; its output is in the log at the bottom. The
 page answers only on 127.0.0.1 and only to itself.
