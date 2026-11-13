@@ -236,3 +236,46 @@ def test_voices_with_different_bars_are_named_and_never_saved(tmp_path) -> None:
     with pytest.raises(ValueError, match="not saved: the voices have different bars"):
         rv.mark(tmp_path, plan, "1.2", "correct", read, more)
     assert "1.2" not in rv.load(tmp_path)
+
+
+def test_a_voice_sung_an_octave_lower_takes_its_clef_and_its_marks_along(tmp_path) -> None:
+    import re
+
+    plan = _print(tmp_path)
+    ids = ["1.1", "1.2", "2.1"]
+    before = rv.pieces_of(tmp_path, plan)[0]["text"]
+    rv.mark(tmp_path, plan, "1.1", "accept", _block(tmp_path, plan, "1.1"))
+    read = _block(tmp_path, plan, "2.1")
+    fixed = read.replace("|", "||", 1)                  # a correction (a double barline), its notes as read
+    marks = rv.load(tmp_path)
+    marks["2.1"] = {"status": "corrected", "read": read, "text": fixed, "at": "x"}
+    rv.save(tmp_path, marks)
+    rv.mark_piece(tmp_path, plan, 1, True)
+
+    assert rv.set_octave(tmp_path, plan, [1], "S", -1) == [1]
+    moved = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert moved["pieces"][0]["octaves"] == {"S": -1}
+    after = rv.pieces_of(tmp_path, moved)[0]["text"]
+    assert "clefs: G2v G2" in after and "clefs: G2 G2" in before
+
+    def octaves(text: str, voice: str) -> list[int]:
+        return [int(o) for line in text.splitlines() if line.startswith(f"{voice}:")
+                for o in re.findall(r"(?<![\w(])[a-g](?:##|#|bb|b|n)?(?:\([^)]*\))?(\d)", line[2:])]
+
+    assert octaves(after, "S") == [o - 1 for o in octaves(before, "S")] and octaves(after, "S")
+    assert octaves(after, "B") == octaves(before, "B")
+    # the marks moved with it: still applied, the correction an octave lower, the piece still done
+    text, _, info = rv.apply(after, ids, [], rv.load(tmp_path))
+    assert info["stale"] == [] and info["accepted"] == 1 and info["corrected"] == 1
+    assert rv.load(tmp_path)["2.1"]["text"] == rv.split(text)[1][2].body
+    assert octaves(rv.load(tmp_path)["2.1"]["text"], "S") == [o - 1 for o in octaves(fixed, "S")]
+    assert rv.done(tmp_path, moved) == {1}
+    # and back: the marks as they were made
+    assert rv.set_octave(tmp_path, moved, [1], "S", 0) == [1]
+    assert rv.load(tmp_path)["2.1"]["text"] == fixed and rv.load(tmp_path)["1.1"]["read"] == _block(tmp_path, plan, "1.1")
+    back = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert back["pieces"][0]["octaves"] == {} and rv.pieces_of(tmp_path, back)[0]["text"] == before
+    # nothing to do: a voice the piece lacks, or where it already is
+    assert rv.set_octave(tmp_path, back, [1], "T", -1) == [] and rv.set_octave(tmp_path, back, [1], "S", 0) == []
+    with pytest.raises(ValueError, match="one octave"):
+        rv.set_octave(tmp_path, back, [1], "S", -2)

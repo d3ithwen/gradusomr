@@ -134,6 +134,47 @@ def mark_piece(out: Path, plan: dict[str, Any], n: int, is_done: bool) -> bool:
     return is_done
 
 
+def set_octave(out: Path, plan: dict[str, Any], ns: list[int], voice: str, octave: int) -> list[int]:
+    """Sing `voice` `octave` octaves from where it was read (-1: the treble clef
+    an octave down) in pieces `ns` that have it, and save the plan. The review
+    marks of their systems move with it, so they stay applied, and a piece done
+    stays done (what Lector read is the same). Returns the pieces changed."""
+    from gradusomr import collection as col  # noqa: PLC0415
+
+    if octave not in (-1, 0, 1):
+        raise ValueError("a voice moves at most one octave down or up")
+    plan = {**plan, "pieces": [dict(p) for p in plan["pieces"]]}
+    runs = _runs(plan)
+    data = _data(out)
+    marks = data.get("systems", {})
+    changed = []
+    for p in plan["pieces"]:
+        if p["n"] not in ns or voice not in p["voices"]:
+            continue
+        octaves = dict(p.get("octaves") or {})
+        by = octave - octaves.get(voice, 0)
+        if not by:
+            continue
+        for sid in runs.get(p["n"], []):
+            m = marks.get(sid)
+            for key in ("read", "text") if m else ():
+                if key in m:
+                    m[key] = col.shift_voice(str(m[key]), p["voices"], voice, by)
+        if octave:
+            octaves[voice] = octave
+        else:
+            octaves.pop(voice, None)
+        p["octaves"] = octaves
+        p["clefs"] = col.shift_voice(f"clefs: {p.get('clefs', '')}", p["voices"], voice, by)[len("clefs: "):]
+        changed.append(p["n"])
+    if not changed:
+        return []
+    col.save_plan(out, plan)          # first: marks moved without it would not match what is read
+    data["systems"] = marks
+    _write(out, data)
+    return changed
+
+
 # --- a work file's blocks ----------------------------------------------------------
 @dataclass
 class Block:
@@ -401,6 +442,8 @@ def checks(text: str) -> tuple[list[str], list[str]]:
 def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str, Any]:
     """Every system of every piece (or of piece `only`) with its flags, its
     review status and where its bars and staves are in the original."""
+    from gradusomr import collection as col  # noqa: PLC0415
+
     marks = load(out)
     layout_notes: dict[str, list[str]] = {}
     for line in plan.get("log", []):
@@ -452,7 +495,12 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
             systems.append({"id": sid, "k": i, "page": int(sid.split(".")[0]), "bars": [a, z],
                             "status": status, "uneven": bool(odd), "flags": flags, "read": rb.body, "text": b.body,
                             "original": geometry(where) if where else None})
+        clefs = re.search(r"^clefs:\s*(.*)$", piece["text"], re.M)
+        octaves = p.get("octaves") or {}
+        middle = {v: m - 7 * octaves.get(v, 0) for v in p["voices"]           # where each voice lies, as read
+                  if (m := col.voice_middle(piece["text"], v)) is not None}
         pieces.append({"n": p["n"], "title": p["title"], "voices": p["voices"], "include": p["include"],
+                       "clefs": clefs.group(1).split() if clefs else [], "octaves": octaves, "middle": middle,
                        "done": p["n"] in finished, "pages": p["pages"], "broken": broken, "systems": systems})
     every = [s for pc in pieces for s in pc["systems"]]
     flagged = [s for s in every if s["flags"]]

@@ -429,6 +429,19 @@ def do_done(a: dict[str, Any]) -> dict[str, Any]:
     return {"n": n, "done": is_done, "project": project(d.name)}
 
 
+def do_octave(a: dict[str, Any]) -> dict[str, Any]:
+    """A voice sung an octave from where it was read (the treble clef an octave
+    down) in the pieces given; their review marks move with it."""
+    d, plan, _ = review_args(a)
+    busy(d.name)
+    try:
+        octave, ns = int(a.get("octave")), [int(n) for n in a.get("pieces") or []]  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise Refused("which pieces, and which octave?") from None
+    changed = rv.set_octave(d, plan, ns, str(a.get("voice") or ""), octave)
+    return {"changed": changed, "project": project(d.name)}
+
+
 def do_stop(a: dict[str, Any]) -> dict[str, Any]:
     if JOB is not None and JOB.running:
         JOB.proc.kill()
@@ -454,7 +467,7 @@ POSTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "/api/plan": do_plan, "/api/cut": do_cut, "/api/save": do_save, "/api/build": do_build,
     "/api/views": do_views, "/api/dryrun": do_dryrun, "/api/settings": do_settings,
     "/api/accounts": do_accounts, "/api/import": do_import, "/api/open": do_open, "/api/stop": do_stop,
-    "/api/review": do_review, "/api/review/check": do_review_check, "/api/done": do_done,
+    "/api/review": do_review, "/api/review/check": do_review_check, "/api/done": do_done, "/api/octave": do_octave,
 }
 
 

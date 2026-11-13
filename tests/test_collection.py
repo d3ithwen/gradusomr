@@ -342,3 +342,26 @@ def test_a_system_counts_the_bars_most_voices_read_so_later_systems_keep_their_n
     assert system_bars([two, two, two, three]) == 2       # a barline too many in one voice
     assert system_bars([two, three]) == 3                  # no majority: the longer, as before
     assert system_bars([]) == 0
+
+
+def test_a_voice_moves_an_octave_its_notes_and_clef_but_not_its_words() -> None:
+    from gradusomr.collection import shift_tokens, shift_voice
+
+    assert shift_tokens("a4/2 bb4 c(#)5/4. r/1 - f#5/8t g4^ clef:G2 | e5/1~ || bbb3", -1) == \
+        "a3/2 bb3 c(#)4/4. r/1 - f#4/8t g3^ clef:G2v | e4/1~ || bbb2"
+    assert shift_tokens("d4/2 clef:F4 e4", 1) == "d5/2 clef:F4 e5"      # F4 has no octave form: the notes move
+    assert shift_tokens("d3 clef:G2v", 1) == "d4 clef:G2"
+    work = WORK.replace("Cantus: a4/1 | a4/1 |", "Cantus: a5/1 | a5/1 |")
+    moved = shift_voice(work, ["Cantus", "Bassus"], "Cantus", -1)
+    assert "clefs: G2v F4" in moved and "Cantus: a4/1 | a4/1 |" in moved
+    assert "Bassus: g3/2 a3 | d3/1 |" in moved and "> Chri- ste" in moved and "> e- lei- son *" in moved
+
+
+def test_recut_keeps_a_voice_sung_an_octave_lower(tmp_path) -> None:
+    from gradusomr.collection import recut
+
+    plan = _plan_dir(tmp_path)
+    plan["pieces"][0]["octaves"] = {"A": -1}
+    joined = recut(tmp_path, plan, ["1.1", "3.1"])
+    assert joined["pieces"][0]["octaves"] == {"A": -1} and joined["pieces"][1]["octaves"] == {}
+    assert joined["pieces"][0]["clefs"].split()[1] == "G2v"

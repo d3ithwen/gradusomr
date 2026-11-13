@@ -98,7 +98,8 @@ A whole print (a mass, a book of madrigals) goes through `collection`:
    Ordinary. `plan` writes `plan.json` (the proposal), `pagemap.md` (the
    table) and `pagemap.png` (each system outlined in its piece's colour).
 2. Review `plan.json`. Its `first`/`last` are `page.system`. You can retitle
-   a piece, move a boundary or set `include: false`.
+   a piece, move a boundary or set `include: false`, and move a voice sung an
+   octave from where it is printed (`"octaves": {"Altus": -1}`).
 3. `build` writes every piece as text2music (the work file) and as MEI into
    a folder of its own that no later run overwrites:
 
@@ -148,6 +149,14 @@ http://127.0.0.1:8770 that runs the same steps:
     first. The Pieces table's Done column does the same. A done piece leaves
     the review ("show the done pieces" brings it back) and goes into Gradus
     with the next build.
+  - **Clefs of the piece** (under the system's header): a voice printed in
+    the treble clef to be sung an octave lower (Le Jeune's Haute-Contre) is
+    read an octave too high. "8 lower" moves the voice for the whole piece
+    and writes it in G2v (the treble clef an octave down). Its corrections
+    move with it, and a done piece stays done. The GUI then offers the same
+    for the other pieces whose voice of that name is read in the same clef
+    and lies as high (a print's voice names follow the number of voices, not
+    the part). Kept in `plan.json` as the piece's `octaves`.
 
   The marks are kept in the print's `review.json`. Every later build writes
   the corrections in and drops the reviewed systems' warnings. The

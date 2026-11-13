@@ -146,6 +146,10 @@ code { font-family: var(--mono); font-size: 12px; background: var(--soft); paddi
 .pair.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .pair.side .paper + .paper { margin-top: 0; }
 .rv-main .inner.wide { max-width: none; }
+.rv-clefs { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; margin: -2px 0 14px; }
+.rv-clefs label { display: inline-flex; gap: 6px; align-items: center; margin: 0; font-size: 13px; color: var(--ink); }
+.rv-clefs select { width: auto; padding: 2px 6px; font-size: 13px; }
+.rv-clefs select.moved { border-color: var(--accent); }
 .orig { position: relative; }
 .orig img { display: block; width: 100%; height: auto; }
 .hl { position: absolute; background: rgba(230, 140, 0, .16); outline: 2px solid rgba(230, 140, 0, .75); pointer-events: none; border-radius: 2px; }
@@ -770,7 +774,7 @@ function rvMainPane() {
     el('span', { class: 'chip ' + f.kind, text: KINDS[f.kind] || f.kind }), el('span', { text: f.text }))))
     : el('p', { class: 'note', text: 'No flags: the decoder and Gradus’s checks found nothing here.' });
   if (R.edit) {
-    return el('div', { class: inner }, head, pair, flags,
+    return el('div', { class: inner }, head, rvClefs(pc), pair, flags,
       el('textarea', { class: 'work', id: 'rvText', spellcheck: 'false', 'aria-label': `System ${s.id} in text2music`, oninput: rvPreviewSoon }),
       el('div', { class: 'problems', id: 'rvProblems' }),
       el('div', { class: 'acts' },
@@ -789,8 +793,53 @@ function rvMainPane() {
       pc.done ? `Open piece ${pc.n} again` : `Piece ${pc.n} done`, el('kbd', { text: 'D' })),
     el('button', { disabled: i <= 0, onclick: () => rvStep(-1) }, '← Previous', el('kbd', { text: 'K' })),
     el('button', { disabled: i >= list.length - 1, onclick: () => rvStep(1) }, 'Next →', el('kbd', { text: 'J' })));
-  return el('div', { class: inner }, head, pair, flags, acts,
+  return el('div', { class: inner }, head, rvClefs(pc), pair, flags, acts,
     el('details', {}, el('summary', { class: 'note', text: 'the work file’s lines for this system' }), el('pre', { class: 'text', text: s.text })));
+}
+
+// each voice's clef, for the whole piece: a voice printed in the treble clef to be
+// sung an octave lower (Le Jeune's Contre) is read an octave too high
+const OCTAVE_CLEF = { 'G2|-1': 'G2v', 'G2v|1': 'G2' };
+function rvClefOf(clef, by) { return by ? OCTAVE_CLEF[`${clef}|${by}`] || clef : clef; }
+function rvClefs(pc) {
+  if (!pc.clefs || pc.clefs.length !== pc.voices.length) return null;
+  return el('div', { class: 'rv-clefs' },
+    el('span', { class: 'note', text: `Clefs of piece ${pc.n}:` }),
+    pc.voices.map((v, k) => {
+      const now = (pc.octaves || {})[v] || 0, read = rvClefOf(pc.clefs[k], -now);
+      const sel = el('select', { 'aria-label': `the ${v}'s clef`, class: now ? 'moved' : '', disabled: !!R.edit,
+        title: R.edit ? 'Save or cancel the correction first' : `Where the ${v} is sung, for the whole piece; its corrections move with it`,
+        onchange: e => { e.target.blur(); rvOctave(pc, v, +e.target.value); } },
+        [[0, `${read} as read`], [-1, `${rvClefOf(read, -1)} · 8 lower`], [1, `${rvClefOf(read, 1)} · 8 higher`]]
+          .map(([o, label]) => el('option', { value: String(o), text: label })));
+      sel.value = String(now);
+      return el('label', {}, v, sel);
+    }),
+    el('span', { class: 'note', text: 'A voice printed in the treble clef to be sung an octave lower: 8 lower (G2v).' }));
+}
+// the same voice in another piece: as named, read in the same clef and lying within a fourth
+// (a print's voice names follow its count of voices, not the part: Le Jeune's Haute-Contre is
+// Altus, Tenor or Quintus by turns, and an Altus elsewhere can be a Contralto sung as written)
+function rvReadClef(q, v) { return rvClefOf(q.clefs[q.voices.indexOf(v)], -((q.octaves || {})[v] || 0)); }
+function rvSameVoice(pc, q, v) {
+  const a = (pc.middle || {})[v], b = (q.middle || {})[v];
+  return q.voices.includes(v) && rvReadClef(q, v) === rvReadClef(pc, v) && a != null && b != null && Math.abs(a - b) <= 3;
+}
+async function rvOctave(pc, voice, octave) {
+  const what = octave < 0 ? 'an octave lower' : octave > 0 ? 'an octave higher' : 'where it was read';
+  const others = R.q.pieces.filter(q => q.n !== pc.n && ((q.octaves || {})[voice] || 0) !== octave && rvSameVoice(pc, q, voice));
+  let ns = [pc.n];
+  if (others.length && confirm(`The ${voice} ${what} in piece ${pc.n}.\n\nAlso in the other ${others.length} piece${others.length > 1 ? 's' : ''} whose ${voice} is read in the same clef and lies as high (${others.map(q => q.n).join(', ')})?\nOK: those too. Cancel: piece ${pc.n} only.`)) {
+    ns = ns.concat(others.map(q => q.n));
+  }
+  await act(async () => {
+    const r = await api('/api/octave', { name: S.current, voice, octave, pieces: ns });
+    S.p = r.project;
+    R.q = await api('/api/review?name=' + encodeURIComponent(S.current));
+    R.svg = {};
+    toast(r.changed.length ? `The ${voice} ${what} in piece${r.changed.length > 1 ? 's' : ''} ${r.changed.join(', ')}: build again for Gradus.` : 'Nothing changed.');
+  });
+  renderReview();
 }
 
 async function rvLoadScore() {

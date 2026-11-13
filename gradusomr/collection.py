@@ -539,6 +539,7 @@ class Piece:
     meter: str = ""
     clefs: str = ""
     notes: list[str] = field(default_factory=list)
+    octaves: dict[str, int] = field(default_factory=dict)   # a voice sung octaves from where it was read
 
 
 def _blocks(systems: list[Sys], reads: dict[str, list[list[str]]]) -> list[SystemRead]:
@@ -558,7 +559,76 @@ def system_bars(staves: list[list[str]]) -> int:
 def write_piece(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]], title: str) -> tuple[str, list[str]]:
     warn: list[str] = []
     text = work_file(_blocks(systems, reads), p.voices, title, warn)
-    return text, warn
+    return apply_octaves(text, p.voices, p.octaves), warn
+
+
+# --- a voice sung an octave from where it is printed ---------------------------------
+# A modern edition prints a high tenor (Le Jeune's "Contre") in the treble clef,
+# to be sung an octave lower. Lector reads the clef as printed, so the voice comes
+# out an octave too high: a piece's `octaves` ({"Altus": -1}) moves it, and its
+# clef with it (G2 -> G2v, the treble clef an octave down).
+NOTE = re.compile(r"^([(\[]*)([a-g])((?:##|#|bb|b|x|n)?)((?:\([^)]*\))?)(\d)(?![A-Za-z0-9])(.*)$")
+OCTAVE_CLEF = {("G2", -1): "G2v", ("G2v", 1): "G2"}
+
+
+def octave_clef(clef: str, by: int) -> str:
+    """The clef of a voice moved `by` octaves. A clef text2music has no octave
+    form of stays (its notes move onto ledger lines)."""
+    for _ in range(abs(by)):
+        clef = OCTAVE_CLEF.get((clef, 1 if by > 0 else -1), clef)
+    return clef
+
+
+def shift_tokens(line: str, by: int) -> str:
+    """A voice line's notes `by` octaves up (or down), its clef changes with them."""
+    out = []
+    for tok in line.split(" "):
+        m = NOTE.match(tok)
+        if m:
+            tok = f"{m[1]}{m[2]}{m[3]}{m[4]}{int(m[5]) + by}{m[6]}"
+        elif tok.startswith("clef:"):
+            tok = "clef:" + octave_clef(tok[5:], by)
+        out.append(tok)
+    return " ".join(out)
+
+
+VOICE_LINE = re.compile(r"^([A-Za-z][\w .'-]{0,31}?)\s*:\s*")
+
+
+def shift_voice(text: str, voices: list[str], voice: str, by: int) -> str:
+    """A work file, or one system's block, with `voice` moved `by` octaves: its
+    notes, its clef changes and the header's clef. Lyrics lines are untouched."""
+    k = voices.index(voice)
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if line.startswith("clefs:"):
+            clefs = line[len("clefs:"):].split()
+            if k < len(clefs):
+                clefs[k] = octave_clef(clefs[k], by)
+                lines[i] = "clefs: " + " ".join(clefs)
+            continue
+        m = VOICE_LINE.match(line)
+        if m and m.group(1).strip() == voice:
+            lines[i] = line[:m.end()] + shift_tokens(line[m.end():], by)
+    return "\n".join(lines)
+
+
+STEP = {letter: k for k, letter in enumerate("cdefgab")}
+
+
+def voice_middle(text: str, voice: str) -> int | None:
+    """Where a voice lies: the diatonic number (octave * 7 + step) of its median note."""
+    steps = sorted(int(m[5]) * 7 + STEP[m[2]]
+                   for line in text.split("\n") if (v := VOICE_LINE.match(line)) and v.group(1).strip() == voice
+                   for tok in line[v.end():].split() if (m := NOTE.match(tok)))
+    return steps[len(steps) // 2] if steps else None
+
+
+def apply_octaves(text: str, voices: list[str], octaves: dict[str, int]) -> str:
+    for voice, by in sorted(octaves.items()):
+        if by and voice in voices:
+            text = shift_voice(text, voices, voice, by)
+    return text
 
 
 def _header(text: str, key: str) -> str:
@@ -769,6 +839,8 @@ def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
                   old["voices"] if old and old["staves"] == run[0].count else voice_names(run[0].groups, run[0].count),
                   include=old["include"] if old else run[0].count <= MAX_VOICES,
                   why=old["why"] if old else "set by hand")
+        if old and old["voices"] == p.voices:
+            p.octaves = {v: by for v, by in (old.get("octaves") or {}).items() if v in p.voices}
         _count(p, run, reads)
         if not old:
             sec = sections.get(p.first, {})
