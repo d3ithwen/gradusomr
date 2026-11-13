@@ -176,10 +176,13 @@ def test_every_build_is_kept_with_its_text2music_and_mei(tmp_path) -> None:
 
     if not (gradus_server() / "app" / "music" / "text2music.py").exists():
         pytest.skip("needs the Gradus checkout (text2music)")
+    from gradusomr import review
     from gradusomr.collection import build, edit
 
     plan = edit(_plan_dir(tmp_path), {"pieces": [{"n": 3, "include": False}]})
     (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    for n in (2, 3):                     # 3 is done but left out of the collection
+        review.mark_piece(tmp_path, plan, n, True)
     first, second = build(tmp_path), build(tmp_path)
     assert first != second and first.parent == second.parent == tmp_path / "builds"
     for run in (first, second):
@@ -187,8 +190,18 @@ def test_every_build_is_kept_with_its_text2music_and_mei(tmp_path) -> None:
         assert sorted(f.name for f in (run / "mei").iterdir()) == ["01-alpha.mei", "02-beta.mei", "03-gamma.mei"]
         record = json.loads((run / "build.json").read_text(encoding="utf-8"))
         assert [r["include"] for r in record["pieces"]] == [True, True, False]
-    # the import gets the included pieces only
-    assert sorted(f.name for f in (tmp_path / "import").glob("*.mei")) == ["01-alpha.mei", "02-beta.mei"]
+        assert [(r["done"], r["imported"]) for r in record["pieces"]] == [(False, False), (True, True), (True, False)]
+    # the import gets the included pieces marked done, each file named by its piece
+    assert sorted(f.name for f in (tmp_path / "import").glob("*.mei")) == ["02-beta.mei"]
+    spec = json.loads((tmp_path / "import" / "collection.json").read_text(encoding="utf-8"))
+    assert [p["file"] for p in spec["pieces"]] == ["02-beta.mei"]
+    assert spec["description"].endswith("(0 of 2 systems corrected); 1 of its 2 pieces so far.")
+    # one more done: both go in, in the print's order, the first under the same name as before
+    review.mark_piece(tmp_path, plan, 1, True)
+    build(tmp_path)
+    spec = json.loads((tmp_path / "import" / "collection.json").read_text(encoding="utf-8"))
+    assert [p["file"] for p in spec["pieces"]] == ["01-alpha.mei", "02-beta.mei"]
+    assert spec["description"].endswith("(0 of 4 systems corrected).")
 
 
 # --- a modern edition of a scanned print: incipits, parts, lost staves ---------------------------

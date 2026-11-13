@@ -156,6 +156,42 @@ def test_a_mark_on_a_system_that_reads_otherwise_now_is_refused(tmp_path) -> Non
     assert "2.1" not in rv.load(tmp_path)
 
 
+def test_a_piece_marked_done_stays_done_while_it_reads_the_same(tmp_path) -> None:
+    plan = _print(tmp_path)
+    assert rv.done(tmp_path, plan) == set()
+    rv.mark(tmp_path, plan, "1.1", "accept", _block(tmp_path, plan, "1.1"))
+    assert rv.mark_piece(tmp_path, plan, 1, True) is True
+    assert rv.done(tmp_path, plan) == {1}
+    # a system's mark saved later keeps the piece done, and the other way round
+    rv.mark(tmp_path, plan, "2.1", "accept", _block(tmp_path, plan, "2.1"))
+    assert rv.done(tmp_path, plan) == {1} and set(rv.load(tmp_path)) == {"1.1", "2.1"}
+    # retitled: the same piece; read again: open again
+    plan["pieces"][0]["title"] = "Alpha (retitled)"
+    assert rv.done(tmp_path, plan) == {1}
+    reads = json.loads((tmp_path / "reads.json").read_text(encoding="utf-8"))
+    reads["2.1"][1] = list(SHORT)
+    assert rv.done(tmp_path, plan, reads) == set()
+    # cut short (its last system another piece now): open again
+    shorter = {**plan, "pieces": [{**plan["pieces"][0], "last": "1.2"}]}
+    assert rv.done(tmp_path, shorter) == set()
+    rv.mark_piece(tmp_path, plan, 1, False)
+    assert rv.done(tmp_path, plan) == set() and set(rv.load(tmp_path)) == {"1.1", "2.1"}
+    with pytest.raises(ValueError, match="no piece 7"):
+        rv.mark_piece(tmp_path, plan, 7, True)
+
+
+def test_the_queue_says_which_pieces_are_done_and_what_is_open(tmp_path) -> None:
+    if not (gradus_server() / "scripts" / "omr" / "work.py").exists():
+        pytest.skip("needs the Gradus checkout (the structure checks)")
+    from gradusomr.paths import use_gradus
+
+    use_gradus()
+    plan = _print(tmp_path)
+    assert rv.unreviewed(tmp_path, plan, 1) == ["1.2", "2.1"]
+    rv.mark_piece(tmp_path, plan, 1, True)
+    assert rv.queue(tmp_path, plan)["pieces"][0]["done"] is True
+
+
 def test_a_correction_is_checked_and_engraved_before_it_is_kept(tmp_path) -> None:
     if not (gradus_server() / "app" / "music" / "text2music.py").exists():
         pytest.skip("needs the Gradus checkout (text2music)")

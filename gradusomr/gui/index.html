@@ -141,6 +141,11 @@ code { font-family: var(--mono); font-size: 12px; background: var(--soft); paddi
 .badge.corrected { color: var(--accent); border-color: var(--accent); }
 .paper { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 10px; position: relative; color: #000; }
 .paper .cap { position: absolute; left: 8px; top: -9px; font-size: 11px; color: var(--muted); background: var(--bg); padding: 0 6px; border-radius: 4px; z-index: 2; }
+/* the print and the transcript: side by side (the default) or one above the other */
+.pair .paper + .paper { margin-top: 16px; }
+.pair.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pair.side .paper + .paper { margin-top: 0; }
+.rv-main .inner.wide { max-width: none; }
 .orig { position: relative; }
 .orig img { display: block; width: 100%; height: auto; }
 .hl { position: absolute; background: rgba(230, 140, 0, .16); outline: 2px solid rgba(230, 140, 0, .75); pointer-events: none; border-radius: 2px; }
@@ -168,7 +173,8 @@ textarea.work:focus { outline: 2px solid color-mix(in srgb, var(--accent) 40%, t
 .problems .ok { color: var(--ok); }
 pre.text { font: 12px/1.55 var(--mono); background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; border-radius: 6px; overflow-x: auto; white-space: pre; margin: 0; }
 .rv-done { text-align: center; padding: 80px 20px; color: var(--muted); }
-@media (max-width: 800px) { .rv-body { grid-template-columns: 1fr; } .rv-list { display: none; } }
+@media (max-width: 800px) { .rv-body { grid-template-columns: 1fr; } .rv-list { display: none; }
+  .pair.side { grid-template-columns: minmax(0, 1fr); } .pair.side .paper + .paper { margin-top: 16px; } }
 </style>
 </head>
 <body>
@@ -315,10 +321,23 @@ async function openProject(name, quiet = false) {
 function colourOf(p) { return S.p.colours[(p.n - 1) % S.p.colours.length]; }
 function pageOf(id) { return +id.split('.')[0]; }
 
+// a piece done: proofread, so the review leaves it out and the next build puts it into the import
+async function setDone(n, done) {
+  let r = await api('/api/done', { name: S.current, n, done });
+  if (r.confirm) {
+    if (!confirm(r.confirm)) return null;
+    r = await api('/api/done', { name: S.current, n, done, force: true });
+  }
+  S.p = r.project;
+  return r;
+}
+const doneToast = n => `Piece ${n} done: out of the review; build again to put it into the import`;
+
 function renderProject() {
   const { plan, built } = S.p;
   const view = $('#view');
   const inc = plan.pieces.filter(p => p.include).length;
+  const fin = plan.pieces.filter(p => p.include && p.done).length;
   const pages = plan.systems.length ? `pages ${pageOf(plan.systems[0].id)}–${pageOf(plan.systems.at(-1).id)}` : '';
   const savedTag = el('span', { class: 'saved', id: 'savedTag', text: 'saved' });
 
@@ -335,7 +354,7 @@ function renderProject() {
         el('div', {}, el('label', { text: 'Composer' }), composer),
         el('div', {}, el('label', { text: 'Kind' }), kind)),
       el('div', { class: 'summary' },
-        `${plan.pieces.length} pieces, ${inc} to import · ${pages}`,
+        `${plan.pieces.length} pieces, ${inc} included, ${fin} done · ${pages}`,
         plan.front_matter.length ? ` · no music on p. ${plan.front_matter.join(', ')}` : '', ' · ',
         el('a', { href: '#outputs', text: 'outputs' }), ' · ', el('a', { href: '#pagemap', text: 'page map' }), ' ', savedTag),
       el('div', { class: 'row', style: { marginTop: '10px' } },
@@ -353,13 +372,16 @@ function fileUrl(rel) { return `/files/${encodeURIComponent(S.current)}/${rel}`;
 function outputsCard() {
   const builds = S.p.builds || [];
   const when = b => (b.built || b.id).replace('T', ' ');
-  const pieceRows = b => el('table', {}, el('tbody', {}, b.pieces.map(r => el('tr', { class: r.include ? '' : 'off' },
+  // builds before the done marks import every included piece
+  const toGradus = r => r.imported !== undefined ? r.imported : r.include;
+  const fate = r => toGradus(r) ? 'for Gradus' : !r.include ? 'left out' : r.done === false ? 'not done yet' : 'not for Gradus';
+  const pieceRows = b => el('table', {}, el('tbody', {}, b.pieces.map(r => el('tr', { class: toGradus(r) ? '' : 'off' },
     el('td', { class: 'num', text: r.n }),
     el('td', { text: r.title }),
     el('td', {}, el('a', { href: fileUrl(`builds/${b.id}/${r.text2music}`), target: '_blank', text: 'text2music' })),
     el('td', {}, r.mei ? el('a', { href: fileUrl(`builds/${b.id}/${r.mei}`), target: '_blank', text: 'MEI' })
       : el('span', { class: 'note warn', title: r.error || '', text: 'no MEI' })),
-    el('td', { class: 'note', text: [r.include ? 'imported' : 'not imported', r.warnings ? `${r.warnings} warnings` : '',
+    el('td', { class: 'note', text: [fate(r), r.warnings ? `${r.warnings} warnings` : '',
       r.error ? r.error : ''].filter(Boolean).join(' · ') })))));
   const latest = builds[0];
   return el('section', { class: 'card', id: 'outputs' },
@@ -400,14 +422,19 @@ function piecesCard(plan) {
       el('td', { class: 'num', text: p.bars }),
       el('td', { class: 'num', text: p.meter }),
       el('td', {}, el('input', { type: 'checkbox', checked: p.include, 'aria-label': `Import piece ${p.n}`, onchange: e => save({ pieces: [{ n: p.n, include: e.target.checked }] }) })),
+      el('td', {}, el('input', { type: 'checkbox', checked: p.done, 'aria-label': `Piece ${p.n} is done`,
+        title: p.done ? 'Done: left out of the review, into Gradus with the next build. Untick to open it again.' : 'Tick when you have proofread it',
+        onchange: e => act(async () => {
+          try { const r = await setDone(p.n, e.target.checked); if (r) toast(r.done ? doneToast(p.n) : `Piece ${p.n} is open again`); }
+          finally { renderProject(); renderSide(); } }) })),
       el('td', {}, notes));
   });
   return el('section', { class: 'card' },
     el('h2', { text: 'Pieces' }),
     el('div', { style: { overflowX: 'auto' } }, el('table', {},
-      el('thead', {}, el('tr', {}, ...['#', 'Title', 'Pages', 'Systems', 'Voices', 'Bars', 'Meter', 'Import', ''].map(h => el('th', { text: h })))),
+      el('thead', {}, el('tr', {}, ...['#', 'Title', 'Pages', 'Systems', 'Voices', 'Bars', 'Meter', 'Import', 'Done', ''].map(h => el('th', { text: h })))),
       el('tbody', {}, rows))),
-    el('p', { class: 'hint', text: 'Titles and Import save as you change them. To move where a piece starts, click the systems in the page map (at the bottom).' }));
+    el('p', { class: 'hint', text: 'Titles, Import and Done save as you change them. Done: you have proofread the piece — the review leaves it out, and only done pieces go into Gradus. To move where a piece starts, click the systems in the page map (at the bottom).' }));
 }
 
 function mapCard() {
@@ -497,7 +524,7 @@ function buildCard(plan, built) {
   const files = built ? el('ul', { class: 'files' }, built.pieces.map(p => el('li', {}, el('span', { text: p.title }), el('span', { class: 'm', text: `pp. ${p.pages} · ${p.voices} v. · ${p.bars} bars` })))) : null;
   return el('section', { class: 'card' },
     el('h2', { text: '1 · Build: text2music + MEI' }),
-    el('p', { class: 'hint', style: { marginTop: 0 }, text: 'Writes every piece as text2music and checked MEI into a new build folder (see Outputs), and the included pieces for Gradus.' }),
+    el('p', { class: 'hint', style: { marginTop: 0 }, text: 'Writes every piece as text2music and checked MEI into a new build folder (see Outputs), and the pieces marked done for Gradus.' }),
     el('label', { text: 'Epoch' }), epoch,
     el('label', { text: 'Who sees it in Gradus' }), vis,
     el('label', { text: 'Licence' }), lic,
@@ -508,9 +535,11 @@ function buildCard(plan, built) {
       built ? el('button', { onclick: () => openFile('import'), text: 'Open the MEI folder' }) : null),
     built ? el('div', {},
       built.stale ? el('div', { class: 'banner', text: 'The plan or its review changed after this build: build again before importing.' }) : null,
-      built.description ? el('p', { class: 'hint', text: built.description }) : null,
-      el('p', { class: 'hint', text: `Built: ${built.pieces.length} pieces as a ${built.kind} collection “${built.name}”, ${built.visibility.toLowerCase()}.` }),
-      files) : null);
+      built.pieces.length ? el('div', {},
+        built.description ? el('p', { class: 'hint', text: built.description }) : null,
+        el('p', { class: 'hint', text: `For Gradus: ${built.pieces.length} done piece${built.pieces.length > 1 ? 's' : ''} as a ${built.kind} collection “${built.name}”, ${built.visibility.toLowerCase()}.` }),
+        files)
+        : el('p', { class: 'hint', text: 'Nothing for Gradus in this build: no piece was marked done.' })) : null);
 }
 
 function importCard(built) {
@@ -519,7 +548,8 @@ function importCard(built) {
   const owner = el('input', { type: 'text', 'aria-label': 'Your Gradus account', value: st.owner, placeholder: 'your Gradus account id (a UUID)' });
   const keep = () => act(async () => { S.state.settings = await api('/api/settings', { ssh: ssh.value, owner: owner.value }); });
   ssh.addEventListener('change', keep); owner.addEventListener('change', keep);
-  const ready = built && !built.stale;
+  const ready = built && !built.stale && built.pieces.length > 0;
+  const count = built ? built.pieces.length : 0;
   return el('section', { class: 'card' },
     el('h2', { text: '2 · Into Gradus' }),
     el('div', { class: 'row' },
@@ -534,26 +564,60 @@ function importCard(built) {
       el('button', { onclick: () => act(async () => { await keep(); S.job = await api('/api/accounts', {}); openDrawer(true); pollJob(); }), text: 'Find accounts' }),
       el('button', { class: 'primary', disabled: !ready, onclick: () => act(async () => {
         await keep();
-        if (!confirm(`File ${built.pieces.length} pieces into Gradus as the ${built.kind} collection “${built.name}” (${built.visibility.toLowerCase()})?\n\nThis writes to the live Gradus database.`)) return;
-        S.job = await api('/api/import', { name: S.current }); openDrawer(true); pollJob(); }), text: 'Import into Gradus' })),
-    el('p', { class: 'hint', text: 'Copies the MEI to the server and files them there; running it again updates the same pieces.' }));
+        if (!confirm(`File the ${count} done piece${count > 1 ? 's' : ''} (${built.pieces.map(p => p.file.slice(0, 2).replace(/^0/, '')).join(', ')}) into Gradus as the ${built.kind} collection “${built.name}” (${built.visibility.toLowerCase()})?\n\nThis writes to the live Gradus database.`)) return;
+        S.job = await api('/api/import', { name: S.current }); openDrawer(true); pollJob(); }),
+        text: count ? `Import the ${count} done piece${count > 1 ? 's' : ''} into Gradus` : 'Import into Gradus' })),
+    el('p', { class: 'hint', text: 'Only pieces marked done go in. Copies their MEI to the server and files them there, in the print’s order. Import again as more pieces are done: Gradus knows each piece by its file and adds the new ones; a piece it has already keeps its notes as first imported.' }));
 }
 
 // --- the review: each flagged system beside the print ----------------------------
-// One system at a time: the print as Lector read it above the transcript as
-// Verovio engraves it, the flags (with their bar outlined in both), and
-// Accept / Correct. Marks go to review.json; the next build writes them in.
-const R = { q: null, filter: 'open', piece: 'all', cur: null, edit: null, svg: {}, timer: null, seq: 0 };
+// One system at a time: the print as Lector read it beside the transcript as
+// Verovio engraves it (or above it: L), the flags (with their bar outlined in
+// both), and Accept / Correct. Marks go to review.json; the next build writes them in.
+const R = { q: null, filter: 'open', piece: 'all', showDone: false, side: rvSideKept(), cur: null, edit: null, svg: {}, timer: null, seq: 0 };
 const FILTERS = [['open', 'Flagged, to review'], ['todo', 'Not reviewed'], ['all', 'All systems']];
+const LAYOUTS = [[true, 'Side by side', 'The print left, the transcript right'], [false, 'Stacked', 'The print above the transcript']];
+
+// side by side unless this browser was last switched to stacked
+function rvSideKept() { try { return localStorage.getItem('gradusomr.review.layout') !== 'stacked'; } catch (e) { return true; } }
+function rvSetSide(side) {
+  R.side = side;
+  try { localStorage.setItem('gradusomr.review.layout', side ? 'side' : 'stacked'); } catch (e) { /* kept for this page only */ }
+  // in place, not re-rendered: a correction being typed keeps its text and its cursor
+  const pair = $('#rvPair');
+  if (pair) { pair.classList.toggle('side', side); pair.parentElement.classList.toggle('wide', side); }
+  document.querySelectorAll('#rvLayout button').forEach(b => b.classList.toggle('on', (b.dataset.side === 'side') === side));
+}
 const KINDS = { read: 'read', check: 'structure', accidental: 'accidental', layout: 'layout' };
 
+// the pieces in view: the one chosen, or every piece not done (done ones on request)
+function rvPieces() {
+  return R.q.pieces.filter(pc => R.piece !== 'all' ? String(pc.n) === R.piece : !pc.done || R.showDone);
+}
 function rvItems() {
   const out = [];
-  for (const pc of R.q.pieces) {
-    if (R.piece !== 'all' && String(pc.n) !== R.piece) continue;
-    for (const s of pc.systems) out.push({ pc, s });
-  }
+  for (const pc of rvPieces()) for (const s of pc.systems) out.push({ pc, s });
   return out;
+}
+// what the review still asks of a piece: flagged systems not reviewed, and voices out of step
+function rvOpenIn(pc) { return pc.systems.filter(s => (s.flags.length && !s.status) || s.uneven).length; }
+// reviewed to the last flag, not marked done yet
+function rvReady() { return R.q.pieces.filter(pc => !pc.done && pc.include && !rvOpenIn(pc) && pc.systems.some(s => s.status)); }
+
+async function rvPieceDone(pc, done) {
+  await act(async () => {
+    const r = await setDone(pc.n, done);
+    if (!r) return;
+    pc.done = r.done;
+    R.edit = null;
+    if (done && R.piece === 'all' && !R.showDone && (!R.cur || pc.systems.some(s => s.id === R.cur))) {
+      const list = rvItems().filter(rvShown);           // on to the next piece with something open
+      const next = list.find(it => it.pc.n > pc.n) || list[0];
+      R.cur = next ? next.s.id : null;
+    }
+    renderReview();
+    toast(done ? doneToast(pc.n) : `Piece ${pc.n} is open again`);
+  });
 }
 function rvShown(it) {
   // a reviewed system whose voices still differ in bars is not done: it shifts the rest of the piece
@@ -565,7 +629,7 @@ function rvList() { return rvItems().filter(it => rvShown(it) || it.s.id === R.c
 function rvFind(id) { return id ? rvItems().find(it => it.s.id === id) || null : null; }
 function rvCounts() {
   // a corrected system was wrong as read, though its correction leaves no flag
-  const all = R.q.pieces.flatMap(pc => pc.systems), flagged = all.filter(s => s.flags.length || s.status === 'corrected');
+  const all = rvPieces().flatMap(pc => pc.systems), flagged = all.filter(s => s.flags.length || s.status === 'corrected');
   return { systems: all.length, reviewed: all.filter(s => s.status).length, corrected: all.filter(s => s.status === 'corrected').length,
            flagged: flagged.length, open: flagged.filter(s => !s.status || s.uneven).length };
 }
@@ -618,19 +682,36 @@ function renderReview() {
   const c = rvCounts();
   const pieceSel = el('select', { 'aria-label': 'Piece', onchange: e => { R.piece = e.target.value; e.target.blur(); rvJumpFirst(false); } },
     el('option', { value: 'all', text: `All ${R.q.pieces.length} pieces` }),
-    R.q.pieces.map(pc => el('option', { value: String(pc.n), text: `${pc.n} · ${pc.title}` })));
+    R.q.pieces.map(pc => el('option', { value: String(pc.n), text: `${pc.n} · ${pc.title}${pc.done ? ' — done' : ''}` })));
   pieceSel.value = R.piece;
   const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, FILTERS.map(([k, label]) =>
     el('button', { class: R.filter === k ? 'on' : '', onclick: e => { R.filter = k; e.currentTarget.blur(); rvJumpFirst(true); }, text: label })));
   const pct = c.flagged ? Math.round(100 * (c.flagged - c.open) / c.flagged) : 100;
+  const nDone = R.q.pieces.filter(pc => pc.done).length;
+  const showDone = nDone && R.piece === 'all' ? el('label', { class: 'check', style: { margin: 0 } },
+    // a done piece has nothing flagged left: shown, it is seen with every system
+    el('input', { type: 'checkbox', checked: R.showDone, onchange: e => {
+      R.showDone = e.target.checked; e.target.blur();
+      if (R.showDone && R.filter === 'open') R.filter = 'all';
+      rvJumpFirst(true); } }),
+    `show the ${nDone} done piece${nDone > 1 ? 's' : ''}`) : null;
+  const ready = rvReady();
+  const readyBar = ready.length ? el('div', { class: 'rv-top', style: { paddingTop: '6px', paddingBottom: '6px' } },
+    el('span', { class: 'note', text: 'Reviewed to the last flag:' }),
+    ready.slice(0, 8).map(pc => el('button', { onclick: () => rvPieceDone(pc, true), title: pc.title }, `${pc.n} done`)),
+    el('span', { class: 'note', text: 'Done pieces leave the review and go into Gradus with the next build.' })) : null;
   const top = el('div', { class: 'rv-top' },
-    el('h2', { text: 'Review' }), pieceSel, seg,
+    el('h2', { text: 'Review' }), pieceSel, seg, showDone,
     el('span', { class: 'meter', title: `${pct}% of the flagged systems reviewed` }, el('i', { style: { width: pct + '%' } })),
-    el('span', { class: 'note', text: `${c.flagged - c.open} of ${c.flagged} flagged reviewed · ${c.reviewed} of ${c.systems} systems · ${c.corrected} corrected` }),
+    el('span', { class: 'note', text: `${c.flagged - c.open} of ${c.flagged} flagged reviewed · ${c.reviewed} of ${c.systems} systems · ${c.corrected} corrected` +
+      (nDone && R.piece === 'all' && !R.showDone ? ` · ${nDone} piece${nDone > 1 ? 's' : ''} done, not shown` : '') }),
     el('span', { class: 'spacer' }),
     el('span', { class: 'note', text: 'Corrections go into the next build.' }),
+    el('div', { class: 'seg', id: 'rvLayout', role: 'group', 'aria-label': 'The print and the transcript', title: 'L switches' }, LAYOUTS.map(([side, label, tip]) =>
+      el('button', { class: R.side === side ? 'on' : '', 'data-side': side ? 'side' : 'stacked', title: tip + ' (L)',
+        onclick: e => { e.currentTarget.blur(); rvSetSide(side); }, text: label }))),
     el('button', { onclick: closeReview }, 'Close', el('kbd', { text: 'Esc' })));
-  $('#review').replaceChildren(top, el('div', { class: 'rv-body' }, rvListPane(), el('div', { class: 'rv-main' }, rvMainPane())));
+  $('#review').replaceChildren(top, readyBar || '', el('div', { class: 'rv-body' }, rvListPane(), el('div', { class: 'rv-main' }, rvMainPane())));
   const on = $('#review .rv-item.on');
   if (on) on.scrollIntoView({ block: 'nearest' });
   if (R.edit) { const ta = $('#rvText'); ta.value = R.edit.text; ta.focus(); rvShowProblems(); }
@@ -642,7 +723,7 @@ function rvListPane() {
   const pane = el('div', { class: 'rv-list' });
   let last = null;
   for (const it of rvList()) {
-    if (it.pc !== last) { pane.append(el('div', { class: 'grp', title: it.pc.title, text: `${it.pc.n} · ${it.pc.title}` })); last = it.pc; }
+    if (it.pc !== last) { pane.append(el('div', { class: 'grp', title: it.pc.title, text: `${it.pc.done ? '✓ ' : ''}${it.pc.n} · ${it.pc.title}` })); last = it.pc; }
     const s = it.s;
     pane.append(el('div', { class: 'rv-item' + (s.id === R.cur ? ' on' : ''), onclick: () => rvGo(s.id), title: s.flags.map(f => f.text).join('\n') },
       el('span', { class: 'dot ' + (s.uneven ? 'flag' : s.status || (s.flags.length ? 'flag' : '')) }),
@@ -656,10 +737,16 @@ function rvListPane() {
 function rvMainPane() {
   const it = rvFind(R.cur);
   if (!it) {
-    const c = rvCounts();
+    const c = rvCounts(), pieces = rvPieces();
+    const one = R.piece !== 'all' ? pieces[0] : null;
+    if (!pieces.length) {
+      return el('div', { class: 'rv-done' }, el('h3', { text: 'Every piece is done.' }),
+        el('p', { text: 'Build again to put them into the import; tick “show the done pieces” to look at them again.' }));
+    }
     return el('div', { class: 'rv-done' },
       el('h3', { text: c.open ? 'Nothing to show with this filter.' : 'Every flagged system is reviewed.' }),
-      el('p', { text: `${c.reviewed} of ${c.systems} systems reviewed, ${c.corrected} corrected. Build again to write the corrections into text2music and MEI.` }));
+      el('p', { text: `${c.reviewed} of ${c.systems} systems reviewed, ${c.corrected} corrected. Build again to write the corrections into text2music and MEI.` }),
+      one && !one.done && !c.open ? el('button', { class: 'primary', onclick: () => rvPieceDone(one, true) }, `Piece ${one.n} done`, el('kbd', { text: 'D' })) : null);
   }
   const { pc, s } = it;
   const list = rvList(), i = list.findIndex(x => x.s.id === s.id);
@@ -668,19 +755,22 @@ function rvMainPane() {
     el('span', { class: 'note', text: `system ${s.k} of ${pc.systems.length} · page ${s.page} · bars ${s.bars[0]}–${s.bars[1]}` }),
     el('span', { class: 'badge ' + (s.status || ''), text: s.status || 'not reviewed' }),
     pc.include ? null : el('span', { class: 'badge', text: 'not imported' }),
+    pc.done ? el('span', { class: 'badge accepted', text: 'piece done' }) : null,
     el('span', { class: 'note', style: { marginLeft: 'auto' }, text: `${i + 1} of ${list.length}` }));
   const orig = el('div', { class: 'paper' }, el('span', { class: 'cap', text: 'the print, as Lector read it' }),
     s.original ? el('div', { class: 'orig', id: 'rvOrig' }, el('img', { src: rvImg(s.id), alt: `system ${s.id} in the print`, onload: rvHighlights }))
       : el('div', { class: 'score' }, el('div', { class: 'wait', text: 'No image of this system is kept: read the print again to keep one.' })));
-  const score = el('div', { class: 'paper', style: { marginTop: '16px' } },
+  const score = el('div', { class: 'paper' },
     el('span', { class: 'cap', text: R.edit ? 'your correction, as you type' : s.status === 'corrected' ? 'the transcript, corrected' : 'the transcript' }),
     el('div', { class: 'score', id: 'rvScore' }, el('div', { class: 'wait', text: 'engraving…' })));
+  const pair = el('div', { class: 'pair' + (R.side ? ' side' : ''), id: 'rvPair' }, orig, score);
+  const inner = 'inner' + (R.side ? ' wide' : '');
   const flags = s.flags.length ? el('ul', { class: 'flags' }, s.flags.map((f, j) => el('li', {
       class: f.bar !== null || f.voice ? 'pt' : '', onmouseenter: () => rvLight(j), onmouseleave: () => rvLight(null) },
     el('span', { class: 'chip ' + f.kind, text: KINDS[f.kind] || f.kind }), el('span', { text: f.text }))))
     : el('p', { class: 'note', text: 'No flags: the decoder and Gradus’s checks found nothing here.' });
   if (R.edit) {
-    return el('div', { class: 'inner' }, head, orig, score, flags,
+    return el('div', { class: inner }, head, pair, flags,
       el('textarea', { class: 'work', id: 'rvText', spellcheck: 'false', 'aria-label': `System ${s.id} in text2music`, oninput: rvPreviewSoon }),
       el('div', { class: 'problems', id: 'rvProblems' }),
       el('div', { class: 'acts' },
@@ -694,9 +784,12 @@ function rvMainPane() {
     el('button', { onclick: rvCorrect }, s.status === 'corrected' ? 'Edit the correction' : 'Correct', el('kbd', { text: 'C' })),
     s.status ? el('button', { onclick: rvReopen }, s.status === 'corrected' ? 'Undo the correction' : 'Reopen', el('kbd', { text: 'U' })) : null,
     el('span', { style: { flex: 1 } }),
+    el('button', { onclick: () => rvPieceDone(pc, !pc.done),
+      title: pc.done ? 'Back into the review, and out of the import' : 'You have proofread the whole piece: it leaves the review and goes into Gradus with the next build' },
+      pc.done ? `Open piece ${pc.n} again` : `Piece ${pc.n} done`, el('kbd', { text: 'D' })),
     el('button', { disabled: i <= 0, onclick: () => rvStep(-1) }, '← Previous', el('kbd', { text: 'K' })),
     el('button', { disabled: i >= list.length - 1, onclick: () => rvStep(1) }, 'Next →', el('kbd', { text: 'J' })));
-  return el('div', { class: 'inner' }, head, orig, score, flags, acts,
+  return el('div', { class: inner }, head, pair, flags, acts,
     el('details', {}, el('summary', { class: 'note', text: 'the work file’s lines for this system' }), el('pre', { class: 'text', text: s.text })));
 }
 
@@ -866,6 +959,12 @@ document.addEventListener('keydown', e => {
   if (k === 'a') { e.preventDefault(); rvAccept(); }
   else if (k === 'c' || k === 'e') { e.preventDefault(); rvCorrect(); }
   else if (k === 'u') { e.preventDefault(); rvReopen(); }
+  else if (k === 'l') { e.preventDefault(); rvSetSide(!R.side); }
+  else if (k === 'd') {
+    e.preventDefault();
+    const it = rvFind(R.cur), one = R.piece !== 'all' ? rvPieces()[0] : null;
+    if (it) rvPieceDone(it.pc, !it.pc.done); else if (one && !one.done && !rvCounts().open) rvPieceDone(one, true);
+  }
   else if (k === 'j' || e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); rvStep(1); }
   else if (k === 'k' || e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); rvStep(-1); }
 });

@@ -166,7 +166,9 @@ def project(name: str) -> dict[str, Any]:
         built = json.loads(spec.read_text(encoding="utf-8"))
         built["stale"] = changed_since(d, spec.stat().st_mtime)
     dirs = {int(p.name[:2]): p.name for p in (d / "pieces").glob("[0-9][0-9]-*") if p.is_dir()}
+    finished = rv.done(d, plan) if (d / "reads.json").exists() else set()
     for p in plan["pieces"]:
+        p["done"] = p["n"] in finished
         p["dir"] = dirs.get(p["n"])
         w = d / "pieces" / p["dir"] / "warnings.txt" if p["dir"] else None
         p["warnings"] = sum(1 for x in w.read_text(encoding="utf-8").splitlines() if x.strip()) if w and w.exists() else None
@@ -259,8 +261,11 @@ def do_views(a: dict[str, Any]) -> dict[str, Any]:
 
 def built_folder(name: str) -> Path:
     d = folder(name)
-    if not (d / "import" / "collection.json").exists():
+    spec = d / "import" / "collection.json"
+    if not spec.exists():
         raise Refused("build it first")
+    if not json.loads(spec.read_text(encoding="utf-8")).get("pieces"):
+        raise Refused("no piece is marked done: mark the pieces you have proofread as done, then build again")
     return d / "import"
 
 
@@ -380,6 +385,27 @@ def do_review_check(a: dict[str, Any]) -> dict[str, Any]:
     return rv.notation(d, plan, sid, str(a.get("text") or ""))
 
 
+def do_done(a: dict[str, Any]) -> dict[str, Any]:
+    """Mark a piece done (proofread: out of the review, into Gradus) or open
+    it again. A piece with flagged systems not reviewed is marked only once
+    the user confirms (`force`): the answer then asks, and nothing is kept."""
+    d, plan, _ = review_args(a)
+    busy(d.name)
+    try:
+        n = int(a.get("n"))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise Refused("which piece?") from None
+    is_done = bool(a.get("done"))
+    if is_done and not a.get("force"):
+        left = rv.unreviewed(d, plan, n)
+        if left:
+            shown = ", ".join(left[:6]) + (" …" if len(left) > 6 else "")
+            return {"confirm": f"Piece {n} has {len(left)} flagged system{'s' if len(left) > 1 else ''} "
+                               f"not reviewed yet ({shown}). Mark it done anyway?"}
+    rv.mark_piece(d, plan, n, is_done)
+    return {"n": n, "done": is_done, "project": project(d.name)}
+
+
 def do_stop(a: dict[str, Any]) -> dict[str, Any]:
     if JOB is not None and JOB.running:
         JOB.proc.kill()
@@ -405,7 +431,7 @@ POSTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "/api/plan": do_plan, "/api/cut": do_cut, "/api/save": do_save, "/api/build": do_build,
     "/api/views": do_views, "/api/dryrun": do_dryrun, "/api/settings": do_settings,
     "/api/accounts": do_accounts, "/api/import": do_import, "/api/open": do_open, "/api/stop": do_stop,
-    "/api/review": do_review, "/api/review/check": do_review_check,
+    "/api/review": do_review, "/api/review/check": do_review_check, "/api/done": do_done,
 }
 
 

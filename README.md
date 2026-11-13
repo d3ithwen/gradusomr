@@ -108,8 +108,9 @@ A whole print (a mass, a book of madrigals) goes through `collection`:
        build.json (what was built, from what)   plan.json   collection.json
    ```
 
-   The included pieces' MEI also go to `import\` with
-   `import/collection.json`. `plan` ends with a build, so every read leaves
+   The MEI of the included pieces marked done (proofread, see the review
+   below) also go to `import\` with `import/collection.json`, each named by
+   its piece's number. `plan` ends with a build, so every read leaves
    its text2music and MEI too. A piece over 8 voices keeps its text2music
    only: text2music compiles at most 8.
 4. Gradus files the folder as one collection (a WORK collection for a mass, a
@@ -129,7 +130,9 @@ http://127.0.0.1:8770 that runs the same steps:
   first system to join it to the piece before. Click a page number to see the
   page large.
 - **Review against the print** (or press R): one system at a time, the
-  print as Lector read it above the transcript as Verovio engraves it. The
+  print as Lector read it beside the transcript as Verovio engraves it
+  ("Side by side" / "Stacked" in the header, or L, puts one above the other;
+  the browser keeps the choice). The
   queue starts with the flagged systems: a bar the decoder had to fill or cut,
   a problem from Gradus's checks, a staff the layout put back, nothing read.
   The flagged bar is outlined in both pictures (hover a flag to pick it out).
@@ -139,16 +142,26 @@ http://127.0.0.1:8770 that runs the same steps:
     Save with Ctrl+Enter.
   - **Undo** (U) forgets the mark. J/K (or the arrows) step through the
     queue; Esc closes.
+  - **Piece done** (D) once the whole piece is proofread. A piece whose
+    every flagged system is reviewed is offered under the header ("Reviewed
+    to the last flag: 1 done 2 done …"); one with flags still open asks
+    first. The Pieces table's Done column does the same. A done piece leaves
+    the review ("show the done pieces" brings it back) and goes into Gradus
+    with the next build.
 
   The marks are kept in the print's `review.json`. Every later build writes
   the corrections in and drops the reviewed systems' warnings. The
   collection's description says how much was proofread. A print read again
-  keeps a mark only where the system still reads the same.
+  keeps a mark only where the system still reads the same; a piece re-cut or
+  read again is open again.
 - **Build** the text2music and MEI. "Outputs on this PC" lists every kept
   build, with each piece's text2music and MEI to open.
 - **Check with Gradus** runs the dry run with the local Gradus checkout.
-- **Import into Gradus** copies the MEI to the Gradus server over SSH and
-  files them there. It needs the server's SSH target (Render dashboard →
+- **Import into Gradus** copies the MEI of the done pieces to the Gradus
+  server over SSH and files them there, in the print's order. Import again as
+  more pieces are done: Gradus knows each piece by its file name and adds the
+  new ones (a piece it has already keeps the notes it was first imported
+  with). It needs the server's SSH target (Render dashboard →
   gradus-api → Connect → SSH) and your Gradus account id ("Find accounts"
   lists them). Both are kept in `~\gradusomr\gui.json`.
 

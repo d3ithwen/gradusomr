@@ -640,6 +640,14 @@ piece's work file.
   system's decoder warnings are dropped from the build. `build.json` counts
   the reviewed and corrected systems per piece, and `collection.json`'s
   description says how much was proofread.
+- **Pieces done.** `review.json` also keeps the pieces the reviewer has
+  finished (`pieces`, by first system, with the last and a digest of what
+  Lector read in its systems; `review.done`). A done piece leaves the review,
+  and only done pieces go into the import, each file named by its piece's
+  number (`NN-title.mei`), not by its place among the done ones: Gradus
+  knows a piece by the collection and the file name, so a print proofread a
+  few pieces at a time is imported again and again, every done piece in
+  order each time. A piece re-cut or read again is open again.
 - **Checks on a correction.** It must name every voice of the piece, parse,
   and compile. If Gradus still finds a bar that does not add up, the view
   lists the problems and asks before saving. If that bar also stops the piece

@@ -5,7 +5,8 @@ A system is one block of a piece's work file (`## n (bars a-b)` and its voice
 and lyric lines). The marks are kept in the print's folder, `review.json`:
 
     {"systems": {"13.2": {"status": "accepted", "read": "<the block as read>", "at": "…"},
-                 "13.3": {"status": "corrected", "read": "…", "text": "<the block corrected>", "at": "…"}}}
+                 "13.3": {"status": "corrected", "read": "…", "text": "<the block corrected>", "at": "…"}},
+     "pieces": {"3.1": {"done": true, "last": "5.3", "reads": "<digest>", "at": "…"}}}
 
 A mark holds the block as it was read when it was made. A print read again,
 or a piece re-cut so that a block reads otherwise, leaves its mark stale: not
@@ -13,6 +14,11 @@ applied, and the system back in the queue. Every build (`collection.write_works`
 writes the corrected blocks in place of the read ones and numbers the bars
 after them again; a reviewed system's decoder warnings are dropped (its
 reviewer has seen them).
+
+A piece is marked DONE when its reviewer has finished it: the review leaves it
+out, and only done pieces go into Gradus (`collection.build`). The mark is
+known by the piece's first system and holds its last and a digest of what
+Lector read in its systems, so a piece re-cut or read again is open again.
 
 The flags that put a system in the queue: the decoder's warnings (a bar read
 too long or short), Gradus's structure check and carried accidentals on the
@@ -41,17 +47,91 @@ STATUSES = ("accepted", "corrected")
 
 
 # --- the marks -------------------------------------------------------------------
-def load(out: Path) -> dict[str, dict[str, Any]]:
+def _data(out: Path) -> dict[str, Any]:
     try:
-        return dict(json.loads((out / REVIEW).read_text(encoding="utf-8")).get("systems", {}))
+        data = json.loads((out / REVIEW).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(out: Path, data: dict[str, Any]) -> None:
+    tmp = out / (REVIEW + ".tmp")
+    tmp.write_text(json.dumps({"systems": data.get("systems", {}), "pieces": data.get("pieces", {})},
+                              ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(out / REVIEW)
+
+
+def load(out: Path) -> dict[str, dict[str, Any]]:
+    return dict(_data(out).get("systems", {}))
 
 
 def save(out: Path, marks: dict[str, dict[str, Any]]) -> None:
-    tmp = out / (REVIEW + ".tmp")
-    tmp.write_text(json.dumps({"systems": marks}, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(out / REVIEW)
+    """The systems' marks (the pieces' done marks kept as they are)."""
+    data = _data(out)
+    data["systems"] = marks
+    _write(out, data)
+
+
+# --- pieces done ---------------------------------------------------------------------
+def _runs(plan: dict[str, Any]) -> dict[int, list[str]]:
+    """{piece number: its system ids}."""
+    ids = [s["id"] for s in plan["systems"]]
+    return {p["n"]: ids[ids.index(p["first"]): ids.index(p["last"]) + 1] for p in plan["pieces"]
+            if p["first"] in ids and p["last"] in ids}
+
+
+def _digest(reads: dict[str, Any], ids: list[str]) -> str:
+    """What Lector read in these systems, in short."""
+    raw = json.dumps([[i, reads.get(i)] for i in ids], ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _reads(out: Path) -> dict[str, Any]:
+    return dict(json.loads((out / "reads.json").read_text(encoding="utf-8")))
+
+
+def done(out: Path, plan: dict[str, Any], reads: dict[str, Any] | None = None) -> set[int]:
+    """The numbers of the plan's pieces marked done whose systems read as
+    they did when they were marked."""
+    marks = _data(out).get("pieces", {})
+    if not marks:
+        return set()
+    reads = reads if reads is not None else _reads(out)
+    runs = _runs(plan)
+    found = set()
+    for p in plan["pieces"]:
+        m = marks.get(p["first"])
+        ids = runs.get(p["n"])
+        if m and m.get("done") and ids and m.get("last") == p["last"] and m.get("reads") == _digest(reads, ids):
+            found.add(p["n"])
+    return found
+
+
+def unreviewed(out: Path, plan: dict[str, Any], n: int) -> list[str]:
+    """Piece n's flagged systems not reviewed yet (and reviewed ones whose
+    voices still differ in bars): what the review shows as open."""
+    q = queue(out, plan, n)
+    return [s["id"] for pc in q["pieces"] for s in pc["systems"]
+            if (s["flags"] and not s["status"]) or s["uneven"]]
+
+
+def mark_piece(out: Path, plan: dict[str, Any], n: int, is_done: bool) -> bool:
+    """Mark piece n done, or open it again. Returns whether it is done now."""
+    p = next((x for x in plan["pieces"] if x["n"] == n), None)
+    ids = _runs(plan).get(n) if p else None
+    if p is None or not ids:
+        raise ValueError(f"no piece {n} in the plan")
+    data = _data(out)
+    pieces = dict(data.get("pieces", {}))
+    if is_done:
+        pieces[p["first"]] = {"done": True, "last": p["last"], "reads": _digest(_reads(out), ids),
+                              "at": datetime.now().isoformat(timespec="seconds")}
+    else:
+        pieces.pop(p["first"], None)
+    data["pieces"] = pieces
+    _write(out, data)
+    return is_done
 
 
 # --- a work file's blocks ----------------------------------------------------------
@@ -327,7 +407,9 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
         m = re.match(r"^system (\d+\.\d+): (.*)$", line)
         if m:
             layout_notes.setdefault(m.group(1), []).append(m.group(2))
-    reads = set(json.loads((out / "reads.json").read_text(encoding="utf-8")))
+    read_all = _reads(out)
+    reads = set(read_all)
+    finished = done(out, plan, read_all)
     shown = originals(out, plan)
     pieces = []
     for piece in pieces_of(out, plan):
@@ -371,7 +453,7 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
                             "status": status, "uneven": bool(odd), "flags": flags, "read": rb.body, "text": b.body,
                             "original": geometry(where) if where else None})
         pieces.append({"n": p["n"], "title": p["title"], "voices": p["voices"], "include": p["include"],
-                       "pages": p["pages"], "broken": broken, "systems": systems})
+                       "done": p["n"] in finished, "pages": p["pages"], "broken": broken, "systems": systems})
     every = [s for pc in pieces for s in pc["systems"]]
     flagged = [s for s in every if s["flags"]]
     return {"pieces": pieces, "counts": {

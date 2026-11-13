@@ -36,9 +36,13 @@ plan:
 build: every piece of `plan.json` as reviewed -> text2music (the work file) ->
 MEI (checked), kept in `builds/<date>_<time>/` (text2music/, mei/, warnings/,
 build.json; no build overwrites another), plus `import/collection.json` with
-the included pieces' MEI, which Gradus files as one collection:
-`python -m scripts.omr import DIR/import` (cwd gradus/server). `plan` ends
-with a build, so every read leaves its text2music and MEI.
+the MEI of the included pieces marked done in the review (`review.done`),
+which Gradus files as one collection:
+`python -m scripts.omr import DIR/import` (cwd gradus/server). An import file
+is named by its piece's number, so a print proofread piece by piece is
+imported again as more pieces are done: Gradus knows each piece by its file
+name and puts the done pieces in order. `plan` ends with a build, so every
+read leaves its text2music and MEI.
 """
 from __future__ import annotations
 
@@ -1023,13 +1027,17 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
                              plan.json, collection.json
 
     A piece left out of the import keeps its text2music and, if it compiles, its
-    MEI. The included pieces' MEI also go to import/ (replaced each build),
-    which Gradus files. Returns the build folder."""
+    MEI. The MEI of the included pieces marked done also go to import/
+    (replaced each build), named by the piece's number, which Gradus files.
+    Returns the build folder."""
     import shutil  # noqa: PLC0415
     from datetime import datetime  # noqa: PLC0415
 
+    from gradusomr import review  # noqa: PLC0415
+
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
     works = write_works(out, plan)
+    finished = review.done(out, plan)
     use_gradus()
     from gradusomr.evaluate import tolerate_tuplet_rests  # noqa: PLC0415
     from scripts.omr import compare as cmp  # noqa: PLC0415
@@ -1052,7 +1060,8 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
         w = wk.read_work(work)
         struct, carry = wk.check_structure(w, []), wk.check_carry(w)
         row: dict[str, Any] = {"n": p["n"], "title": p["title"], "pages": p["pages"], "voices": p["staves"],
-                               "bars": p["bars"], "include": p["include"], "text2music": f"text2music/{stem}.txt",
+                               "bars": p["bars"], "include": p["include"], "done": p["n"] in finished,
+                               "imported": False, "text2music": f"text2music/{stem}.txt",
                                "mei": None, "warnings": len(warn), "structure": len(struct),
                                "carried_accidentals": len(carry), "systems": info["systems"],
                                "reviewed": info["accepted"] + info["corrected"], "corrected": info["corrected"]}
@@ -1070,8 +1079,13 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
             print(f"{p['n']:2d} {p['title']}: text2music and MEI kept, left out of the import "
                   f"({'; '.join(p['notes']) or 'excluded in the plan'})")
             continue
-        name = f"{len(entries) + 1:02d}-{_slug(p['title'])}.mei"
+        if p["n"] not in finished:
+            print(f"{p['n']:2d} {p['title']}: text2music and MEI kept, not imported until it is marked done ({status})")
+            continue
+        # named by the piece, not by its place among the done ones: Gradus knows a piece by its file name
+        name = f"{stem}.mei"
         (imp / name).write_text(mei, encoding="utf-8")
+        row["imported"] = True
         entries.append({"file": name, "title": (f"{plan['title']} — {p['title']}" if plan["kind"] == "mass"
                                                  else p["title"]),
                         "pages": p["pages"], "voices": p["staves"], "bars": p["bars"]})
@@ -1082,7 +1096,8 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
         "composer": plan.get("composer"),
         "epoch": epoch,
         "genre": "mass" if plan["kind"] == "mass" else None,
-        "description": _description(plan, [i for p, _, i in works if p["include"]]),
+        "description": _description(plan, [i for p, _, i in works if p["include"] and p["n"] in finished],
+                                    sum(1 for p, _, _ in works if p["include"])),
         "source": Path(plan["source"]).name,
         "license": license,
         "visibility": visibility,
@@ -1100,21 +1115,23 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
     }, ensure_ascii=False, indent=1), encoding="utf-8")
     n_mei = sum(1 for r in record if r["mei"])
     print(f"kept this build: {run}  ({len(record)} text2music, {n_mei} MEI)")
-    print(f"wrote {len(entries)} MEI files and {imp / 'collection.json'} for Gradus")
-    print(f"import into Gradus: python -m scripts.omr import \"{imp}\"   (cwd gradus/server)")
+    if entries:
+        print(f"wrote {len(entries)} MEI files of the pieces marked done and {imp / 'collection.json'} for Gradus")
+        print(f"import into Gradus: python -m scripts.omr import \"{imp}\"   (cwd gradus/server)")
+    else:
+        print("no piece is marked done, so nothing is ready for Gradus: mark the pieces you have proofread "
+              "as done (the GUI's Pieces table or its review) and build again")
     return run
 
 
-def _description(plan: dict[str, Any], infos: list[dict[str, Any]]) -> str:
+def _description(plan: dict[str, Any], infos: list[dict[str, Any]], included: int) -> str:
+    """The collection in Gradus: the done pieces (`infos`, their review), of
+    the `included` pieces of the print."""
     read = f"Read from {Path(plan['source']).name} by Lector (gradusomr OMR)"
     n = sum(i["systems"] for i in infos)
-    done = sum(i["accepted"] + i["corrected"] for i in infos)
     fixed = sum(i["corrected"] for i in infos)
-    if not done:
-        return f"{read}; not yet proofread."
-    if done == n:
-        return f"{read}, proofread against the print system by system ({fixed} of {n} systems corrected)."
-    return f"{read}; {done} of {n} systems proofread against the print ({fixed} corrected), the rest not yet."
+    so_far = f"; {len(infos)} of its {included} pieces so far" if len(infos) < included else ""
+    return f"{read}, proofread against the print piece by piece ({fixed} of {n} systems corrected){so_far}."
 
 
 def build_main(a: argparse.Namespace) -> int:
