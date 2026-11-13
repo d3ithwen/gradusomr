@@ -250,6 +250,16 @@ pre.text { font: 12px/1.55 var(--mono); background: var(--panel); border: 1px so
 .vn-also .m { color: var(--muted); font-size: 12px; }
 .vn-err { color: var(--bad); font-size: 13px; min-height: 1.2em; margin-top: 8px; }
 td button.voices { text-align: left; font-size: 12px; line-height: 1.35; }
+tr.work-head td { background: color-mix(in srgb, var(--accent) 8%, transparent); border-top: 2px solid var(--accent); padding-top: 6px; padding-bottom: 6px; }
+tr.work-head .k { font-size: 12px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+tr.work-head .grow { flex: 1; }
+tr.in-work td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+td button.meter-set { font-variant-numeric: tabular-nums; }
+td button.meter-set.hand { font-weight: 600; }
+.mt-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0 6px; }
+.mt-row button { min-width: 44px; font-variant-numeric: tabular-nums; }
+.mt-row button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.mt-row input { width: 90px; }
 #toast { z-index: 10; }
 </style>
 </head>
@@ -482,17 +492,48 @@ function outputsCard() {
       : el('p', { class: 'hint', style: { marginTop: 0 }, text: 'No build yet: Build writes every piece as text2music and MEI into a folder of its own.' }));
 }
 
+// A work in parts with different voices (4, 3 and 5) cannot be one piece: its parts stay pieces
+// and name the work (its title). Gradus files the work as a collection of its own inside the book.
+function workRow(plan, w) {
+  const parts = plan.pieces.filter(q => q.work === w);
+  const rename = e => {
+    const t = e.target.value.trim().replace(/\s+/g, ' ');
+    if (!t) { e.target.value = w; toast('A work needs a title (“not a work” undoes it)', true); return; }
+    if (t !== w) save({ pieces: parts.map(q => ({ n: q.n, work: t })) });
+  };
+  return el('tr', { class: 'work-head' }, el('td', { colspan: '10' }, el('div', { class: 'row' },
+    el('span', { class: 'k', text: 'Work in parts' }),
+    el('input', { type: 'text', value: w, 'aria-label': 'The work’s title', onchange: rename, style: { minWidth: '280px' } }),
+    el('span', { class: 'note grow', text: `pieces ${parts.map(q => q.n).join(', ')} (${parts.map(q => q.staves).join(', ')} voices) — Gradus files them as a collection of their own inside “${plan.title}”` }),
+    el('button', { class: 'link', onclick: () => save({ pieces: parts.map(q => ({ n: q.n, work: '' })) }), title: 'File its parts as pieces of the book again', text: 'not a work' }))));
+}
+async function partOfAbove(n) {
+  const pieces = S.p.plan.pieces, k = pieces.findIndex(q => q.n === n), p = pieces[k], prev = pieces[k - 1];
+  if (!prev) return;
+  const w = prev.work || prev.title;
+  await save({ pieces: [{ n: prev.n, work: w }, { n: p.n, work: w }] });
+  const parts = S.p.plan.pieces.filter(q => q.work === w).map(q => q.n);
+  if (!parts.includes(p.n)) return;             // refused: save said why
+  if ($('#lightbox').classList.contains('on')) showLarge(+$('#lightbox').dataset.page);
+  toast(`Pieces ${parts.join(', ')} are parts of “${w}” now: Gradus files them as a collection of their own inside the book. Give the work its title above them; build again (and import).`);
+}
+
 function piecesCard(plan) {
-  const rows = plan.pieces.map(p => {
+  const rows = plan.pieces.flatMap((p, i) => {
+    const prev = plan.pieces[i - 1];
     const notes = [];
     if (p.why) notes.push(el('div', { class: 'note', text: 'starts here: ' + p.why }));
     for (const n of p.notes) if (!/decoder warnings/.test(n)) notes.push(el('div', { class: 'note warn', text: n }));
     notes.push(el('div', { class: 'note' }, p.warnings ? `${p.warnings} decoder warnings · ` : '',
       el('button', { class: 'link', onclick: () => openEditor(p.n), title: 'Its text2music, the transcript and the print side by side', text: 'edit' }), ' · ',
       el('button', { class: 'link', onclick: () => openReview(p.n), text: 'review' }), ' · ',
-      el('button', { class: 'link', onclick: () => openFile('piece', p.n), text: 'open the work file' })));
+      el('button', { class: 'link', onclick: () => openFile('piece', p.n), text: 'open the work file' }),
+      prev && !(p.work && prev.work === p.work) ? [' · ', el('button', { class: 'link', onclick: () => partOfAbove(p.n),
+        title: 'A part of one work with the piece above (other voices, say): Gradus files a work as a collection of its own inside the book', text: 'a part of the piece above' })] : null,
+      p.work ? [' · ', el('button', { class: 'link', onclick: () => save({ pieces: [{ n: p.n, work: '' }] }), title: `Take it out of “${p.work}”`, text: 'not a part' })] : null));
     const secs = p.sections.length ? el('div', { class: 'secs', text: 'sections: ' + p.sections.map(s => `${s.name || 'section'} (${s.at})`).join(', ') }) : null;
-    return el('tr', { class: p.include ? '' : 'off' },
+    const head = p.work && !(prev && prev.work === p.work) ? workRow(plan, p.work) : null;
+    return [head, el('tr', { class: (p.include ? '' : 'off') + (p.work ? ' in-work' : '') },
       el('td', {}, el('span', { class: 'sw', style: { background: p.include ? colourOf(p) : '#9a9a9a' }, text: p.n })),
       el('td', { style: { minWidth: '240px' } },
         el('input', { type: 'text', value: p.title, 'aria-label': `Title of piece ${p.n}`, onchange: e => save({ pieces: [{ n: p.n, title: e.target.value }] }) }), secs),
@@ -500,21 +541,22 @@ function piecesCard(plan) {
       el('td', { class: 'num', text: `${p.first}–${p.last}` }),
       el('td', {}, el('button', { class: 'link voices', title: 'Rename the voices', onclick: () => openVoices(p.n, () => renderProject()) }, p.voices.join(' · '))),
       el('td', { class: 'num', text: p.bars }),
-      el('td', { class: 'num', text: p.meter }),
+      el('td', { class: 'num' }, el('button', { class: 'link meter-set' + (p.meter_set ? ' hand' : ''), onclick: () => openMeter(p.n, () => renderProject()),
+        title: p.meter_set ? `Set by hand; Lector read ${p.meter}. Click to change it.` : 'As Lector read it. Click to set the meter it opens in.' }, p.meter_set || p.meter)),
       el('td', {}, el('input', { type: 'checkbox', checked: p.include, 'aria-label': `Import piece ${p.n}`, onchange: e => save({ pieces: [{ n: p.n, include: e.target.checked }] }) })),
       el('td', {}, el('input', { type: 'checkbox', checked: p.done, 'aria-label': `Piece ${p.n} is done`,
         title: p.done ? 'Done: left out of the review, into Gradus with the next build. Untick to open it again.' : 'Tick when you have proofread it',
         onchange: e => act(async () => {
           try { const r = await setDone(p.n, e.target.checked); if (r) toast(r.done ? doneToast(p.n) : `Piece ${p.n} is open again`); }
           finally { renderProject(); renderSide(); } }) })),
-      el('td', {}, notes));
+      el('td', {}, notes))].filter(Boolean);
   });
   return el('section', { class: 'card' },
     el('h2', { text: 'Pieces' }),
     el('div', { style: { overflowX: 'auto' } }, el('table', {},
       el('thead', {}, el('tr', {}, ...['#', 'Title', 'Pages', 'Systems', 'Voices', 'Bars', 'Meter', 'Import', 'Done', ''].map(h => el('th', { text: h })))),
       el('tbody', {}, rows))),
-    el('p', { class: 'hint', text: 'Titles, Import and Done save as you change them. Done: you have proofread the piece — the review leaves it out, and only done pieces go into Gradus. To move where a piece starts, click the systems in the page map (at the bottom).' }));
+    el('p', { class: 'hint', text: 'Titles, Import and Done save as you change them. Click a piece’s voices to rename them, its meter to set the one it opens in (bold: set by hand). Done: you have proofread the piece — the review leaves it out, and only done pieces go into Gradus. To move where a piece starts, click the systems in the page map (at the bottom). A work in parts with other voices (4, 3 and 5) stays pieces: “a part of the piece above” files them together, as a collection of their own inside the book in Gradus.' }));
 }
 
 function mapCard() {
@@ -535,20 +577,24 @@ function mapCard() {
 
 function pageFigure(no, large) {
   const { plan } = S.p;
-  const owner = {}, starts = new Set(plan.pieces.map(p => p.first)), secAt = {};
+  const owner = {}, starts = new Set(plan.pieces.map(p => p.first)), secAt = {}, before = {};
   const ids = plan.systems.map(s => s.id);
-  for (const p of plan.pieces) {
+  plan.pieces.forEach((p, k) => {
     for (const id of ids.slice(ids.indexOf(p.first), ids.indexOf(p.last) + 1)) owner[id] = p;
     for (const s of p.sections) secAt[s.at] = s;
-  }
+    before[p.first] = plan.pieces[k - 1];
+  });
   const systems = plan.systems.filter(s => pageOf(s.id) === no);
   const sheet = el('div', { class: 'sheet', style: { aspectRatio: String(S.p.aspect) } }, el('img', { src: `/files/${S.current}/pages/p${String(no).padStart(3, '0')}.jpg`, loading: 'lazy', alt: `page ${no}` }));
   for (const s of systems) {
     const p = owner[s.id];
     const [x0, y0, x1, y1] = s.box;
     const first = starts.has(s.id);
-    const tip = `${s.id} · ${s.staves} staves · ${p ? p.n + ' ' + p.title : ''}\n` +
-      (s.id === ids[0] ? 'The first system always starts a piece.' : first ? 'Click: join this piece to the one before.' : 'Click: start a new piece here.');
+    const prev = first ? before[s.id] : null, other = prev && p && prev.staves !== p.staves;
+    const tip = `${s.id} · ${s.staves} staves · ${p ? p.n + ' ' + p.title : ''}${p && p.work ? ` (a part of “${p.work}”)` : ''}\n` +
+      (s.id === ids[0] ? 'The first system always starts a piece.'
+        : other ? (p.work && p.work === prev.work ? `A part of a work with piece ${prev.n}: other voices, so a piece of its own.` : 'Click: a part of one work with the piece before (other voices, so not one piece).')
+        : first ? 'Click: join this piece to the one before.' : 'Click: start a new piece here.');
     const box = el('div', { class: 'box' + (p && p.include ? '' : ' off'), title: tip,
       style: { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%`, '--c': p ? colourOf(p) : '#000' },
       onclick: () => toggleStart(s.id) });
@@ -578,6 +624,14 @@ async function toggleStart(id) {
   if (id === ids[0]) return toast('The first system always starts a piece.');
   const starts = plan.pieces.map(p => p.first);
   const joining = starts.includes(id);
+  if (joining) {            // one piece keeps one number of voices: other voices make a work in parts
+    const k = starts.indexOf(id), p = plan.pieces[k], prev = plan.pieces[k - 1];
+    if (prev && p.staves !== prev.staves) {
+      if (p.work && p.work === prev.work) return toast(`Pieces ${prev.n} and ${p.n} are parts of “${p.work}” already (${prev.staves} and ${p.staves} voices: one piece keeps one number of voices)`);
+      if (!confirm(`Piece ${p.n} has ${p.staves} voices, piece ${prev.n} ${prev.staves}: they cannot be one piece, which keeps one number of voices.\n\nMake them parts of one work instead? Gradus files a work as a collection of its own inside “${plan.title}”, its parts in order.`)) return;
+      return act(() => partOfAbove(p.n));
+    }
+  }
   const next = joining ? starts.filter(s => s !== id) : [...starts, id];
   await act(async () => {
     S.p = await api('/api/cut', { name: S.current, starts: next });
@@ -1113,7 +1167,11 @@ function edKept() { try { return JSON.parse(localStorage.getItem(ED_KEY) || '{}'
 function edKeep(k, v) { try { const o = edKept(); o[k] = v; localStorage.setItem(ED_KEY, JSON.stringify(o)); } catch (e) {} }
 function edOpen() { return $('#editor').classList.contains('on'); }
 function edDirty() { return !!ED.v && ED.text !== ED.saved; }
-function edHeader(text) { const i = text.search(/^## /m); return (i < 0 ? text : text.slice(0, i)).trim().split('\n').map(x => x.trim()).join('\n'); }
+function edHeader(text, butMeter) {
+  const i = text.search(/^## /m);
+  return (i < 0 ? text : text.slice(0, i)).trim().split('\n').map(x => x.trim()).filter(x => !(butMeter && /^meter\s*:/.test(x))).join('\n');
+}
+function edMeterOf(text) { const m = edHeader(text).match(/^meter\s*:\s*(.*)$/m); return m ? m[1].trim() : ''; }
 function edFirstPiece() {
   const pieces = S.p.plan.pieces, last = ED.last[S.current];
   if (pieces.some(p => p.n === last)) return last;
@@ -1202,6 +1260,7 @@ function edRender() {
     el('span', { class: 'spacer' }),
     el('span', { class: 'note', id: 'edState' }),
     el('button', { onclick: edVoices, title: 'Name the voices of this piece (and of others)' }, 'Voices'),
+    el('button', { onclick: edMeter, title: 'The meter the piece opens in (a change further on: a meter: token before the bar)' }, 'Meter'),
     el('button', { class: 'primary', id: 'edSaveBtn', onclick: edSave, title: 'Keep the changed systems as corrections: the next build writes them in' }, 'Save', el('kbd', { text: 'Ctrl+S' })),
     el('button', { onclick: () => closeEditor() }, 'Close', el('kbd', { text: 'Esc' })));
   const modes = el('div', { class: 'seg', id: 'edModes', role: 'group', 'aria-label': 'The code' }, [['code', 'text2music'], ['mei', 'MEI']].map(([m, label]) =>
@@ -1596,8 +1655,14 @@ function edShowProblems() {
     items.push(el('div', { class: 'bad' + (at ? ' pt' : ''), text: '✗ ' + ED.error + (v.svg.length ? ' — the transcript shows the last text that compiled' : ''),
       title: at ? `line ${at.ln + 1}: click to go there` : null, onclick: at ? () => edCaretTo(at) : null }));
   }
-  if (ED.mode === 'code' && edHeader(ED.text) !== edHeader(ED.saved)) {
-    items.push(el('div', { class: 'warn', text: '⚑ The header (title, meter, clefs …) comes from the plan: a change to it is not saved. A voice’s octave is set in the review’s Clefs.' }));
+  if (ED.mode === 'code' && edHeader(ED.text, true) !== edHeader(ED.saved, true)) {
+    items.push(el('div', { class: 'warn', text: '⚑ The header (title, clefs …) comes from the plan: a change to it is not saved, but for the meter. A voice’s octave is set in the review’s Clefs, its name under Voices.' }));
+  } else if (ED.mode === 'code' && edMeterOf(ED.text) !== edMeterOf(ED.saved)) {
+    const m = edMeterOf(ED.text), fits = (S.p.plan.pieces.find(p => p.n === ED.n) || {}).meters || [];
+    const said = /^[co][.|]?$/i.test(m) ? m.toUpperCase() : m.replace(/\s+/g, '');
+    items.push(fits.length && !fits.includes(said)
+      ? el('div', { class: 'warn', text: `⚑ meter: ${m || '(none)'} — Save keeps only a meter whose bars are as long as the ones read, such as ${fits.join(', ')}: another would move every barline.` })
+      : el('div', { class: 'note', text: `◷ Saving makes ${said} the meter the piece opens in. A change further on is a meter: token before the bar.` }));
   }
   for (const key of v.approximate) {
     const [, vi, k] = key.match(/^v1-(\d+)-n(\d+)$/) || [];
@@ -1630,7 +1695,7 @@ async function edSave() {
     else edShowCode();
     edShowScore(); edPrintSystems(); edBack(); edShowState(); edShowProblems();
     const no = sid => r.piece.ids.indexOf(sid) + 1;
-    const said = [r.corrected.length ? `system${r.corrected.length > 1 ? 's' : ''} ${r.corrected.map(no).join(', ')} corrected` : '',
+    const said = [r.meter ? `the piece opens in ${r.meter}` : '', r.corrected.length ?`system${r.corrected.length > 1 ? 's' : ''} ${r.corrected.map(no).join(', ')} corrected` : '',
       r.accepted.length ? `system${r.accepted.length > 1 ? 's' : ''} ${r.accepted.map(no).join(', ')} back to the read` : ''].filter(Boolean).join(', ');
     toast(said ? `Saved: ${said}. The next build writes it in.` : 'Nothing changed.');
   });
@@ -1645,6 +1710,10 @@ function edMode(m) {
 function edVoices() {
   if (edDirty()) { toast('Save or undo your changes first: naming the voices rewrites the text', true); return; }
   openVoices(ED.n, () => openEditor(ED.n));
+}
+function edMeter() {
+  if (edDirty()) { toast('Save or undo your changes first: setting the meter rewrites the header (or type it there and save)', true); return; }
+  openMeter(ED.n, () => openEditor(ED.n));
 }
 
 document.addEventListener('keydown', e => {
@@ -1714,9 +1783,75 @@ function openVoices(n, after) {
     alsoHead, also, err,
     el('div', { class: 'row end', style: { marginTop: '12px' } }, el('button', { onclick: closeDialog }, 'Cancel', el('kbd', { text: 'Esc' })), okBtn));
   $('#dialog').replaceChildren(box);
+  $('#dialog').setAttribute('aria-label', 'The voices’ names');
   $('#dialog').classList.add('on');
   show();
   inputs[0].focus(); inputs[0].select();
+}
+
+// --- the meter a piece opens in -----------------------------------------------
+// Lector reads the first system's time sign, and the bars are as long as the voices fill them. A
+// sign printed otherwise (C| over bars of a breve) or misread is set here: any meter with bars as
+// long, since another length would move every barline. It can go to the other pieces read in the
+// same meter, where you tick them. A change further on is a meter: token before its bar.
+const SIGN_SAYS = { 'C': 'tempus imperfectum', 'C|': 'tempus imperfectum diminutum (cut C)', 'O': 'tempus perfectum',
+  'O|': 'tempus perfectum diminutum', 'C.': 'tempus imperfectum, prolatio maior', 'O.': 'tempus perfectum, prolatio maior' };
+function openMeter(n, after) {
+  const plan = S.p.plan, p = plan.pieces.find(x => x.n === n);
+  if (!p) return;
+  const now = p.meter_set || p.meter, fits = p.meters && p.meters.length ? p.meters : [p.meter];
+  let pick = now;
+  const ticked = new Set();
+  const others = plan.pieces.filter(q => q.n !== n && q.meter === p.meter);
+  const input = el('input', { type: 'text', value: pick, maxlength: '12', spellcheck: 'false', 'aria-label': 'The meter',
+    oninput: e => { pick = e.target.value.trim(); show(); } });
+  const choices = el('div', { class: 'mt-row', role: 'group', 'aria-label': 'Meters with bars as long' });
+  const also = el('ul', { class: 'vn-also' }), alsoHead = el('div'), err = el('div', { class: 'vn-err', role: 'alert' });
+  const go = async () => {
+    const ns = [n, ...others.filter(q => ticked.has(q.n)).map(q => q.n)];
+    if (pick === now && ns.length === 1) return;
+    const meter = pick === p.meter ? '' : pick;
+    okBtn.disabled = true;
+    try {
+      const r = await api('/api/meter', { name: S.current, pieces: ns, meter });
+      S.p = r.project;
+      closeDialog();
+      const k = r.changed.length;
+      toast(k ? `Piece${k > 1 ? 's' : ''} ${r.changed.join(', ')} open${k > 1 ? '' : 's'} in ${meter || 'the meter read'} now. Build again for Gradus.` : 'Nothing changed.');
+      if (after) await act(() => after(r));
+    } catch (e) { err.textContent = e.message; okBtn.disabled = false; }
+  };
+  const okBtn = el('button', { class: 'primary', onclick: go }, 'Set', el('kbd', { text: 'Enter' }));
+  const buttons = fits.map(m => el('button', {
+    title: (SIGN_SAYS[m] ? SIGN_SAYS[m] + ' — ' : '') + (m === p.meter ? 'as Lector read it' : `instead of ${p.meter}`),
+    onclick: () => { pick = m; input.value = m; show(); } }, m === p.meter ? `${m} · read` : m));
+  choices.append(el('span', { class: 'note', text: 'bars as long:' }), ...buttons, el('span', { class: 'note', text: 'or' }), input);
+  alsoHead.replaceChildren(others.length ? el('p', { class: 'hint', text: `The same in the other pieces read in ${p.meter}? Tick those whose print has it too.` }) : '');
+  also.style.display = others.length ? '' : 'none';
+  also.replaceChildren(...others.map(q => el('li', {}, el('label', {},
+    el('input', { type: 'checkbox', onchange: e => { if (e.target.checked) ticked.add(q.n); else ticked.delete(q.n); show(); } }),
+    el('div', {}, `${q.n} · ${q.title}`, el('div', { class: 'm', text: q.meter_set ? `set to ${q.meter_set}` : `read in ${q.meter}` }))))));
+  function show() {
+    buttons.forEach((b, k) => b.classList.toggle('on', fits[k] === pick));
+    okBtn.disabled = !pick || (pick === now && !ticked.size);
+    err.textContent = '';
+  }
+  const box = el('div', { class: 'dlg', onkeydown: e => {
+    e.stopPropagation();                       // not the page's keys, the editor's or the review's
+    if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
+    else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type === 'text') { e.preventDefault(); go(); }
+  } },
+    el('h3', { text: `Meter of piece ${p.n}` }),
+    el('div', { class: 'note', text: `${p.title} — opens in ${now}${p.meter_set ? ` (set by hand; Lector read ${p.meter})` : ' (as Lector read it)'}` }),
+    choices,
+    el('p', { class: 'hint', text: 'The meter the piece opens in. Its bars stay as Lector read them, so only a meter with bars as long fits: another would move every barline. C and C| are bars of 2/1, O, O| and C. of 3/1, O. of 9/2 (mensuration signs); a modern common-time C is 4/4. A change further on is a meter:3/2 token before its bar, in the editor.' }),
+    alsoHead, also, err,
+    el('div', { class: 'row end', style: { marginTop: '12px' } }, el('button', { onclick: closeDialog }, 'Cancel', el('kbd', { text: 'Esc' })), okBtn));
+  $('#dialog').replaceChildren(box);
+  $('#dialog').setAttribute('aria-label', `The meter of piece ${p.n}`);
+  $('#dialog').classList.add('on');
+  show();
+  input.focus(); input.select();
 }
 $('#dialog').addEventListener('mousedown', e => { if (e.target.id === 'dialog') closeDialog(); });
 

@@ -127,8 +127,8 @@ def test_saving_keeps_the_systems_the_text_changes_as_corrections(tmp_path) -> N
     header, blocks = rv.split(text)
     read = blocks[1].body
     fixed = text.replace(read, read.replace("b4/2 r/2", "b4/2 c5"))
-    assert ed.save(tmp_path, plan, 1, text) == {"corrected": [], "accepted": []}
-    assert ed.save(tmp_path, plan, 1, fixed) == {"corrected": ["1.2"], "accepted": []}
+    assert ed.save(tmp_path, plan, 1, text) == {"corrected": [], "accepted": [], "meter": None}
+    assert ed.save(tmp_path, plan, 1, fixed) == {"corrected": ["1.2"], "accepted": [], "meter": None}
     mark = rv.load(tmp_path)["1.2"]
     assert mark["status"] == "corrected" and mark["read"] == read and "b4/2 c5" in mark["text"]
     # what the editor shows next is the piece with its correction in
@@ -142,8 +142,31 @@ def test_saving_keeps_the_systems_the_text_changes_as_corrections(tmp_path) -> N
         ed.save(tmp_path, plan, 1, longer)
     assert rv.load(tmp_path)["1.2"]["text"] == mark["text"]          # refused: nothing kept
     # written back as it was read: accepted
-    assert ed.save(tmp_path, plan, 1, text) == {"corrected": [], "accepted": ["1.2"]}
+    assert ed.save(tmp_path, plan, 1, text) == {"corrected": [], "accepted": ["1.2"], "meter": None}
     assert rv.load(tmp_path)["1.2"]["status"] == "accepted"
+
+
+
+def test_the_meter_changed_in_the_header_is_the_pieces_once_saved(tmp_path) -> None:
+    _gradus()
+    plan = _print(tmp_path)
+    plan["pieces"][0]["meter"] = "4/4"
+    text = rv.pieces_of(tmp_path, plan)[0]["text"]
+    assert "\nmeter: 4/4\n" in text
+    with pytest.raises(ValueError, match="meter: 3/2 has 6 quarters to the bar"):
+        ed.save(tmp_path, plan, 1, text.replace("meter: 4/4", "meter: 3/2"))
+    with pytest.raises(ValueError, match=r"the header \(title, clefs …\) comes from the plan .* but for its meter"):
+        ed.save(tmp_path, plan, 1, text.replace("meter: 4/4", "meter: 2/2").replace("title: Alpha", "title: Beta"))
+    assert "meter_set" not in json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))["pieces"][0]
+    # the meter and a correction at once
+    read = rv.split(text)[1][1].body
+    both = text.replace("meter: 4/4", "meter:  2/2").replace(read, read.replace("b4/2 r/2", "b4/2 c5"))
+    assert ed.save(tmp_path, plan, 1, both) == {"corrected": ["1.2"], "accepted": [], "meter": "2/2"}
+    now = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert now["pieces"][0]["meter_set"] == "2/2"
+    shown = ed.view(tmp_path, now, 1)
+    assert "\nmeter: 2/2\n" in shown["text"] and "b4/2 c5" in shown["text"] and shown["error"] is None
+    assert 'meter.count="2"' in shown["mei"] and 'meter.unit="2"' in shown["mei"]
 
 
 def test_the_view_links_every_note_of_the_piece_to_its_engraving(tmp_path) -> None:

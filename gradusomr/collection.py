@@ -53,6 +53,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -540,6 +541,9 @@ class Piece:
     clefs: str = ""
     notes: list[str] = field(default_factory=list)
     octaves: dict[str, int] = field(default_factory=dict)   # a voice sung octaves from where it was read
+    meter_set: str = ""                 # the meter it opens in, set by hand ("": as read, `meter`)
+    work: str = ""                      # the work it is a part of, by its title ("": none) -- see WORKS
+    file: str = ""                      # the name it was first filed in Gradus under ("": not yet) -- see FILES
 
 
 def _blocks(systems: list[Sys], reads: dict[str, list[list[str]]]) -> list[SystemRead]:
@@ -557,9 +561,76 @@ def system_bars(staves: list[list[str]]) -> int:
 
 
 def write_piece(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]], title: str) -> tuple[str, list[str]]:
+    text, warn = _as_read(p, systems, reads, title)
+    return set_meter(text, p.meter_set), warn
+
+
+def _as_read(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]], title: str) -> tuple[str, list[str]]:
+    """The work file with the meter Lector read (its voices' octaves set)."""
     warn: list[str] = []
     text = work_file(_blocks(systems, reads), p.voices, title, warn)
     return apply_octaves(text, p.voices, p.octaves), warn
+
+
+# --- the meter a piece opens in, set by hand -------------------------------------------
+# Lector reads the first system's time sign, and the decoder lays the bars as long
+# as most voices fill them (decode.meter_plan), writing the sign that says that
+# length. A print's sign it has no number for (C| over bars of a breve) or misread
+# is set by hand: a meter of the same length. Another length would move every
+# barline after the first, so it is refused. text2music's mensuration signs rule
+# bars of a breve or more (C = 2/1, O = 3/1); a modern common-time C is 4/4.
+SIGNS = {"C": Fraction(8), "C|": Fraction(8), "O": Fraction(12), "O|": Fraction(12), "C.": Fraction(12),
+         "O.": Fraction(18)}
+METERS = ("2/4", "3/4", "6/8", "4/4", "2/2", "5/4", "3/2", "6/4", "12/8", "2/1", "4/2", "8/4", "C", "C|",
+          "9/4", "3/1", "6/2", "12/4", "O", "O|", "C.", "4/1", "8/2", "9/2", "18/4", "O.")
+
+
+def meter_quarters(meter: str) -> Fraction | None:
+    """The quarters in a bar of `meter` (4/4, 3/2, C| …), None if text2music does not take it."""
+    m = re.fullmatch(r"(\d+)/(\d+)", meter.strip())
+    if m:
+        num, den = int(m[1]), int(m[2])
+        return Fraction(num * 4, den) if num >= 1 and den in (1, 2, 4, 8, 16, 32) else None
+    return SIGNS.get(meter.strip().upper())
+
+
+def meters_like(meter: str) -> list[str]:
+    """The meters whose bars are as long as `meter`'s: what a piece read in it may be set to."""
+    q = meter_quarters(meter)
+    return [m for m in METERS if meter_quarters(m) == q] if q else []
+
+
+def _quarters_said(q: Fraction) -> str:
+    return f"{q} quarter{'s' if q != 1 else ''}"
+
+
+def meter_name(meter: str, read: str) -> str:
+    """`meter` as a piece read in `read` takes it (spaces out, c| -> C|), or
+    ValueError with the reason."""
+    m = "".join(str(meter).split())
+    m = m.upper() if m.upper() in SIGNS else m
+    q = meter_quarters(m)
+    if q is None:
+        raise ValueError(f"“{meter}”: a meter is a time signature such as 4/4 or 3/2, or a mensuration sign: "
+                         "C, C|, O, O|, C. or O.")
+    want = meter_quarters(read)
+    if want is not None and q != want:
+        fits = ", ".join(meters_like(read)) or read
+        bar = {Fraction(8): "2/1", Fraction(12): "3/1"}.get(q, "9/2")
+        sign = f" (in text2music {m} is a mensuration sign, a bar of {bar})" if m in SIGNS else ""
+        raise ValueError(f"{m} has {_quarters_said(q)} to the bar{sign}, but this piece's bars hold "
+                         f"{_quarters_said(want)}, as {read} does: another length would move every barline. "
+                         f"These fit: {fits}")
+    return m
+
+
+def set_meter(text: str, meter: str) -> str:
+    """A work file opening in `meter` ("": as it is). A meter whose bars are
+    not as long as the ones read (the piece read again) leaves it as read."""
+    read = _header(text, "meter")
+    if not meter or meter == read or meter_quarters(meter) != meter_quarters(read):
+        return text
+    return re.sub(r"^meter:.*$", lambda _: f"meter: {meter}", text, count=1, flags=re.M)
 
 
 # --- a voice sung an octave from where it is printed ---------------------------------
@@ -678,12 +749,15 @@ def _pages(systems: list[Sys]) -> str:
 
 def _count(p: Piece, run: list[Sys], reads: dict[str, list[list[str]]]) -> None:
     """What a piece's systems hold: pages, incipit, meter, clefs, bars, notes."""
-    text, warn = write_piece(p, run, reads, p.title)
+    text, warn = _as_read(p, run, reads, p.title)
+    p.notes = []
     p.pages = _pages(run)
     p.incipit = incipit(text)
     p.meter, p.clefs = _header(text, "meter"), _header(text, "clefs")
+    if p.meter_set and set_meter(text, p.meter_set) == text and p.meter_set != p.meter:
+        p.notes.append(f"its meter was set to {p.meter_set}, which does not fit the bars read ({p.meter}): "
+                       "written as read")
     p.bars = sum(system_bars(reads.get(s.id, [])) for s in run)
-    p.notes = []
     if p.staves > MAX_VOICES:
         p.notes.append(f"{p.staves} voices: text2music takes at most {MAX_VOICES} -- not importable as it stands")
     if warn:
@@ -876,18 +950,53 @@ def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
                   why=old["why"] if old else "set by hand")
         if old and old["voices"] == p.voices:
             p.octaves = {v: by for v, by in (old.get("octaves") or {}).items() if v in p.voices}
+        if old:
+            p.meter_set = old.get("meter_set") or ""
+            p.work, p.file = old.get("work") or "", old.get("file") or ""
         _count(p, run, reads)
         if not old:
             sec = sections.get(p.first, {})
             p.title = sec.get("title") or _name(sec.get("name") or p.incipit, mass) or p.title
         p.sections = [sections[s.id] for s in run[1:] if s.id in sections]
         pieces.append(p.__dict__)
-    return {**plan, "pieces": pieces, "found_sections": found}
+    return {**plan, "pieces": tidy_works(pieces), "found_sections": found}
+
+
+# --- works: pieces filed together --------------------------------------------------------
+# WORKS. A work in parts whose parts have different numbers of voices (Le Jeune's
+# "Plessé d'une playe inhumaine": 4, 3 and 5 voices) cannot be one piece: a
+# piece keeps one number of voices, and so does a text2music variant (its `---`
+# parts too). Its parts stay pieces, each with its own work file, and name the
+# work they are parts of (`work`, its title). Gradus files a work as a WORK
+# collection of its own inside the book, its parts in the book's order
+# (scripts.omr import, the pieces' `work`). Gradus finds that collection by its
+# title, so a work retitled after its import is a new collection there, and
+# the parts move to it.
+def tidy_works(pieces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The pieces with a work of one part left out of it (a work needs two)."""
+    count: dict[str, int] = {}
+    for p in pieces:
+        if p.get("work"):
+            count[p["work"]] = count.get(p["work"], 0) + 1
+    for p in pieces:
+        if p.get("work") and count[p["work"]] < 2:
+            p["work"] = ""
+    return pieces
+
+
+def works_of(plan: dict[str, Any]) -> dict[str, list[int]]:
+    """Each work of the plan and its parts (pieces' numbers), in the book's order."""
+    out: dict[str, list[int]] = {}
+    for p in plan["pieces"]:
+        if p.get("work"):
+            out.setdefault(p["work"], []).append(p["n"])
+    return out
 
 
 def edit(plan: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
     """The plan with the user's edits: the collection's title, composer and
-    kind; each piece's title and include (by its number)."""
+    kind; each piece's title, include and work (by its number; "" leaves its
+    work, and a work left with one part is none)."""
     plan = {**plan, "pieces": [dict(p) for p in plan["pieces"]]}
     for key in ("title", "composer", "kind"):
         if key in changes:
@@ -905,6 +1014,9 @@ def edit(plan: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
             p["title"] = str(ch["title"]).strip()
         if "include" in ch:
             p["include"] = bool(ch["include"])
+        if "work" in ch:
+            p["work"] = " ".join(str(ch["work"] or "").split())
+    tidy_works(plan["pieces"])
     return plan
 
 
@@ -918,7 +1030,11 @@ def pagemap_md(plan: dict[str, Any]) -> str:
             "|---|---|---|---|---|---|---|---|---|"]
     for p in plan["pieces"]:
         out.append(f"| {p['n']} | {p['title']} | {p['pages']} | {p['first']}–{p['last']} | {p['staves']} | "
-                   f"{p['bars']} | {p['meter']} | {'yes' if p['include'] else 'no'} | {p['why']} |")
+                   f"{p['bars']} | {p.get('meter_set') or p['meter']} | {'yes' if p['include'] else 'no'} | {p['why']} |")
+    works = works_of(plan)
+    if works:
+        out += ["", "Works in parts, each filed as a collection of its own inside the book:", ""]
+        out += [f"- {w}: pieces {', '.join(map(str, ns))}" for w, ns in works.items()]
     secs = [(p, s) for p in plan["pieces"] for s in p["sections"]]
     if secs:
         out += ["", "Sections kept inside their piece:", ""]
@@ -1058,6 +1174,54 @@ def _systems_from_plan(plan: dict[str, Any]) -> list[Sys]:
     return out
 
 
+# FILES. Gradus knows an imported piece by the book's title and the piece's file
+# name (scripts.omr import: `<book> — <file> (…)`), not by its notes: a file under
+# a new name is a new score there, and the old one stays beside it. So a piece
+# keeps the name it was first built for the import under (`file`), whatever its
+# number or title since; Gradus takes the new title on the next import. One
+# imported before names were kept takes the name of the latest build that
+# imported it; one not imported yet is named by its number and title.
+def import_names(out: Path, plan: dict[str, Any], imported: set[int]) -> tuple[dict[int, str], bool]:
+    """Each piece's file name (without .mei), by its number, and whether a
+    piece in `imported` that had none keeps one now (`file`, set in `plan`)."""
+    before = _names_built(out)
+    kept = {p["file"] for p in plan["pieces"] if p.get("file")}
+    names: dict[int, str] = {}
+    used: set[str] = set()
+    named = False
+    for p in plan["pieces"]:
+        stem = p.get("file") or ""
+        if not stem:
+            old = before.get(p["first"], "")
+            stem = base = old if old and old not in kept and old not in used else f"{p['n']:02d}-{_slug(p['title'])}"
+            k = 2
+            while stem in kept or stem in used:
+                stem, k = f"{base}-{k}", k + 1
+            if p["n"] in imported:
+                p["file"], named = stem, True
+        used.add(stem)
+        names[p["n"]] = stem
+    return names, named
+
+
+def _names_built(out: Path) -> dict[str, str]:
+    """first system -> the file name the latest build that imported a piece
+    starting there gave it (without .mei)."""
+    found: dict[str, str] = {}
+    for run in sorted((out / "builds").glob("*"), reverse=True):
+        try:
+            rec = json.loads((run / "build.json").read_text(encoding="utf-8"))
+            built = json.loads((run / "plan.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        files = {f[:-4] for f in rec.get("imported_files", []) if f.endswith(".mei")}
+        for p in built.get("pieces", []):
+            stem = p.get("file") or next((f for f in files if re.match(rf"0*{p['n']}-", f)), None)
+            if stem in files and p["first"] not in found:
+                found[p["first"]] = stem
+    return found
+
+
 def piece_works(out: Path, plan: dict[str, Any], systems: list[Sys] | None = None,
                 reads: dict[str, list[list[str]]] | None = None
                 ) -> list[tuple[dict[str, Any], list[str], str, list[str]]]:
@@ -1145,6 +1309,9 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
     works = write_works(out, plan)
     finished = review.done(out, plan)
+    stems, named = import_names(out, plan, {p["n"] for p in plan["pieces"] if p["include"] and p["n"] in finished})
+    if named:        # before collection.json, so the build is not older than its plan
+        (out / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     use_gradus()
     from gradusomr.evaluate import tolerate_tuplet_rests  # noqa: PLC0415
     from scripts.omr import compare as cmp  # noqa: PLC0415
@@ -1158,8 +1325,10 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
         old.unlink()
     entries: list[dict[str, Any]] = []
     record: list[dict[str, Any]] = []
+    by_n = {p["n"]: p for p in plan["pieces"]}
     for p, work, info in works:
-        stem = f"{p['n']:02d}-{_slug(p['title'])}"
+        p = by_n[p["n"]]                # with the file name it keeps
+        stem = stems[p["n"]]
         shutil.copyfile(work, run / "text2music" / f"{stem}.txt")
         warn = [x for x in work.with_name("warnings.txt").read_text(encoding="utf-8").splitlines() if x.strip()]
         if warn:
@@ -1189,13 +1358,17 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
         if p["n"] not in finished:
             print(f"{p['n']:2d} {p['title']}: text2music and MEI kept, not imported until it is marked done ({status})")
             continue
-        # named by the piece, not by its place among the done ones: Gradus knows a piece by its file name
+        # named by the piece (FILES), not by its place among the done ones: Gradus knows a piece by its file name
         name = f"{stem}.mei"
         (imp / name).write_text(mei, encoding="utf-8")
         row["imported"] = True
-        entries.append({"file": name, "title": (f"{plan['title']} — {p['title']}" if plan["kind"] == "mass"
-                                                 else p["title"]),
-                        "pages": p["pages"], "voices": p["staves"], "bars": p["bars"]})
+        entry: dict[str, Any] = {"file": name, "title": (f"{plan['title']} — {p['title']}" if plan["kind"] == "mass"
+                                                         else p["title"]),
+                                 "pages": p["pages"], "voices": p["staves"], "bars": p["bars"]}
+        if p.get("work"):           # WORKS: a collection of its own inside the book
+            entry["work"] = {"key": _slug(p["work"]), "title": p["work"]}
+            row["work"] = p["work"]
+        entries.append(entry)
         print(f"{p['n']:2d} {p['title']}: {name} ({status})")
     spec = {
         "name": plan["title"],

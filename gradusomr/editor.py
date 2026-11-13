@@ -19,7 +19,8 @@ and its facsimile through the notes' xml:ids.
 - SAVING. The edited text is cut into its systems again; a system whose
   lines changed is kept as a review correction (`review.json`, as the review
   keeps one), so every later build writes it in. The header comes from the
-  plan and is not edited here.
+  plan and is not edited here, but for the meter the piece opens in: that
+  goes into the plan (as long to the bar as the one Lector read).
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from gradusomr import collection as col
 from gradusomr import review as rv
 
 TOKEN = re.compile(r'"[^"]*"|\S+')
@@ -350,10 +352,12 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
             "pages": sorted({s["page"] for s in systems}), "problems": problems, "error": error}
 
 
-def save(out: Path, plan: dict[str, Any], n: int, text: str) -> dict[str, list[str]]:
+def save(out: Path, plan: dict[str, Any], n: int, text: str) -> dict[str, Any]:
     """Keep the systems of piece n that `text` changes as review corrections
     (a system changed back to what Lector read is accepted). The header is
-    the plan's; the systems stay as many as the print has. Checked whole
+    the plan's but for its meter: a meter changed there becomes the piece's
+    (`review.set_meter`; as long to the bar as the one read). The systems stay
+    as many as the print has. Checked whole
     before anything is kept: it compiles, every voice has its line, every
     voice of a system the same bars."""
     piece = _piece(out, plan, n)
@@ -363,9 +367,18 @@ def save(out: Path, plan: dict[str, Any], n: int, text: str) -> dict[str, list[s
     head_now, now = rv.split(current)
     _, read = rv.split(piece["text"])
     header, blocks = rv.split(text.replace("\r\n", "\n"))
-    if [x.strip() for x in header.strip().splitlines()] != [x.strip() for x in head_now.strip().splitlines()]:
-        raise ValueError("the header (title, meter, clefs …) comes from the plan and is not changed here: "
-                         "undo your change to it (a voice's octave is set in the review's Clefs)")
+    if _but_meter(header) != _but_meter(head_now):
+        raise ValueError("the header (title, clefs …) comes from the plan and is not changed here, but for its "
+                         "meter: undo your change to it (a voice's octave is set in the review's Clefs, its name "
+                         "under Voices)")
+    meter = _meter(header)
+    if meter is not None and meter != _meter(head_now):
+        try:
+            meter = col.meter_name(meter, p["meter"])
+        except ValueError as exc:
+            raise ValueError(f"meter: {exc}") from None
+    else:
+        meter = None
     if len(blocks) != len(ids):
         raise ValueError(f"the piece has {len(ids)} systems (## lines); this text has {len(blocks)}")
     changed = {sid: b.body for sid, b, old in zip(ids, blocks, now) if b.body.strip("\n") != old.body.strip("\n")}
@@ -379,15 +392,19 @@ def save(out: Path, plan: dict[str, Any], n: int, text: str) -> dict[str, list[s
             odd = rv.uneven(body)
             if odd:
                 raise ValueError(f"system {k} ({sid}): {odd}")
-    if not changed:
-        return {"corrected": [], "accepted": []}
+    if not changed and meter is None:
+        return {"corrected": [], "accepted": [], "meter": None}
     whole, _, _ = rv.apply(piece["text"], ids, [], marks, changed)
+    if meter is not None:
+        whole = METER_LINE.sub(f"meter: {meter}", whole, count=1)
     try:
         rv.mei_of(whole)
     except Exception as exc:  # noqa: BLE001
         raise ValueError("not saved: it " + compile_error(exc)) from None
+    if meter is not None:
+        rv.set_meter(out, plan, [n], meter)
     stamp = datetime.now().isoformat(timespec="seconds")
-    done: dict[str, list[str]] = {"corrected": [], "accepted": []}
+    done: dict[str, Any] = {"corrected": [], "accepted": [], "meter": meter}
     for sid, body in changed.items():
         r = read[ids.index(sid)].body
         if body.strip("\n") == r.strip("\n"):
@@ -396,5 +413,20 @@ def save(out: Path, plan: dict[str, Any], n: int, text: str) -> dict[str, list[s
         else:
             marks[sid] = {"status": "corrected", "read": r, "text": body.strip("\n"), "at": stamp}
             done["corrected"].append(sid)
-    rv.save(out, marks)
+    if changed:
+        rv.save(out, marks)
     return done
+
+
+METER_LINE = re.compile(r"^meter\s*:.*$", re.M)
+
+
+def _meter(header: str) -> str | None:
+    """The meter a header opens in, as written."""
+    m = re.search(r"^\s*meter\s*:\s*(.*?)\s*$", header, re.M)
+    return m.group(1) if m else None
+
+
+def _but_meter(header: str) -> list[str]:
+    """A header's lines but its meter, as compared."""
+    return [x.strip() for x in header.strip().splitlines() if not re.match(r"\s*meter\s*:", x)]

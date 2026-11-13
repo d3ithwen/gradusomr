@@ -222,6 +222,35 @@ def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also:
     return changed
 
 
+def set_meter(out: Path, plan: dict[str, Any], ns: list[int] | tuple[int, ...], meter: str) -> list[int]:
+    """Pieces `ns` open in `meter` ("": as Lector read it), and the plan is
+    saved. Only the header changes: the review marks stay applied and a piece
+    done stays done. A meter whose bars are longer or shorter than the ones
+    read is refused (it would move every barline), checked for every piece
+    before anything is saved. Returns the pieces changed."""
+    from gradusomr import collection as col  # noqa: PLC0415
+
+    plan = {**plan, "pieces": [dict(p) for p in plan["pieces"]]}
+    by_n = {p["n"]: p for p in plan["pieces"]}
+    missing = [n for n in ns if n not in by_n]
+    if missing or not ns:
+        raise ValueError(f"no piece {missing[0]} in the plan" if missing else "which pieces?")
+    new = {}
+    for n in dict.fromkeys(ns):
+        p = by_n[n]
+        try:
+            m = col.meter_name(meter, p["meter"]) if str(meter).strip() else ""
+        except ValueError as exc:
+            raise ValueError(f"piece {n}: {exc}") from None
+        new[n] = "" if m == p["meter"] else m
+    changed = [n for n, m in new.items() if m != (by_n[n].get("meter_set") or "")]
+    if not changed:
+        return []
+    for n in changed:
+        by_n[n]["meter_set"] = new[n]
+    col.save_plan(out, plan)
+    return changed
+
 # --- a work file's blocks ----------------------------------------------------------
 @dataclass
 class Block:

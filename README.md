@@ -130,6 +130,18 @@ http://127.0.0.1:8770 that runs the same steps:
   page map, click a system to start a new piece there, or click a piece's
   first system to join it to the piece before. Click a page number to see the
   page large.
+- **A work in parts:** a piece keeps one number of voices (as a text2music
+  variant does, its `---` parts too), so a work whose parts have other voices
+  (Le Jeune's "Plessé d'une playe inhumaine": 4, 3 and 5) stays one piece per
+  part. Make them parts of one work: "a part of the piece above" in the
+  Pieces table, or click the next part's first system in the page map, which
+  offers it where the voices differ. A "Work in parts" row above them holds
+  the work's title (the first part's at first); "not a work" and "not a part"
+  undo it. Gradus files a work as a WORK collection of its own inside the
+  book, its parts in the book's order (`collection.json`: each part's
+  `work`). Gradus finds that collection by its title, so give the work its
+  title before importing it: retitled later, it is a new collection there,
+  the parts move to it, and the old one is left empty.
 - **The voices' names:** Lector names a piece's voices by how many there are
   (Cantus, Altus, Tenor, Bassus …). Click a piece's voices in the Pieces table
   ("Rename the voices" in the review, "Voices" in the editor) to name them as
@@ -140,6 +152,20 @@ http://127.0.0.1:8770 that runs the same steps:
   another). Ticked at first: the pieces with the same voices in the same
   clefs. The review marks and a voice's octave go along, and a piece done
   stays done; build again (and import) to carry the names into Gradus.
+- **The meter:** a piece opens in the meter Lector read from its first
+  system's time signature, its bars as long as most voices fill them. Click a
+  piece's meter in the Pieces table ("Meter" in the editor, or change the
+  `meter:` line of the header there and save) to set the one the print has,
+  such as C| for bars of 2/1. Only a meter whose bars are as long fits:
+  another would move every barline, so it is refused, and the dialog offers
+  the ones that fit. In text2music C and C| are bars of 2/1; O, O| and C.
+  are 3/1; O. is 9/2. A modern common-time C has no sign there, so it stays
+  4/4. The same meter can go to the other pieces read in the same one, where
+  you tick them. It is kept in `plan.json` (`meter_set`; `meter` is what
+  Lector read). The review marks stay applied and a piece done stays done;
+  build again to carry it into Gradus. A change further on is a token before
+  its bar in one voice line (`meter:3/2`, or `3/2`, `C|`), in the editor or a
+  correction.
 - **Review against the print** (or press R): one system at a time, the
   print as Lector read it beside the transcript as Verovio engraves it
   ("Side by side" / "Stacked" in the header, or L, puts one above the other;
@@ -192,16 +218,22 @@ http://127.0.0.1:8770 that runs the same steps:
   below the text (click one to go there). **Save** (Ctrl+S) keeps every system
   you changed as a correction, as Correct in the review does, and the next
   build writes it in; a system changed back to its read is accepted. The
-  header (title, meter, clefs) comes from the plan and is not saved from
-  here. Drag between the columns to resize them; − and + zoom the transcript
+  header (title, clefs) comes from the plan and is not saved from here, but
+  for the meter: a `meter:` line changed and saved becomes the piece's meter,
+  if its bars are as long as the ones read. Drag between the columns to resize them; − and + zoom the transcript
   and the print. The browser keeps both.
 - **Build** the text2music and MEI. "Outputs on this PC" lists every kept
   build, with each piece's text2music and MEI to open.
 - **Check with Gradus** runs the dry run with the local Gradus checkout.
 - **Import into Gradus** copies the MEI of the done pieces to the Gradus
   server over SSH and files them there, in the print's order. Import again as
-  more pieces are done or corrected: Gradus knows each piece by its file name
-  and adds the new ones; a piece it has already gets its new notes when its
+  more pieces are done or corrected: Gradus knows each piece by the book's
+  title and its file name, and adds the new ones. A piece keeps the file name
+  it was first built for the import under (`file` in `plan.json`; one
+  imported before that takes the name of the latest build that imported it),
+  so a piece retitled or renumbered since is the same score, and Gradus takes
+  its new title. Retitling the book itself would file every piece anew. A
+  piece Gradus has already gets its new notes when its
   MEI changed since the last import ("refreshed" in the log), unless it was
   corrected in Gradus itself since ("kept"). It needs the server's SSH
   target (Render dashboard → gradus-api → Connect → SSH) and your Gradus

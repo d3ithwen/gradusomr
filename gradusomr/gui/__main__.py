@@ -184,6 +184,7 @@ def project(name: str) -> dict[str, Any]:
         p["dir"] = dirs.get(p["n"])
         w = d / "pieces" / p["dir"] / "warnings.txt" if p["dir"] else None
         p["warnings"] = sum(1 for x in w.read_text(encoding="utf-8").splitlines() if x.strip()) if w and w.exists() else None
+        p["meters"] = col.meters_like(p["meter"])          # what it may be set to: bars as long as read
     pages = sorted(int(f.stem[1:]) for f in (d / "pages").glob("p*.jpg"))
     aspect = 0.75
     if pages:
@@ -427,7 +428,7 @@ def do_piece_save(a: dict[str, Any]) -> dict[str, Any]:
     busy(d.name)
     n = piece_no(a)
     saved = ed.save(d, plan, n, str(a.get("text") or ""))
-    return {**saved, "piece": ed.view(d, plan, n), "project": project(d.name)}
+    return {**saved, "piece": ed.view(d, load_plan(d), n), "project": project(d.name)}   # its meter may be new
 
 
 def do_review(a: dict[str, Any]) -> dict[str, Any]:
@@ -494,6 +495,18 @@ def do_voices(a: dict[str, Any]) -> dict[str, Any]:
     return {"changed": changed, "project": project(d.name)}
 
 
+def do_meter(a: dict[str, Any]) -> dict[str, Any]:
+    """The meter pieces open in, set by hand ("": as Lector read it)."""
+    d = folder(str(a.get("name") or ""))
+    busy(d.name)
+    try:
+        ns = [int(k) for k in a.get("pieces") or []]
+    except (TypeError, ValueError):
+        raise Refused("which pieces?") from None
+    changed = rv.set_meter(d, load_plan(d), ns, str(a.get("meter") or ""))
+    return {"changed": changed, "project": project(d.name)}
+
+
 def do_stop(a: dict[str, Any]) -> dict[str, Any]:
     if JOB is not None and JOB.running:
         JOB.proc.kill()
@@ -521,6 +534,7 @@ POSTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "/api/accounts": do_accounts, "/api/import": do_import, "/api/open": do_open, "/api/stop": do_stop,
     "/api/review": do_review, "/api/review/check": do_review_check, "/api/done": do_done, "/api/octave": do_octave,
     "/api/piece/check": do_piece_check, "/api/piece/save": do_piece_save, "/api/voices": do_voices,
+    "/api/meter": do_meter,
 }
 
 

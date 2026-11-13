@@ -326,6 +326,38 @@ def test_voices_renamed_take_their_marks_and_octave_along_and_go_to_the_pieces_t
     assert rv.name_voices(tmp_path, swapped, 2, ["Superius", "B"]) == []        # nothing to rename
 
 
+
+def test_a_piece_opens_in_the_meter_set_and_its_marks_and_done_stay(tmp_path) -> None:
+    plan = _print(tmp_path)
+    plan["pieces"][0]["meter"], plan["pieces"][0]["last"] = "4/4", "1.2"
+    plan["pieces"].append({**plan["pieces"][0], "n": 2, "title": "Beta", "first": "2.1", "last": "2.1", "meter": "2/1"})
+    rv.mark(tmp_path, plan, "1.1", "accept", _block(tmp_path, plan, "1.1"))
+    rv.mark_piece(tmp_path, plan, 1, True)
+
+    def plan_now() -> dict[str, Any]:
+        return json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+
+    assert rv.set_meter(tmp_path, plan, [1], "2/2") == [1]
+    now = plan_now()
+    assert (now["pieces"][0]["meter"], now["pieces"][0]["meter_set"]) == ("4/4", "2/2")
+    piece = rv.pieces_of(tmp_path, now)[0]
+    assert "\nmeter: 2/2\n" in piece["text"] and "meter: 4/4" not in piece["text"]
+    assert rv.apply(piece["text"], piece["ids"], [], rv.load(tmp_path))[2]["stale"] == []
+    assert rv.done(tmp_path, now) == {1}
+    assert rv.set_meter(tmp_path, now, [1], "2/2") == []                       # as it is
+    # checked for every piece before anything is kept
+    with pytest.raises(ValueError, match="piece 2: 2/2 has 4 quarters to the bar, but this piece's bars hold 8"):
+        rv.set_meter(tmp_path, now, [1, 2], "2/2")
+    with pytest.raises(ValueError, match="piece 1: C has 8 quarters"):
+        rv.set_meter(tmp_path, now, [2, 1], "C")
+    assert plan_now()["pieces"][1].get("meter_set", "") == ""
+    assert rv.set_meter(tmp_path, now, [2], "c|") == [2] and plan_now()["pieces"][1]["meter_set"] == "C|"
+    # the meter read, or none: as read
+    assert rv.set_meter(tmp_path, plan_now(), [1], "4/4") == [1] and plan_now()["pieces"][0]["meter_set"] == ""
+    assert rv.set_meter(tmp_path, plan_now(), [2], "") == [2] and plan_now()["pieces"][1]["meter_set"] == ""
+    with pytest.raises(ValueError, match="no piece 7"):
+        rv.set_meter(tmp_path, plan_now(), [7], "2/2")
+
 TINY_MEI = """<?xml version="1.0" encoding="UTF-8"?>
 <mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="4.0.1"><music><body><mdiv><score>
 <scoreDef><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef>

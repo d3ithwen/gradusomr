@@ -202,6 +202,17 @@ def test_every_build_is_kept_with_its_text2music_and_mei(tmp_path) -> None:
     spec = json.loads((tmp_path / "import" / "collection.json").read_text(encoding="utf-8"))
     assert [p["file"] for p in spec["pieces"]] == ["01-alpha.mei", "02-beta.mei"]
     assert spec["description"].endswith("(0 of 4 systems corrected).")
+    # retitled since, and parts of a work with the piece after it: the same file, the work said
+    saved = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert [p.get("file") for p in saved["pieces"]] == ["01-alpha", "02-beta", None]
+    saved = edit(saved, {"pieces": [{"n": 2, "title": "Beta, prima pars", "work": "Beta"}, {"n": 3, "work": "Beta"},
+                                    {"n": 3, "include": True}]})
+    (tmp_path / "plan.json").write_text(json.dumps(saved), encoding="utf-8")
+    build(tmp_path)
+    spec = json.loads((tmp_path / "import" / "collection.json").read_text(encoding="utf-8"))
+    assert [(p["file"], p["title"], p.get("work")) for p in spec["pieces"]] == [
+        ("01-alpha.mei", "Alpha", None), ("02-beta.mei", "Beta, prima pars", {"key": "beta", "title": "Beta"}),
+        ("03-gamma.mei", "Gamma", {"key": "beta", "title": "Beta"})]
 
 
 # --- a modern edition of a scanned print: incipits, parts, lost staves ---------------------------
@@ -387,3 +398,73 @@ def test_voices_renamed_their_lines_only_and_two_names_can_swap() -> None:
     assert "Bassus: r/1 | r/1 |" in out and "Cantus: d3/2 f3 | g3/1 |" in out and "> Ky- ri- e _" in out
     assert out.splitlines()[:4] == WORK.splitlines()[:4]          # the header as it was
     assert rename_voices(WORK, {"Cantus": "Dessus"}).count("Dessus:") == 2
+
+
+def test_a_meter_set_by_hand_keeps_the_bars_as_long_as_they_were_read() -> None:
+    import pytest
+
+    from gradusomr.collection import meter_name, meter_quarters, meters_like, set_meter
+
+    assert meter_quarters("3/2") == 6 and meter_quarters("C|") == 8 and meter_quarters("o.") == 18
+    assert meter_quarters("3/3") is None and meter_quarters("4/4/4") is None and meter_quarters("") is None
+    assert meters_like("2/1") == ["2/1", "4/2", "8/4", "C", "C|"] and meters_like("4/4") == ["4/4", "2/2"]
+    assert meter_name(" c| ", "2/1") == "C|" and meter_name("4 / 2", "2/1") == "4/2"
+    with pytest.raises(ValueError, match=r"C\| has 8 quarters to the bar \(in text2music C\| is a mensuration sign, "
+                                         r"a bar of 2/1\), but this piece's bars hold 4 quarters, as 4/4 does: "
+                                         r"another length would move every barline. These fit: 4/4, 2/2"):
+        meter_name("C|", "4/4")
+    with pytest.raises(ValueError, match="a meter is a time signature such as 4/4"):
+        meter_name("common", "4/4")
+    assert set_meter(WORK, "2/2") == WORK.replace("meter: 4/4", "meter: 2/2")
+    assert set_meter(WORK, "3/2") == WORK and set_meter(WORK, "") == WORK    # another length (read again): as read
+
+
+def test_recut_keeps_the_meter_set_by_hand_where_it_still_fits(tmp_path) -> None:
+    from gradusomr.collection import recut
+
+    plan = _plan_dir(tmp_path)
+    plan["pieces"][0]["meter_set"] = "2/2"
+    plan["pieces"][1]["meter_set"] = "3/2"           # read again in 4/4 since: it no longer fits
+    cut = recut(tmp_path, plan, ["1.1", "2.1", "3.1"])
+    assert [(p["meter"], p["meter_set"]) for p in cut["pieces"]] == [("4/4", "2/2"), ("4/4", "3/2"), ("4/4", "")]
+    assert any("does not fit the bars read" in x for x in cut["pieces"][1]["notes"])
+    assert not any("does not fit" in x for x in cut["pieces"][0]["notes"])
+
+
+def test_parts_with_other_voices_are_a_work_of_their_own(tmp_path) -> None:
+    from gradusomr.collection import edit, pagemap_md, recut, works_of
+
+    plan = edit(_plan_dir(tmp_path), {"pieces": [{"n": 2, "work": " Beta  "}, {"n": 3, "work": "Beta"}]})
+    assert works_of(plan) == {"Beta": [2, 3]} and plan["pieces"][0].get("work", "") == ""
+    assert "- Beta: pieces 2, 3" in pagemap_md(plan)
+    plan = edit(plan, {"pieces": [{"n": 2, "work": "Beta, a work"}, {"n": 3, "work": "Beta, a work"}]})
+    assert works_of(plan) == {"Beta, a work": [2, 3]}
+    assert works_of(edit(plan, {"pieces": [{"n": 3, "work": ""}]})) == {}         # a work of one part is none
+    # a re-cut keeps it where its parts still start; a part joined to a piece leaves it
+    assert works_of(recut(tmp_path, plan, ["1.1", "2.1", "2.2", "3.1"])) == {"Beta, a work": [2, 4]}
+    joined = recut(tmp_path, plan, ["1.1", "3.1"])
+    assert works_of(joined) == {} and [p["work"] for p in joined["pieces"]] == ["", ""]
+
+
+def test_a_piece_keeps_the_name_it_went_to_gradus_under(tmp_path) -> None:
+    import json
+
+    from gradusomr.collection import import_names
+
+    plan = _plan_dir(tmp_path)
+    # a build before names were kept imported piece 1 under its title then
+    old = tmp_path / "builds" / "2026-01-01_000000"
+    old.mkdir(parents=True)
+    (old / "build.json").write_text(json.dumps({"imported_files": ["01-old-alpha.mei", "02-beta.mei"]}), encoding="utf-8")
+    (old / "plan.json").write_text(json.dumps({"pieces": [{"n": 1, "first": "1.1"}, {"n": 2, "first": "1.2"}]}),
+                                   encoding="utf-8")
+    names, named = import_names(tmp_path, plan, {1, 2})
+    assert names == {1: "01-old-alpha", 2: "02-beta", 3: "03-gamma"} and named
+    assert [p.get("file") for p in plan["pieces"]] == ["01-old-alpha", "02-beta", None]   # 3 is not imported yet
+    assert import_names(tmp_path, plan, {1, 2}) == (names, False)
+    # kept whatever the title or number since; a new name never takes one kept
+    plan["pieces"][1]["title"] = "Beta, new title"
+    plan["pieces"][2]["n"], plan["pieces"][2]["title"] = 2, "Beta"
+    plan["pieces"][1]["n"] = 3
+    names, _ = import_names(tmp_path, plan, set())
+    assert names == {1: "01-old-alpha", 3: "02-beta", 2: "02-beta-2"}
