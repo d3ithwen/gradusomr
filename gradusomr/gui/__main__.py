@@ -579,6 +579,9 @@ class App(BaseHTTPRequestHandler):
                 return self._send(200, get_original(q), "image/png", "max-age=3600")   # ?v= the plan's version
             if u.path == "/api/piece":
                 return self._json(get_piece(q))
+            if u.path == "/api/syntax":
+                use_gradus()
+                return self._json(ed.syntax())
             if u.path == "/api/page":
                 return self._send(200, get_page(q), "image/jpeg", "max-age=3600")
             if u.path.startswith("/files/"):

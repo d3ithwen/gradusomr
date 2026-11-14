@@ -388,3 +388,15 @@ def test_a_toolkit_made_in_a_request_thread_finds_its_fonts() -> None:
     assert pages == [1, 1]
     with pytest.raises(ValueError, match="Verovio could not engrave it"):
         rv.load_mei(rv.toolkit({}), "<mei")
+
+
+def test_an_elision_gets_verovios_narrow_tie() -> None:
+    """`do_e`, two syllables on one note: the narrow tie (U+E550), not the regular one, which
+    spread the notes around it a third more."""
+    pytest.importorskip("verovio")
+    mei = TINY_MEI.replace('dur="1"/>', 'dur="1"><verse n="1"><syl>do_e</syl></verse></note>')
+    tk = rv.toolkit({"svgHtml5": True})
+    rv.load_mei(tk, mei)
+    svg = str(tk.renderToSVG(1))
+    assert "\ue550" in svg and "\ue551" not in svg
+    assert "\ue550" in rv.svg(mei, 1, 1)                 # the review's transcript

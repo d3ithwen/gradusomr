@@ -250,6 +250,22 @@ pre.text { font: 12px/1.55 var(--mono); background: var(--panel); border: 1px so
 .vn-also .m { color: var(--muted); font-size: 12px; }
 .vn-err { color: var(--bad); font-size: 13px; min-height: 1.2em; margin-top: 8px; }
 td button.voices { text-align: left; font-size: 12px; line-height: 1.35; }
+/* the syntax panel: beside the editor or the review, not over them (you go on typing) */
+#syntax { position: fixed; top: 52px; right: 12px; bottom: 12px; width: min(470px, calc(100vw - 24px)); z-index: 9; display: none; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 32px rgba(0, 0, 0, .28); }
+#syntax.on { display: flex; }
+#syntax .sx-head { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#syntax .sx-head h3 { margin: 0; font-size: 14px; flex: 1; }
+#syntax .sx-head input { flex: 1 1 100%; }
+#syntax .sx-body { overflow: auto; padding: 4px 12px 14px; font-size: 13px; }
+#syntax h4 { margin: 14px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+#syntax dl { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 5px 12px; margin: 0; }
+#syntax dt { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; color: var(--accent); }
+#syntax dd { margin: 0; line-height: 1.4; }
+#syntax .sx-full p { line-height: 1.45; margin: 0 0 9px; }
+#syntax .sx-full pre { font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.4; margin: 0 0 9px; padding: 6px 8px; overflow-x: auto;
+  background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 6px; }
+#syntax mark { background: color-mix(in srgb, var(--warn) 30%, transparent); color: inherit; }
 tr.work-head td { background: color-mix(in srgb, var(--accent) 8%, transparent); border-top: 2px solid var(--accent); padding-top: 6px; padding-bottom: 6px; }
 tr.work-head .k { font-size: 12px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
 tr.work-head .grow { flex: 1; }
@@ -312,6 +328,7 @@ td button.meter-set.hand { font-weight: 600; }
 <div id="lightbox"></div>
 <div id="review" role="dialog" aria-label="Review"></div>
 <div id="editor" role="dialog" aria-label="Edit a piece"></div>
+<aside id="syntax" aria-label="The text2music syntax"></aside>
 <div id="dialog" role="dialog" aria-modal="true" aria-label="The voices' names"></div>
 
 <script>
@@ -791,6 +808,7 @@ async function openReview(piece) {
 
 function closeReview() {
   $('#review').classList.remove('on'); document.body.style.overflow = '';
+  toggleSyntax(false);
   R.edit = null;
   if (S.current) openProject(S.current, true);
 }
@@ -844,6 +862,7 @@ function renderReview() {
     el('div', { class: 'seg', id: 'rvLayout', role: 'group', 'aria-label': 'The print and the transcript', title: 'L switches' }, LAYOUTS.map(([side, label, tip]) =>
       el('button', { class: R.side === side ? 'on' : '', 'data-side': side ? 'side' : 'stacked', title: tip + ' (L)',
         onclick: e => { e.currentTarget.blur(); rvSetSide(side); }, text: label }))),
+    el('button', { onclick: () => toggleSyntax(), title: 'What the text takes: the work file and text2music' }, 'Syntax', el('kbd', { text: 'F1' })),
     el('button', { onclick: closeReview }, 'Close', el('kbd', { text: 'Esc' })));
   $('#review').replaceChildren(top, readyBar || '', el('div', { class: 'rv-body' }, rvListPane(), el('div', { class: 'rv-main' }, rvMainPane())));
   const on = $('#review .rv-item.on');
@@ -911,7 +930,7 @@ function rvMainPane() {
         el('button', { class: 'primary', onclick: rvSave }, 'Save the correction', el('kbd', { text: 'Ctrl+Enter' })),
         el('button', { onclick: () => { $('#rvText').value = s.read; rvPreview(); }, text: 'Back to the read' }),
         el('button', { onclick: () => { R.edit = null; renderReview(); } }, 'Cancel', el('kbd', { text: 'Esc' })),
-        el('span', { class: 'note', text: 'The work file’s lines: one per voice, its lyrics below after >. Bars end with |.' })));
+        el('span', { class: 'note', text: 'The work file’s lines: one per voice, its lyrics below after >. Bars end with |. F1: the syntax.' })));
   }
   const acts = el('div', { class: 'acts' },
     s.status === 'corrected' ? null : el('button', { class: 'primary', onclick: rvAccept }, s.status === 'accepted' ? 'Accepted' : 'Accept', el('kbd', { text: 'A' })),
@@ -1214,6 +1233,7 @@ function closeEditor(force) {
   $('#editor').classList.remove('on');
   $('#editor').replaceChildren();
   Object.assign(ED, { n: null, v: null, idx: null, sel: null, spot: null, error: null });
+  if (!$('#review').classList.contains('on')) toggleSyntax(false);
   if ($('#review').classList.contains('on')) {          // opened from the review: show its marks as they are now
     act(async () => { R.q = await api('/api/review?name=' + encodeURIComponent(S.current)); R.svg = {}; R.edit = null; renderReview(); });
   } else {
@@ -1259,6 +1279,7 @@ function edRender() {
     piece.done ? el('span', { class: 'badge accepted', text: 'piece done' }) : null,
     el('span', { class: 'spacer' }),
     el('span', { class: 'note', id: 'edState' }),
+    el('button', { onclick: () => toggleSyntax(), title: 'What the text takes: the work file and text2music' }, 'Syntax', el('kbd', { text: 'F1' })),
     el('button', { onclick: edVoices, title: 'Name the voices of this piece (and of others)' }, 'Voices'),
     el('button', { onclick: edMeter, title: 'The meter the piece opens in (a change further on: a meter: token before the bar)' }, 'Meter'),
     el('button', { class: 'primary', id: 'edSaveBtn', onclick: edSave, title: 'Keep the changed systems as corrections: the next build writes them in' }, 'Save', el('kbd', { text: 'Ctrl+S' })),
@@ -1854,6 +1875,115 @@ function openMeter(n, after) {
   input.focus(); input.select();
 }
 $('#dialog').addEventListener('mousedown', e => { if (e.target.id === 'dialog') closeDialog(); });
+
+// --- the syntax: what a work file takes, beside the editor and the review -----------
+// The quick reference is the notation a transcription uses. The full one is text2music's
+// own documentation and the work file's, read from the Gradus checkout, so it is current.
+const SX_FICTA = ' The note stays as printed; the transcript engraves the ficta small above it, and the build sends it to Gradus, which engraves it there too and hears it.';
+const SYNTAX = [
+  ['The piece', [
+    ['## 3 (bars 12-17)', 'One printed system: every voice of it, top staff first. A piece keeps as many as the print has.'],
+    ['Superius: c5/2 d5 | e5/1 |', 'A voice line: its name, a colon, its notes. Every bar ends with | (or ||, :|).'],
+    ['> Ky- ri- e _ e- lei- son', 'Its lyrics, under the voice line: one per note (holds and rests take none). A trailing - goes on with the word, _ holds the syllable on (a melisma), * leaves a note without text. A second > line is verse 2.'],
+    ['    d5 e5 |', 'A line indented deeper goes on with the line above.'],
+    ['// …', 'A comment, to the end of the line.'],
+  ]],
+  ['Notes and rests', [
+    ['c4  f#5  bb3  en4', 'Letter, accidental (# b n, ## or x, bb), octave: c4 is middle C, b3 just below it. An accidental is that note’s only: none carries through the bar, so write it on every note it holds for.'],
+    ['/1 /2 /4 /8 /16', 'The value: whole, half, quarter … It holds for the notes after it until another is written.'],
+    ['/0  /00', 'A breve, a longa.'],
+    ['/4.  /2t', 'Dotted (two dots: /4..); a triplet value, three in the time of two.'],
+    ['r/2', 'A rest.'],
+    ['c4/2 -', 'A hold: the note before sounds on for one more value, tied (over a barline too).'],
+    ['[c4 e4 g4]/4', 'A chord in one voice, low to high.'],
+    ['f(#)4  b(b)4  bb(n)4', 'Ficta: the editorial accidental an edition prints above the staff, in brackets after the letter (after the note’s own accidental, if it has one).' + SX_FICTA],
+    ["g4/2^  c5'  e5>  d5_  a4~", 'Marks after the note: fermata, staccato, accent, tenuto, trill.'],
+    ['(c4 d4 e4)', 'A slur over the notes.'],
+    ['"tasto solo" c3/1', 'A text above the note.'],
+    ['c3/2{6}  g2/1{6/4}  d3{#}  g2/1{7 6}', 'Figures under a bass note: stacked top to bottom with /, in succession with a space.'],
+    ['!p  !f  !<  !>  !!', 'Dynamics before a note; a hairpin runs to the next dynamic, !! ends one.'],
+  ]],
+  ['At a barline, in one voice for all', [
+    ['meter:3/2  3/2', 'A meter change from this bar: a time signature, alone or after meter:.'],
+    ['meter:C|  meter:O', 'A mensuration sign from this bar, only after meter: (a bare C| is no change). O, O|, C. are bars of 3/1, C and C| of 2/1, O. of 9/2. Gradus’s bar check does not follow a sign’s bars yet, so it may call them too long: the engraving is right.'],
+    ['key:F  key:d  signature:1f', 'A key or a key signature from this bar.'],
+    ['clef:F4', 'This voice’s clef from this bar (G2, G2v, C1–C4, F3, F4).'],
+    ['||  |:  :|  :|:', 'A double bar; repeat signs.'],
+    ['|: c4/1 | 1. d4/1 :| 2. e4/1 ||', 'First and second endings: 1. and 2. after the barline, with a space.'],
+    ['fine', 'Fine over the barline.'],
+  ]],
+  ['The header (from the plan)', [
+    ['meter: 4/4', 'The meter the piece opens in: the one header line the editor saves (bars as long as the ones read).'],
+    ['clefs: G2 G2v F4', 'Each voice’s clef, in order (a voice sung an octave lower: the review’s Clefs).'],
+    ['signature: 1f', 'The key signature: 1f one flat, 2s two sharps.'],
+    ['title:  staves: voices', 'The piece’s title (Pieces table) and one staff per voice.'],
+  ]],
+];
+const SX = { tab: 'quick', full: null, q: '', back: null };
+function syntaxOpen() { return $('#syntax').classList.contains('on'); }
+function toggleSyntax(open = !syntaxOpen()) {
+  const box = $('#syntax');
+  if (!open) {
+    if (!syntaxOpen()) return;
+    box.classList.remove('on');
+    if (SX.back && document.contains(SX.back)) SX.back.focus();
+    SX.back = null;
+    return;
+  }
+  SX.back = document.activeElement;
+  box.classList.add('on');
+  renderSyntax();
+}
+function renderSyntax() {
+  const search = el('input', { type: 'search', id: 'sxSearch', placeholder: 'Find: ficta, hold, lyrics, meter …', value: SX.q, 'aria-label': 'Find in the syntax',
+    oninput: e => { SX.q = e.target.value; sxShow(); } });
+  const tabs = el('div', { class: 'seg', role: 'group', 'aria-label': 'Which reference' }, [['quick', 'Work file'], ['full', 'text2music in full']].map(([t, label]) =>
+    el('button', { class: SX.tab === t ? 'on' : '', onclick: () => { SX.tab = t; renderSyntax(); }, text: label })));
+  $('#syntax').replaceChildren(el('div', { class: 'sx-head' }, el('h3', { text: 'Syntax' }), tabs,
+    el('button', { onclick: () => toggleSyntax(false), title: 'Close (Esc or F1)', 'aria-label': 'Close the syntax' }, '✕'), search),
+    el('div', { class: 'sx-body', id: 'sxBody' }));
+  search.focus(); search.select();
+  sxShow();
+}
+function sxMark(text, q) {                    // the text, `q` marked wherever it stands
+  if (!q) return [text];
+  const out = [], low = text.toLowerCase(), ql = q.toLowerCase();
+  let i = 0, j;
+  while ((j = low.indexOf(ql, i)) >= 0) { out.push(text.slice(i, j), el('mark', { text: text.slice(j, j + q.length) })); i = j + q.length; }
+  out.push(text.slice(i));
+  return out;
+}
+async function sxShow() {
+  const body = $('#sxBody');
+  if (!body) return;
+  const q = SX.q.trim(), has = t => !q || t.toLowerCase().includes(q.toLowerCase());
+  if (SX.tab === 'quick') {
+    const parts = SYNTAX.flatMap(([head, rows]) => {
+      const shown = rows.filter(([a, b]) => has(a) || has(b) || has(head));
+      return shown.length ? [el('h4', { text: head }), el('dl', {}, shown.flatMap(([a, b]) => [el('dt', {}, sxMark(a, q)), el('dd', {}, sxMark(b, q))]))] : [];
+    });
+    body.replaceChildren(...(parts.length ? parts : [el('p', { class: 'note', text: `Nothing on “${q}” here: try text2music in full.` })]));
+    return;
+  }
+  if (!SX.full) {
+    body.replaceChildren(el('p', { class: 'note', text: 'Reading it from the Gradus checkout…' }));
+    try { SX.full = await api('/api/syntax'); } catch (e) { body.replaceChildren(el('p', { class: 'note warn', text: e.message })); return; }
+    if (SX.tab !== 'full' || !$('#sxBody')) return;
+  }
+  // a docstring's paragraphs: an example (every line indented) as it stands, prose reflowed to the panel
+  const paras = t => t.split(/\n\s*\n|\n(?=\* )/).map(x => x.replace(/^\s*\n|\n?^-{3,}$/gm, '')).filter(x => x.trim())
+    .map(x => x.split('\n').every(l => !l.trim() || /^ {4}/.test(l)) ? { code: true, text: x } : { code: false, text: x.trim().replace(/\s*\n\s*/g, ' ') });
+  const blocks = [['The work file (scripts/omr/work.py)', SX.full.work], ['text2music (app/music/text2music.py)', SX.full.text2music]].flatMap(([head, t]) => {
+    const ps = paras(t).filter(x => has(x.text));
+    return ps.length ? [el('h4', { text: head }), el('div', { class: 'sx-full' }, ps.map(x => el(x.code ? 'pre' : 'p', {}, sxMark(x.text, q))))] : [];
+  });
+  $('#sxBody').replaceChildren(...(blocks.length ? blocks : [el('p', { class: 'note', text: `Nothing on “${q}”.` })]));
+}
+// F1 opens and closes it anywhere; Esc closes it before it closes the editor or the review
+document.addEventListener('keydown', e => {
+  if (e.key === 'F1') { e.preventDefault(); e.stopPropagation(); toggleSyntax(); }
+  else if (e.key === 'Escape' && syntaxOpen() && !dialogOpen()) { e.preventDefault(); e.stopPropagation(); toggleSyntax(false); }
+}, true);
 
 // --- the job drawer -----------------------------------------------------------
 function openDrawer(open) {

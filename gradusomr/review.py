@@ -600,9 +600,11 @@ _RENDER = threading.Lock()
 
 
 def mei_of(text: str) -> str:
-    """A work file compiled to MEI by Gradus (ficta left out), kept by content."""
+    """A work file compiled to MEI by Gradus, kept by content: each note as
+    printed, its ficta marked above it (`ficta.mark`)."""
     import tempfile  # noqa: PLC0415
 
+    from gradusomr import ficta  # noqa: PLC0415
     from scripts.omr import compare as cmp  # noqa: PLC0415
 
     key = hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -610,7 +612,7 @@ def mei_of(text: str) -> str:
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "work.txt"
             f.write_text(text, encoding="utf-8")
-            mei = cmp.mei_of(f, keep_ficta=False)
+            mei = ficta.mark(text, cmp.mei_of(f, keep_ficta=False))
         if len(_MEI) > 40:
             _MEI.clear()
         _MEI[key] = mei
@@ -619,6 +621,7 @@ def mei_of(text: str) -> str:
 
 _TK: list[Any] = []       # one Verovio toolkit, used under the lock: toolkits made and dropped
                           # in several threads at once engrave nothing
+ELISION = {"lyricElision": "narrow"}   # the tie of `do_e`: Verovio's narrowest
 
 
 def toolkit(options: dict[str, Any]) -> Any:
@@ -627,14 +630,17 @@ def toolkit(options: dict[str, Any]) -> Any:
     request in a thread of its own: a toolkit made in another thread found no
     fonts and engraved nothing (the review's transcript stayed blank once the
     editor had engraved first). So the path is set in the thread that makes
-    the toolkit; made, it engraves in any thread."""
+    the toolkit; made, it engraves in any thread.
+
+    An elision (`do_e`, two syllables on one note) gets Verovio's narrow tie,
+    which spreads the notes around it a third less than its regular one."""
     from importlib.resources import files  # noqa: PLC0415
 
     import verovio  # noqa: PLC0415
 
     verovio.setDefaultResourcePath(str(files("verovio") / "data"))
     tk = verovio.toolkit()
-    tk.setOptions(options)
+    tk.setOptions({**ELISION, **options})
     return tk
 
 

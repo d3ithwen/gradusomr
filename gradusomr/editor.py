@@ -430,3 +430,15 @@ def _meter(header: str) -> str | None:
 def _but_meter(header: str) -> list[str]:
     """A header's lines but its meter, as compared."""
     return [x.strip() for x in header.strip().splitlines() if not re.match(r"\s*meter\s*:", x)]
+
+
+def syntax() -> dict[str, str]:
+    """The notation as the Gradus checkout documents it, for the editor's and
+    the review's syntax panel: text2music's own ("The notation" on) and the
+    work file's additions (its blocks, the ficta)."""
+    from app.music import text2music  # noqa: PLC0415
+    from scripts.omr import work as wk  # noqa: PLC0415
+
+    doc = text2music.__doc__ or ""
+    at = doc.find("The notation")
+    return {"text2music": (doc[at:] if at >= 0 else doc).strip(), "work": (wk.__doc__ or "").strip()}

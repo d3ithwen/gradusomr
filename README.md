@@ -164,8 +164,27 @@ http://127.0.0.1:8770 that runs the same steps:
   you tick them. It is kept in `plan.json` (`meter_set`; `meter` is what
   Lector read). The review marks stay applied and a piece done stays done;
   build again to carry it into Gradus. A change further on is a token before
-  its bar in one voice line (`meter:3/2`, or `3/2`, `C|`), in the editor or a
-  correction.
+  its bar in one voice line, in the editor or a correction: `meter:3/2` (or
+  `3/2` alone), and a mensuration sign only as `meter:C|` (a bare `C|` is no
+  change). Gradus's bar check does not follow a sign's bars yet, so it may
+  call them too long; the engraving is right.
+- **The syntax** (F1, or "Syntax" in the editor and the review): a panel
+  beside the text, not over it, so you go on typing. "Work file" is a quick
+  reference of what a transcription takes (notes, values, holds, chords,
+  ficta, lyrics, marks, figures, what stands at a barline, the header), each
+  example checked against Gradus; "text2music in full" is text2music's own
+  documentation and the work file's, read from the Gradus checkout. Find
+  filters both. Esc closes it before it closes the editor or the review.
+- **Ficta**: an edition's editorial accidental, printed above the staff, is
+  written in brackets after the note's letter (and after its own accidental,
+  if it has one): `f(#)4`, `b(b)4`, `bb(n)4`. Lector reads it so, and you can
+  add or correct one in the editor or a correction. The note stays as
+  printed; the ficta is marked on it in the MEI the way CRIM's editions write
+  one (`<supplied reason="edit"><accid … func="edit" place="above"/>`,
+  `gradusomr/ficta.py`), so the transcript engraves it small above the note
+  and the build sends it to Gradus, which engraves it there and hears it
+  (across a tie, too). A piece imported before its ficta were carried gets
+  them when it is imported again ("refreshed").
 - **Review against the print** (or press R): one system at a time, the
   print as Lector read it beside the transcript as Verovio engraves it
   ("Side by side" / "Stacked" in the header, or L, puts one above the other;
@@ -262,6 +281,7 @@ page answers only on 127.0.0.1 and only to itself.
 | `gradusomr/collection.py` | a whole print: pieces proposed (page map), read, built for import as one collection |
 | `gradusomr/review.py` | proofreading system by system: flags, the original of each system, marks written into builds |
 | `gradusomr/editor.py` | a whole piece: its work file linked note by note to its engraving and to the print; saved as review corrections |
+| `gradusomr/ficta.py` | the work file's ficta (`f(#)4`) marked above their notes in the compiled MEI, for the transcript and the build |
 | `gradusomr/gui/` | the local GUI over `collection` (standard-library server + one page) |
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` (piano: `notematch`) |
 | `gradusomr/notematch.py` | piano scoring: every note by its offset in the bar and pitch, measures aligned |

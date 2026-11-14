@@ -183,3 +183,10 @@ def test_the_view_links_every_note_of_the_piece_to_its_engraving(tmp_path) -> No
     assert bad["error"] and "qq4/1" in bad["error"] and bad["svg"] == [] and bad["mei"] == ""
     with pytest.raises(ValueError, match="the piece has 3 systems"):
         ed.view(tmp_path, plan, 1, v["text"].split("## 3")[0])
+
+
+def test_the_syntax_panel_reads_the_notation_from_the_gradus_checkout() -> None:
+    _gradus()
+    s = ed.syntax()
+    assert s["text2music"].startswith("The notation") and "MENSURATION SIGNS" in s["text2music"]
+    assert "EDITORIAL accidental" in s["work"] and "f(#)4" in s["work"]

@@ -1292,7 +1292,7 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
     build folder of its own that no later run touches:
 
         builds/<date>_<time>/text2music/NN-title.txt   the work file, as read
-                             mei/NN-title.mei          compiled (ficta left out)
+                             mei/NN-title.mei          compiled, its ficta marked (ficta.mark)
                              warnings/NN-title.txt     the decoder's, for proofreading
                              build.json                what was built, from what
                              plan.json, collection.json
@@ -1304,7 +1304,7 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
     import shutil  # noqa: PLC0415
     from datetime import datetime  # noqa: PLC0415
 
-    from gradusomr import review  # noqa: PLC0415
+    from gradusomr import ficta, review  # noqa: PLC0415
 
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
     works = write_works(out, plan)
@@ -1343,7 +1343,7 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
                                "reviewed": info["accepted"] + info["corrected"], "corrected": info["corrected"]}
         record.append(row)
         try:
-            mei = cmp.mei_of(work, keep_ficta=False)
+            mei = ficta.mark(work.read_text(encoding="utf-8"), cmp.mei_of(work, keep_ficta=False))
         except Exception as exc:  # noqa: BLE001 -- one piece must not stop the rest
             row["error"] = str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__
             print(f"{p['n']:2d} {p['title']}: text2music kept; does not compile -- {row['error'][:160]}")
