@@ -400,3 +400,15 @@ def test_an_elision_gets_verovios_narrow_tie() -> None:
     svg = str(tk.renderToSVG(1))
     assert "\ue550" in svg and "\ue551" not in svg
     assert "\ue550" in rv.svg(mei, 1, 1)                 # the review's transcript
+
+
+def test_a_mark_made_on_a_read_with_the_wide_elision_tie_still_applies(tmp_path) -> None:
+    """Until 2026-11-17 the decoder joined two syllables on one note with the tie character,
+    which sets twice as wide as `_`; a read has `_` now, and so has every mark made before."""
+    tie = chr(0x203F)
+    old = f"S: c4/1 |\n> do{tie}e"
+    marks = {"1.1": {"status": "corrected", "read": old, "text": old.replace("c4", "d4")}}
+    (tmp_path / rv.REVIEW).write_text(json.dumps({"systems": marks}, ensure_ascii=False), encoding="utf-8")
+    assert rv.load(tmp_path)["1.1"] == {"status": "corrected", "read": "S: c4/1 |\n> do_e", "text": "S: d4/1 |\n> do_e"}
+    text, _, info = rv.apply("title: x\n\n## 1 (bars 1-1)\nS: c4/1 |\n> do_e\n", ["1.1"], [], rv.load(tmp_path))
+    assert info["corrected"] == 1 and info["stale"] == [] and "S: d4/1 |\n> do_e" in text

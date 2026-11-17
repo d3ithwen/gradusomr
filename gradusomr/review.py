@@ -48,11 +48,19 @@ STATUSES = ("accepted", "corrected")
 
 # --- the marks -------------------------------------------------------------------
 def _data(out: Path) -> dict[str, Any]:
+    """review.json. A mark made while the decoder joined an elision with `‿`
+    (before 2026-11-17) reads `_` as the read does now, so it still applies."""
     try:
         data = json.loads((out / REVIEW).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    for m in (data.get("systems") or {}).values():
+        for key in ("read", "text") if isinstance(m, dict) else ():
+            if isinstance(m.get(key), str):
+                m[key] = m[key].replace("‿", "_")
+    return data
 
 
 def _write(out: Path, data: dict[str, Any]) -> None:

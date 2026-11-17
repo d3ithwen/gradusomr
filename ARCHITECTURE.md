@@ -489,8 +489,8 @@ A 45-page segment had taken minutes.
 Two decoder fixes came out of the first mass:
 - A bar of a breve's length that is read as one plain whole note is a breve,
   usually the final or a tied breve, and is no longer padded with a rest.
-- Two syllables under one note are kept as an elision (`e‿e`), not run
-  together.
+- Two syllables under one note are kept as an elision (`e_e`; written
+  `e‿e` until 2026-11-17, which set twice as wide), not run together.
 
 **Result.** The test print was the Donemus *Missa Amour au cueur* (Guyot de
 Châtelet), 70 pages, à 8 with sections à 6 and à 4 and an *Agnus Dei* à 12.

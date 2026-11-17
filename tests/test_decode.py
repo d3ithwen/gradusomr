@@ -193,9 +193,13 @@ def test_two_syllables_under_one_note_are_an_elision():
 
     toks = [["clef.G2", "key.0", "time.C", "n.4", "d.2", "ly", "c.ri", "ly.-", "n.4", "d.2",
              "ly", "c.e", "c. ", "c.e", "ly.-", "bar"]]
-    text = work_file([SystemRead(1, toks)], ["S"], "t", [])
-    lyr = text.splitlines()[text.splitlines().index(next(x for x in text.splitlines() if x.startswith("S:"))) + 1]
-    assert lyr == "> ri- e‿e-"
+    def lyrics(toks: list[list[str]]) -> str:
+        text = work_file([SystemRead(1, toks)], ["S"], "t", [])
+        return text.splitlines()[text.splitlines().index(next(x for x in text.splitlines() if x.startswith("S:"))) + 1]
+
+    assert lyrics(toks) == "> ri- e_e-"            # `_`, as text2music and Gradus read it
+    toks[0][11:14] = ["c.e", "c.‿", "c.e"]    # Lector's own tie (twice as wide): `_` too
+    assert lyrics(toks) == "> ri- e_e-"
 
 
 def test_a_barline_too_many_in_one_voice_is_dropped_not_an_empty_bar_given_to_the_others():

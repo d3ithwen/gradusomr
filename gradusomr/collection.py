@@ -489,7 +489,7 @@ def incipit(work_text: str, words: int = 6) -> str:
         if m.group(1) != voice:
             continue
         for tok in toks:
-            tok = tok.replace("‿", " ")
+            tok = tok.replace("‿", " ").replace("_", " ")     # an elision: two words
             if out and out[-1].endswith("-"):
                 out[-1] = out[-1][:-1] + tok
             else:

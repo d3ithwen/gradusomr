@@ -483,8 +483,9 @@ def _lyric(e: Event, st: VoiceState) -> str:
     if e.syl:
         st.any_syl = True
         # two syllables printed under one note (Kyri-e e-leison) are one
-        # token joined by text2music's elision mark
-        text = "‿".join(e.syl.split())
+        # token joined by `_`, the elision text2music and Gradus read; never
+        # by `‿`, which Lector may read and which sets twice as wide
+        text = "_".join(e.syl.replace("‿", " ").split())
         return text + ("-" if e.cont else "")
     return "_" if st.any_syl else "*"
 
