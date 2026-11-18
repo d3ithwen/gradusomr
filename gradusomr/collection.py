@@ -60,17 +60,23 @@ from typing import Any
 import numpy as np
 
 from gradusomr.decode import DEFAULT_VOICES, SystemRead, bar_count, parse_tokens, work_file
-from gradusomr.layout_fit import lines_at, systems_of
+from gradusomr.layout_fit import empty_slots, join_fragments, lines_at, pattern, systems_of, trimmed
 from gradusomr.paths import runs_dir, use_gradus
 
 MAX_VOICES = 8          # text2music's voice staves (`staves: voices`)
 SECTION_INDENT = 3.0    # spaces: a system starting this far right of the others is indented
 DEEP = 0.75             # of the deepest indent: a piece's first system (full voice names)
+JUSTIFIED = 3.0         # spaces: a system ending this near its page's rightmost end reaches the margin
+PAGE_SHORT = 0.04       # a page whose longest system is this much shorter than the print's has no full one
 PREFATORY = 3           # a lone staff above the systems of a print of at least this many staves: an incipit
 LINES_SEEN = 0.5        # `lines_at` score from which five lines are printed (a staff ~0.95, lyrics < 0.1)
+PUT_REACH = 1.5         # spaces a staff put back may lie from where it is looked for (`_put_back`)
+SMALL = 0.9             # a staff whose lines lie closer than this (of the system's usual) is printed small
+CONTINUO = "Continuo"   # the name of a figured bass whose realization is left out (REALIZATION)
 DISPLAY = 2.0           # spaces: a heading's text line this tall is display type (a number, a title)
 TEXT_ROW = 0.002        # share of a row inked by text
-LINE_ROW = 0.25         # ... and by a staff line
+LINE_ROW = 0.25         # ... and by a staff line,
+LINE_RUN = 4.0          # spaces: which runs on unbroken this far (a title's letters, under 2)
 HEAD_GAP = 3.0          # spaces above a staff that belong to it (notes above the lines), not to the heading
 PART = 0.5              # a start under a heading below this share of the print's usual title: a part
 CLEAN_GAIN = 1.2        # a scan is cleaned when its cleaned sample pages show this many times the staves
@@ -108,13 +114,15 @@ class Sys:
     page: int
     k: int                      # its place on the page, 1 = top
     staves: list[Any]           # Gradus Staff, page coordinates
-    groups: list[int]           # staves per connected group (a double choir: [4, 4])
+    groups: list[int]           # staves per group Gradus joins by its own test (a double choir: [4, 4])
     x0: float
     sp: float
     count: int = 0              # staves it has once a dropped one is put back
     incipit: bool = False       # below an incipit in the original notation (`find_systems`)
     heading: float = 0.0        # display type printed above it, in spaces (`heading`)
     extra: list[float] = field(default_factory=list)   # tops of the staves put back where their lines are seen
+    small: list[int] = field(default_factory=list)     # its staves printed small (1 = top): see REALIZATION
+    x1: float = 0.0             # where its staves end; 0: not known (a system from the plan)
 
     @property
     def id(self) -> str:
@@ -163,6 +171,7 @@ def find_systems(lay: Any, pr: Print, log: list[str] | None = None
     empty: list[int] = []
     images: dict[int, Any] = {}
     found: list[tuple[int, np.ndarray, list[list[Any]]]] = []
+    raw: dict[int, dict[float, Any]] = {}     # page -> {top: Gradus's staff}, for the choirs (`Sys.groups`)
     sources, pages, to_print = pr.load_args(pr.pages)
     for loaded, img in lay.load_pages(sources, pages, lay.DPI):
         page_no = to_print[loaded]
@@ -172,9 +181,23 @@ def find_systems(lay: Any, pr: Print, log: list[str] | None = None
         if not staves:
             empty.append(page_no)
             continue
-        found.append((page_no, ink, systems_of(lay, ink, staves)))
+        raw[page_no] = {s.top: s for s in staves}
+        found.append((page_no, ink, systems_of(lay, ink, trimmed(lay, ink, staves))))
     sizes = [len(g) for _, _, gs in found for g in gs]
     usual = max(set(sizes), key=sizes.count) if sizes else 0
+    offs: list[float] = []
+    if usual > 1 and any(len(g) < usual for _, _, gs in found for g in gs):
+        fit = pattern(lay, [(ink, [s for g in gs for s in g]) for _, ink, gs in found], usual)
+        if fit:
+            offs = fit[1]
+            joined = [(page_no, ink, join_fragments(gs, usual, fit[1])) for page_no, ink, gs in found]
+            pieces = sum(len(gs) for _, _, gs in found) - sum(len(gs) for _, _, gs in joined)
+            if pieces:
+                log.append(f"{pieces} systems split where their staves do not connect (a scan's broken system "
+                           f"line) joined again by the {usual}-staff pattern")
+            found = joined
+            sizes = [len(g) for _, _, gs in found for g in gs]
+            usual = max(set(sizes), key=sizes.count)
     systems: list[Sys] = []
     inks: dict[int, np.ndarray] = {}
     for page_no, ink, groups in found:
@@ -186,34 +209,67 @@ def find_systems(lay: Any, pr: Print, log: list[str] | None = None
                 above = True
                 continue
             k += 1
-            s = Sys(page_no, k, g, [len(x) for x in lay.group_systems(ink, g, None)],
-                    float(np.median([t.x0 for t in g])), float(np.median([t.space for t in g])), len(g))
+            choirs = lay.group_systems(ink, [raw[page_no].get(t.top, t) for t in g], None)
+            s = Sys(page_no, k, g, [len(x) for x in choirs],
+                    float(np.median([t.x0 for t in g])), float(np.median([t.space for t in g])), len(g),
+                    x1=float(np.median([t.x1 for t in g])))
             s.incipit, above = above, False
             systems.append(s)
     if pr.drop:
         log.append(f"incipits in the original notation (left out, each the start of a piece or part) on pages "
                    f"{', '.join(map(str, sorted(pr.drop)))}")
-    _put_back(systems, inks, pr.drop, log)
+    _put_back(systems, inks, pr.drop, log, offs)
     _fill_dips(systems, {i for i, (s, d) in enumerate(zip(systems, _deep(systems))) if s.incipit or d}, log)
     for i, s in enumerate(systems):
         prev = systems[i - 1] if i and systems[i - 1].page == s.page else None
         y0 = prev.bottom + lay.CROP_BELOW * prev.sp if prev else 0.0
         y1 = min([s.top] + [t for t in pr.drop.get(s.page, []) if y0 <= t < s.top])
         s.heading = heading(inks[s.page], y0, y1 - HEAD_GAP * s.sp, s.sp)
+        s.small = small_staves(s)
     return systems, empty, images
 
 
+def small_staves(s: Sys) -> list[int]:
+    """The system's staves (1 = top) printed clearly smaller than its others
+    -- by their line spacing, so only staves found, not put back. None where
+    a staff is missing still: its numbers would not be the system's."""
+    if len(s.staves) < 3 or len(s.staves) + len(s.extra) != s.count:
+        return []
+    usual = float(np.median([t.space for t in s.staves]))
+    space = {t.top: t.space for t in s.staves}
+    tops = sorted([t.top for t in s.staves] + s.extra)
+    return [k for k, y in enumerate(tops, 1) if y in space and space[y] < SMALL * usual]
+
+
 def _put_back(systems: list[Sys], inks: dict[int, np.ndarray], drop: dict[int, list[float]],
-              log: list[str]) -> None:
+              log: list[str], offs: list[float] | None = None) -> None:
     """A system short of its neighbours (the commonest count of the four
     systems before and after it) gets back the staves whose five lines
     `lines_at` sees one staff-distance above it, below it, or in a gap a staff
-    wide -- never on a staff found for anything else. Where no lines are
-    printed (a part for fewer voices) nothing is put back."""
+    wide, or, short of the print's staff pattern (`offs`), where the pattern
+    puts them (`empty_slots`) -- give or take `PUT_REACH`: a vocal score's
+    staves lie further apart under longer lyrics, and a continuo's small
+    staff closer, so one staff-distance can miss by a space or more (Schein,
+    Diletti pastorali: 16 px). Never on a staff found for anything else. Where no lines are printed (a part for fewer voices)
+    nothing is put back.
+
+    One staff-distance is each of the distances between the system's own
+    staves, not their median alone: a staff with rests and no lyrics lies
+    closer to the next than the median of a system with lyrics and a wide
+    gap (Schein p. 71: its top staff 2 px out of reach). A gap is searched
+    from both its staves, as a continuo's small staff lies close to its bass
+    and far from the voice above. In a print that sets small staves in a
+    quarter of its systems or more, five lines are looked for at their
+    spacing too: one staff-distance at the system's own spacing never sees
+    them."""
     gaps = [b.top - a.top for s in systems for a, b in itertools.pairwise(s.staves)]
     if not gaps:
         return
     usual_gap = float(np.median(gaps))
+    small = [[t.space / s.sp for t in s.staves if t.space < SMALL * s.sp] for s in systems]
+    sizes = [1.0]
+    if sum(map(bool, small)) >= len(systems) / 4:
+        sizes.append(float(np.median([r for rs in small for r in rs])))
     for i, s in enumerate(systems):
         near = [t.count for t in systems[max(0, i - 4): i + 5]]
         want = max(set(near), key=lambda c: (near.count(c), c))
@@ -221,16 +277,18 @@ def _put_back(systems: list[Sys], inks: dict[int, np.ndarray], drop: dict[int, l
             continue
         own = [b.top - a.top for a, b in itertools.pairwise(s.staves)]
         step = float(np.median(own)) if own else usual_gap
+        steps = sorted({step, *(g for g in own if g < 1.6 * step)})
         x0, x1 = int(np.median([t.x0 for t in s.staves])), int(np.median([t.x1 for t in s.staves]))
         taken = [t.top for o in systems if o.page == s.page and o is not s for t in o.staves]
         taken += [y for o in systems if o.page == s.page and o is not s for y in o.extra] + drop.get(s.page, [])
+        slots = empty_slots(s.staves, offs) if offs and len(offs) == want else []
         while len(s.staves) + len(s.extra) < want:
             tops = sorted([t.top for t in s.staves] + s.extra)
-            cands = [a + step for a, b in itertools.pairwise(tops) if b - a > 1.6 * step]
-            cands += [tops[0] - step, tops[-1] + step]
+            cands = [c for a, b in itertools.pairwise(tops) if b - a > 1.6 * step for d in steps for c in (a + d, b - d)]
+            cands += [tops[0] - d for d in steps] + [tops[-1] + d for d in steps] + slots
             best: tuple[float, float] | None = None
-            for c in cands:
-                score, y = lines_at(inks[s.page], c, s.sp, x0, x1)
+            for c, size in itertools.product(cands, sizes):
+                score, y = lines_at(inks[s.page], c, s.sp * size, x0, x1, PUT_REACH)
                 free = all(abs(y - t) > 2.5 * s.sp for t in [*taken, *tops])
                 if score >= LINES_SEEN and free and (best is None or score > best[0]):
                     best = (score, y)
@@ -265,14 +323,19 @@ def heading(ink: np.ndarray, y0: float, y1: float, sp: float) -> float:
     title), in staff spaces: the summed height of its text lines at least
     DISPLAY spaces tall. Running heads, page numbers, "Seconde partie" and
     lyrics are set smaller. Stops at the first row inked like a staff line
-    (an incipit the layout did not take for a staff)."""
+    (an incipit the layout did not take for a staff): a row that runs on
+    unbroken. A long title's baseline inks as much of its row, letter by
+    letter (Schein's "9. Mein Schifflein lief im wilden Meer")."""
     y0, y1 = int(max(0.0, y0)), int(min(float(ink.shape[0]), y1))
     if y1 - y0 < DISPLAY * sp:
         return 0.0
     w = ink.shape[1]
-    frac = ink[y0:y1, w // 10: w - w // 10].mean(axis=1)
-    near = np.maximum(np.maximum(np.r_[frac[1:], 0.0], frac), np.r_[0.0, frac[:-1]])
-    lines = np.flatnonzero(near > LINE_ROW)
+    band = ink[y0:y1, w // 10: w - w // 10]
+    frac = band.mean(axis=1)
+    line = np.zeros(len(frac), dtype=bool)
+    for y in np.flatnonzero(frac > LINE_ROW):
+        line[y] = _longest_run(band[y]) >= LINE_RUN * sp
+    lines = np.flatnonzero(line | np.r_[line[1:], False] | np.r_[False, line[:-1]])
     if len(lines):
         frac = frac[:max(0, int(lines[0] - HEAD_GAP * sp))]
     text = np.flatnonzero(frac > TEXT_ROW)
@@ -287,6 +350,11 @@ def heading(ink: np.ndarray, y0: float, y1: float, sp: float) -> float:
     return total
 
 
+def _longest_run(row: np.ndarray) -> int:
+    edges = np.diff(np.r_[0, row.astype(np.int8), 0])
+    return int((np.flatnonzero(edges == -1) - np.flatnonzero(edges == 1)).max(initial=0))
+
+
 def _deep(systems: list[Sys]) -> list[bool]:
     """Indented as deeply as a piece's first system (the voice names in full)."""
     ind = indents(systems)
@@ -295,9 +363,40 @@ def _deep(systems: list[Sys]) -> list[bool]:
 
 
 def indents(systems: list[Sys]) -> list[float]:
-    """How far each system starts right of the print's usual start, in spaces."""
-    base = float(np.median([s.x0 for s in systems])) if systems else 0.0
-    return [max(0.0, (s.x0 - base) / s.sp) for s in systems]
+    """How far each system starts right of a full system's start, in spaces.
+
+    Measured back from the right margin, where a justified system ends: a
+    scan's margins move from page to page (recto and verso, the book shifted
+    on the glass: Schein's odd pages lie 1 to 10 spaces right), the length of
+    a full system does not. A system ending short of its page's rightmost (a
+    piece's last) is measured from that end. A page scanned a little smaller
+    is measured against its own longest system. On a page with no full
+    system (one system alone: a piece's first, or a last ending short) the
+    right margin cannot tell an indent from a short end, so the print's usual
+    start counts too, the smaller indent taken. Systems with no known end (from
+    a plan) are measured from the usual start alone."""
+    if not systems:
+        return []
+    usual_x0 = float(np.median([s.x0 for s in systems]))
+    from_left = [max(0.0, (s.x0 - usual_x0) / s.sp) for s in systems]
+    if any(s.x1 <= s.x0 for s in systems):
+        return from_left
+    margin: dict[int, float] = {}
+    for s in systems:
+        margin[s.page] = max(margin.get(s.page, 0.0), s.x1)
+    span = [(s.x1 if s.x1 >= margin[s.page] - JUSTIFIED * s.sp else margin[s.page]) - s.x0 for s in systems]
+    full = float(np.median(span))
+    longest: dict[int, float] = {}
+    for s, n in zip(systems, span):
+        longest[s.page] = max(longest.get(s.page, 0.0), n)
+    out = []
+    for s, n, left in zip(systems, span, from_left):
+        page = longest[s.page]
+        if page >= (1 - PAGE_SHORT) * full:
+            out.append(max(0.0, (min(full, page) - n) / s.sp))
+        else:
+            out.append(min(left, max(0.0, (full - n) / s.sp)))
+    return out
 
 
 # --- 2. read ---------------------------------------------------------------------
@@ -544,12 +643,47 @@ class Piece:
     meter_set: str = ""                 # the meter it opens in, set by hand ("": as read, `meter`)
     work: str = ""                      # the work it is a part of, by its title ("": none) -- see WORKS
     file: str = ""                      # the name it was first filed in Gradus under ("": not yet) -- see FILES
+    left_out: list[int] = field(default_factory=list)   # staves (1 = top) not transcribed -- see REALIZATION
 
 
-def _blocks(systems: list[Sys], reads: dict[str, list[list[str]]]) -> list[SystemRead]:
+# REALIZATION. A modern edition of continuo music prints the editor's realization on
+# a small staff above the figured bass (Schein, Diletti pastorali, Bärenreiter 1969:
+# a space of 12.5 px against the voices' 15). It is the editor's, not the composer's:
+# Gradus keeps a continuo as its bass with the figures (the Schütz corpus has no
+# realization), and the harmony analysis reads the figures. So a piece leaves such
+# a staff out (`left_out`): Lector reads it with the rest, but it is not written,
+# and `voices` names only the staves written. The plan proposes it for the staff
+# printed small directly above the lowest one in most of a piece's systems; the
+# GUI's voices dialog sets it by hand either way.
+def realization(run: list[Sys]) -> list[int]:
+    """[the staff to leave out] when the piece's systems print the one above
+    their lowest staff small (a continuo's realization above its bass), else []."""
+    n = run[0].count
+    if n < 3:
+        return []
+    seen = [s for s in run if s.small or (len(s.staves) + len(s.extra) == s.count and len(s.staves) >= 3)]
+    hits = [s for s in seen if n - 1 in s.small and n not in s.small]
+    return [n - 1] if seen and 2 * len(hits) >= len(seen) else []
+
+
+def piece_voices(groups: list[int], count: int, left_out: list[int]) -> list[str]:
+    """Default names of the staves a piece writes: a realization left out
+    above the lowest staff makes that staff the continuo."""
+    if left_out == [count - 1] and count >= 3:
+        return [*voice_names([count - 2], count - 2), CONTINUO]
+    return [v for k, v in enumerate(voice_names(groups, count), 1) if k not in left_out]
+
+
+def kept(staves: list[list[str]], left_out: list[int]) -> list[list[str]]:
+    """A system's staves as read, without those left out."""
+    return [t for k, t in enumerate(staves, 1) if k not in left_out] if left_out else staves
+
+
+def _blocks(systems: list[Sys], reads: dict[str, list[list[str]]], left_out: list[int] | None = None
+            ) -> list[SystemRead]:
     blocks, bar = [], 1
     for s in systems:
-        staves = reads.get(s.id, [[] for _ in range(s.count)])
+        staves = kept(reads.get(s.id, [[] for _ in range(s.count)]), left_out or [])
         blocks.append(SystemRead(bar, staves))
         bar += system_bars(staves)
     return blocks
@@ -568,7 +702,7 @@ def write_piece(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]],
 def _as_read(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]], title: str) -> tuple[str, list[str]]:
     """The work file with the meter Lector read (its voices' octaves set)."""
     warn: list[str] = []
-    text = work_file(_blocks(systems, reads), p.voices, title, warn)
+    text = work_file(_blocks(systems, reads, p.left_out), p.voices, title, warn)
     return apply_octaves(text, p.voices, p.octaves), warn
 
 
@@ -737,6 +871,41 @@ def rename_voices(text: str, names: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
+def _voice_parts(body: str) -> list[tuple[str | None, list[str]]]:
+    """One system's block as its voices' parts: (voice, its lines -- the
+    voice line and the lyrics under it), what comes before the first voice
+    under None."""
+    parts: list[tuple[str | None, list[str]]] = [(None, [])]
+    for line in body.split("\n"):
+        m = VOICE_LINE.match(line)
+        if m:
+            parts.append((m.group(1).strip(), [line]))
+        else:
+            parts[-1][1].append(line)
+    return parts
+
+
+def voice_part(body: str, voice: str) -> list[str]:
+    """`voice`'s lines in one system's block ([] if it has none)."""
+    return next((lines for v, lines in _voice_parts(body) if v == voice), [])
+
+
+def without_voices(body: str, voices: set[str]) -> str:
+    """One system's block without these voices' lines."""
+    return "\n".join(x for v, lines in _voice_parts(body) if v not in voices for x in lines)
+
+
+def with_part(body: str, lines: list[str], after: str | None) -> str:
+    """One system's block with a voice's `lines` put in after voice `after`'s
+    (None: before the first voice)."""
+    out: list[str] = []
+    for v, part in _voice_parts(body):
+        out += part
+        if v == after:
+            out += lines
+    return "\n".join(out)
+
+
 def _header(text: str, key: str) -> str:
     m = re.search(rf"^{key}:\s*(.*)$", text, re.M)
     return m.group(1).strip() if m else ""
@@ -757,9 +926,13 @@ def _count(p: Piece, run: list[Sys], reads: dict[str, list[list[str]]]) -> None:
     if p.meter_set and set_meter(text, p.meter_set) == text and p.meter_set != p.meter:
         p.notes.append(f"its meter was set to {p.meter_set}, which does not fit the bars read ({p.meter}): "
                        "written as read")
-    p.bars = sum(system_bars(reads.get(s.id, [])) for s in run)
-    if p.staves > MAX_VOICES:
-        p.notes.append(f"{p.staves} voices: text2music takes at most {MAX_VOICES} -- not importable as it stands")
+    p.bars = sum(system_bars(kept(reads.get(s.id, []), p.left_out)) for s in run)
+    if p.left_out:
+        p.notes.append(f"staff {', '.join(map(str, p.left_out))} left out: "
+                       + ("the continuo's realization, printed small above its bass" if p.left_out == [p.staves - 1]
+                          else "not transcribed"))
+    if len(p.voices) > MAX_VOICES:
+        p.notes.append(f"{len(p.voices)} voices: text2music takes at most {MAX_VOICES} -- not importable as it stands")
     if warn:
         p.notes.append(f"{len(warn)} decoder warnings (its warnings.txt)")
 
@@ -784,10 +957,11 @@ def propose(systems: list[Sys], reads: dict[str, list[list[str]]], collection_ti
     for n, ((i, why), j) in enumerate(zip(starts, cut[1:]), 1):
         run = systems[i:j]
         s0 = run[0]
-        p = Piece(n, f"Piece {n}", s0.id, run[-1].id, s0.count, voice_names(s0.groups, s0.count),
-                  _pages(run), why=why)
+        left = realization(run)
+        p = Piece(n, f"Piece {n}", s0.id, run[-1].id, s0.count, piece_voices(s0.groups, s0.count, left),
+                  _pages(run), why=why, left_out=left)
         _count(p, run, reads)
-        if p.staves > MAX_VOICES:
+        if len(p.voices) > MAX_VOICES:
             p.include = False
         for k, swhy in secs:
             if i <= k < j:
@@ -822,7 +996,7 @@ def reads_text(at: str, systems: list[Sys], reads: dict[str, list[list[str]]], p
     """The work file of a piece from system `at` on (for a section's incipit)."""
     ids = [s.id for s in systems]
     i, j = ids.index(at), ids.index(p.last) + 1
-    return work_file(_blocks(systems[i:j], reads), p.voices, "x", [])
+    return work_file(_blocks(systems[i:j], reads, p.left_out), p.voices, "x", [])
 
 
 # --- 5. write --------------------------------------------------------------------
@@ -944,10 +1118,12 @@ def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
             raise ValueError(f"systems {run[0].id}–{run[-1].id} have {counts} staves: a piece keeps one number "
                              "of voices, so it must start where they change")
         old = by_first.get(run[0].id)
-        p = Piece(n, old["title"] if old else f"Piece {n}", run[0].id, run[-1].id, run[0].count,
-                  old["voices"] if old and old["staves"] == run[0].count else voice_names(run[0].groups, run[0].count),
-                  include=old["include"] if old else run[0].count <= MAX_VOICES,
-                  why=old["why"] if old else "set by hand")
+        same = bool(old) and old["staves"] == run[0].count
+        left = list(old.get("left_out") or []) if same else realization(run)
+        voices = old["voices"] if same else piece_voices(run[0].groups, run[0].count, left)
+        p = Piece(n, old["title"] if old else f"Piece {n}", run[0].id, run[-1].id, run[0].count, voices,
+                  include=old["include"] if old else len(voices) <= MAX_VOICES,
+                  why=old["why"] if old else "set by hand", left_out=left)
         if old and old["voices"] == p.voices:
             p.octaves = {v: by for v, by in (old.get("octaves") or {}).items() if v in p.voices}
         if old:
@@ -1083,7 +1259,7 @@ def plan_main(a: argparse.Namespace) -> int:
         "front_matter": empty,
         "incipits": sorted(pr.drop),
         "systems": [{"id": s.id, "staves": s.count, "found": len(s.staves),
-                     "groups": s.groups, "indent": g["indent"], "incipit": g["incipit"], "heading": g["heading"],
+                     "groups": s.groups, "small": s.small, "indent": g["indent"], "incipit": g["incipit"], "heading": g["heading"],
                      "box": boxes[s.id], "laid": laid_at.get(s.id)}
                     for s, g in zip(systems, signals(systems, reads))],
         "pieces": [p.__dict__ for p in pieces],
@@ -1170,7 +1346,8 @@ def _systems_from_plan(plan: dict[str, Any]) -> list[Sys]:
     out = []
     for d in plan["systems"]:
         page, k = (int(x) for x in d["id"].split("."))
-        out.append(Sys(page, k, [SimpleNamespace(top=0.0, bottom=0.0)] * d["staves"], d["groups"], 0.0, 1.0, d["staves"]))
+        out.append(Sys(page, k, [SimpleNamespace(top=0.0, bottom=0.0)] * d["staves"], d["groups"], 0.0, 1.0, d["staves"],
+                       small=list(d.get("small") or [])))
     return out
 
 
@@ -1335,7 +1512,7 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
             (run / "warnings" / f"{stem}.txt").write_text("\n".join(warn) + "\n", encoding="utf-8")
         w = wk.read_work(work)
         struct, carry = wk.check_structure(w, []), wk.check_carry(w)
-        row: dict[str, Any] = {"n": p["n"], "title": p["title"], "pages": p["pages"], "voices": p["staves"],
+        row: dict[str, Any] = {"n": p["n"], "title": p["title"], "pages": p["pages"], "voices": len(p["voices"]),
                                "bars": p["bars"], "include": p["include"], "done": p["n"] in finished,
                                "imported": False, "text2music": f"text2music/{stem}.txt",
                                "mei": None, "warnings": len(warn), "structure": len(struct),
@@ -1364,7 +1541,7 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
         row["imported"] = True
         entry: dict[str, Any] = {"file": name, "title": (f"{plan['title']} — {p['title']}" if plan["kind"] == "mass"
                                                          else p["title"]),
-                                 "pages": p["pages"], "voices": p["staves"], "bars": p["bars"]}
+                                 "pages": p["pages"], "voices": len(p["voices"]), "bars": p["bars"]}
         if p.get("work"):           # WORKS: a collection of its own inside the book
             entry["work"] = {"key": _slug(p["work"]), "title": p["work"]}
             row["work"] = p["work"]

@@ -208,9 +208,12 @@ def _page_size(out: Path, plan: dict[str, Any], png: Path | None, page: int, dpi
         return round(r.width * dpi / 72), round(r.height * dpi / 72)
 
 
-def print_systems(out: Path, plan: dict[str, Any], ids: list[str]) -> list[dict[str, Any]]:
+def print_systems(out: Path, plan: dict[str, Any], ids: list[str], left_out: list[int] | None = None
+                  ) -> list[dict[str, Any]]:
     """Each system of a piece on its page: {"id", "page", "box": [l, t, r, b],
-    "bars": [[l, r], …], "staves": [[t, b], …]} as fractions of the page."""
+    "bars": [[l, r], …], "staves": [[t, b], …]} as fractions of the page. The
+    staves are those the piece writes, one per voice: those `left_out` (1 =
+    top) are not among them."""
     where = rv.originals(out, plan)
     found = []
     sizes: dict[int, tuple[int, int]] = {}
@@ -236,7 +239,7 @@ def print_systems(out: Path, plan: dict[str, Any], ids: list[str]) -> list[dict[
                     round((cx + right) / pw, 4), round((cy + st[-1]["bottom"] + 2 * st[-1]["space"]) / ph, 4)],
             "bars": [[round((cx + a) / pw, 4), round((cx + b) / pw, 4)] for a, b in zip(edges, edges[1:])],
             "staves": [[round((cy + s["top"] - s["space"]) / ph, 4), round((cy + s["bottom"] + s["space"]) / ph, 4)]
-                       for s in st],
+                       for k, s in enumerate(st, 1) if k not in (left_out or [])],
         })
     return found
 
@@ -342,7 +345,7 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
             error, mei = str(exc), ""
     mapping = code_map(text, p["voices"])
     dropped = check_map(mapping, mei) if mei else []
-    systems = print_systems(out, plan, ids)
+    systems = print_systems(out, plan, ids, p.get("left_out"))
     for s in systems:
         a, z = ranges[ids.index(s["id"])]
         s["k"], s["first"], s["last"] = ids.index(s["id"]) + 1, a, z

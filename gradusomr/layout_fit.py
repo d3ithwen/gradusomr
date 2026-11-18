@@ -47,15 +47,122 @@ def _row_fill(ink: np.ndarray, y: float) -> float:
     return float(ink[max(0, yi - 1):yi + 2].any(axis=0).mean())
 
 
+MARK = 0.6        # spaces: a stretch of inked rows narrower than this is a mark across the staff, not its lines
+LINE_STRIP = 64   # px: columns a staff line is followed in at one row (`staff_extent`)
+LINE_DRIFT = 0.4  # spaces: how far from where its space puts it a line may lie
+BRACKET = 2.0     # spaces: a start this far left of the lines is a bracket or brace (`reading_start`)
+
+
+def _runs(xs: np.ndarray, gap: float) -> tuple[np.ndarray, np.ndarray]:
+    """(starts, ends) of the runs of sorted columns `xs`, split where they are more than `gap` apart."""
+    cut = np.flatnonzero(np.diff(xs) > gap)
+    return np.r_[xs[0], xs[cut + 1]], np.r_[xs[cut], xs[-1]]
+
+
+def staff_extent(ink: np.ndarray, top: float, space: float) -> tuple[int, int] | None:
+    """Where a staff's lines run: from the first to the last stretch at least
+    two spaces long where four of its five lines are inked, its pieces at most
+    a space apart; a piece narrower than `MARK` stands for nothing. Gradus
+    takes the first and last column where all five are inked, so a mark a
+    few pixels wide crossing the staff's rows apart from it -- a scan's dotted
+    line, a speck, the brace of a continuo's two staves -- moved the staff's
+    start there, and with it where its system line is looked for (and missed).
+    None: no such stretch. Each line is followed strip by strip across the
+    page (`LINE_STRIP` columns), at the row near where its space puts it
+    that is inked widest there: a small staff's space is measured a little
+    wide or narrow, and a tilted page's line lies rows away at the staff's
+    start from where it lies across the page (Eugénie, Sorgmarsch: 5 px)."""
+    h, w = ink.shape
+    count = np.zeros(w, dtype=np.int16)
+    drift = max(2, int(LINE_DRIFT * space))
+    for k in range(5):
+        y = int(round(top + k * space))
+        lo, hi = max(0, y - drift - 1), min(h, y + drift + 2)
+        if hi - lo < 3:
+            continue
+        band = ink[lo:hi]
+        near = band[:-2] | band[1:-1] | band[2:]         # near[r] = rows r..r+2 of the band, any inked
+        for a in range(0, w, LINE_STRIP):
+            b = min(w, a + LINE_STRIP)
+            r = int(np.argmax(band[1:-1, a:b].sum(axis=1)))
+            count[a:b] += near[r, a:b]
+    xs = np.flatnonzero(count >= 4)
+    if not len(xs):
+        return None
+    starts, ends = _runs(xs, 1)
+    keep = ends - starts + 1 >= MARK * space
+    if not keep.any():
+        return None
+    xs = np.concatenate([np.arange(a, b + 1) for a, b in zip(starts[keep], ends[keep])])
+    starts, ends = _runs(xs, space)
+    long = np.flatnonzero(ends - starts >= 2 * space)
+    return (int(starts[long[0]]), int(ends[long[-1]])) if len(long) else None
+
+
+def reading_start(lay: Any, ink: np.ndarray, s: Any) -> int:
+    """Where Lector's crop of a staff and the barline search start: Gradus's
+    own start (the first column where all five lines are inked) when it lies
+    at most `BRACKET` spaces left of where the lines run -- a bracket or a
+    brace, which Lector was read with -- else where they run (a stray mark
+    further out). Only the systems are found by the lines' start alone."""
+    gx0 = lay._extent(ink, [s.top + k * s.space for k in range(5)])[0]
+    return int(gx0) if s.x0 - BRACKET * s.space <= gx0 < s.x0 else int(s.x0)
+
+
+def trimmed(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[Any]:
+    """Gradus's staves, each from where its lines run (`staff_extent`)."""
+    out = []
+    for s in staves:
+        x = staff_extent(ink, s.top, s.space)
+        out.append(lay.Staff(s.top, s.bottom, s.space, *x) if x else s)
+    return out
+
+
+def empty_slots(run: list[Any], offs: list[float]) -> list[float]:
+    """Where the staff pattern puts the staves `run` lacks: the tops (px) of
+    the slots none of its staves fills, as it lies best on the pattern."""
+    if not run or len(run) >= len(offs):
+        return []
+    _, slots, (a, b) = _place(run, offs)
+    if not slots:
+        return []
+    sp = float(np.median([s.space for s in run]))
+    return [(a + b * offs[k]) * sp for k in range(len(offs)) if k not in slots]
+
+
+def join_fragments(groups: list[list[Any]], usual: int, offs: list[float]) -> list[list[Any]]:
+    """A page's groups of staves, where those that are pieces of one system
+    are joined again: consecutive groups that together have the print's
+    usual number of staves and lie on its staff pattern. On a scan the thin
+    line that joins a system's choir to its continuo staves at the left (and
+    the brace between them) is broken often enough that connection splits the
+    system (Schein, Diletti pastorali: [5, 2], [5, 1, 1]); a choir of fewer
+    voices than the usual system does not fill the pattern and stays itself."""
+    out: list[list[Any]] = []
+    i = 0
+    while i < len(groups):
+        run, j = list(groups[i]), i + 1
+        while len(run) < usual and j < len(groups) and len(run) + len(groups[j]) <= usual:
+            run, j = run + list(groups[j]), j + 1
+        if j > i + 1 and len(run) == usual and _place(run, offs)[1] == tuple(range(usual)):
+            out.append(run)
+            i = j
+        else:
+            out.append(list(groups[i]))
+            i += 1
+    return out
+
+
 def find_staves(lay: Any, ink: np.ndarray) -> tuple[list[Any], list[str]]:
     """Gradus's five-line staves, and a staff recovered from each group of
     more than five rows: the five evenly spaced rows (at the page's line
     spacing) that ink the page widest -- a staff line runs the system's
-    width, a beam or a ledger line does not."""
+    width, a beam or a ledger line does not. Each from where its lines run
+    (`staff_extent`)."""
     staves, notes = lay.find_staves(ink)
     lines = lay.staff_line_rows(ink)
     if len(lines) < 6:
-        return staves, notes
+        return trimmed(lay, ink, staves), notes
     space = float(np.median([s.space for s in staves])) if staves else float(np.median(np.diff(lines)))
     groups: list[list[float]] = [[lines[0]]]
     for a, b in zip(lines, lines[1:]):
@@ -82,7 +189,7 @@ def find_staves(lay: Any, ink: np.ndarray) -> tuple[list[Any], list[str]]:
         notes = [n for n in notes if not n.startswith(f"{len(g)} line(s) at y={g[0]:.0f} skipped")]
         notes.append(f"{len(g)} line(s) at y={g[0]:.0f}: the staff in them taken, the rest beams or ledger lines")
     staves.sort(key=lambda s: s.top)
-    return staves, notes
+    return trimmed(lay, ink, staves), notes
 
 
 @dataclass
@@ -184,10 +291,50 @@ def _one_system(lay: Any, ink: np.ndarray, a: list[Any], b: list[Any]) -> bool:
     return all(any(abs(x - y) <= ALIGN for y in other) for x in short)
 
 
+def connected(lay: Any, ink: np.ndarray, a: Any, b: Any) -> bool:
+    """Gradus's test (a system line or bracket at their left edge runs through
+    the gap between two staves), on three columns side by side: on a scan the
+    thin system line joining a choir to its continuo leans a pixel, or breaks
+    for a few rows, so no one column is inked through the gap (Schein,
+    Diletti pastorali: 0.89 of the gap, where Gradus wants 0.9; between two
+    systems at most 0.21) -- or as one stroke from the one staff to the
+    other, however it leans (a scan not quite deskewed at the page's edge
+    moves it 5 px over a gap of 300). Looked for up to the later of the two
+    staves' starts, not the earlier: a staff the choir's bracket ends at
+    starts at the bracket, the continuo's below it at the system line, a
+    space right."""
+    y0, y1 = int(round(a.bottom)) + 2, int(round(b.top)) - 2
+    if y1 <= y0:
+        return True
+    left = min(a.x0, b.x0)
+    right = max(a.x0, b.x0) if abs(a.x0 - b.x0) <= 3 * a.space else left
+    region = ink[y0:y1, max(0, int(left - 3 * a.space)):int(right + a.space)]
+    if region.shape[1] < 3:
+        return bool(lay._connected(ink, a, b))
+    wide = region[:, :-2] | region[:, 1:-1] | region[:, 2:]
+    if (wide.mean(axis=0) >= lay.BARLINE_FILL).any():
+        return True
+    import cv2  # noqa: PLC0415
+
+    _, lab = cv2.connectedComponents(wide.astype(np.uint8), connectivity=8)
+    return bool(len(np.intersect1d(lab[0][lab[0] > 0], lab[-1][lab[-1] > 0])))
+
+
+def group_staves(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[list[Any]]:
+    """Gradus's `group_systems` by connection, with `connected`."""
+    groups: list[list[Any]] = []
+    for st in staves:
+        if groups and connected(lay, ink, groups[-1][-1], st):
+            groups[-1].append(st)
+        else:
+            groups.append([st])
+    return groups
+
+
 def systems_of(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[list[Any]]:
     """Gradus's systems by connection, with the groups of one system joined
     again where only their aligned barlines show they belong together."""
-    groups = lay.group_systems(ink, staves, None)
+    groups = group_staves(lay, ink, staves)
     out: list[list[Any]] = []
     for g in groups:
         if out and _one_system(lay, ink, out[-1], g):
@@ -437,8 +584,10 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
             y0 = max(0, int(full[0].top - lay.CROP_ABOVE * sp))
             y1 = min(img.height, int(full[-1].bottom + max(lay.CROP_BELOW, READ_BELOW) * sp))
             crop = img.crop((0, y0, img.width, y1))
-            barlines, open_end = lay.find_barlines(ink, run)
-            local = [lay.Staff(s.top - y0, s.bottom - y0, s.space, s.x0, s.x1) for s in full]
+            start = {id(s): reading_start(lay, ink, s) for s in full}
+            barlines, open_end = lay.find_barlines(
+                ink, [lay.Staff(s.top, s.bottom, s.space, start[id(s)], s.x1) for s in run])
+            local = [lay.Staff(s.top - y0, s.bottom - y0, s.space, start[id(s)], s.x1) for s in full]
             name = f"sys{n:02d}"
             crop.save(out / f"{name}.png")
             mid = img.width // 2

@@ -183,14 +183,26 @@ def set_octave(out: Path, plan: dict[str, Any], ns: list[int], voice: str, octav
     return changed
 
 
-def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also: list[int] | tuple[int, ...] = ()
-                ) -> list[int]:
+def _by_staff(q: dict[str, Any], left_out: list[int] | None = None) -> dict[int, str]:
+    """{staff (1 = top): the voice written from it} of a plan piece."""
+    left = (q.get("left_out") or []) if left_out is None else left_out
+    return dict(zip([k for k in range(1, q["staves"] + 1) if k not in left], q["voices"]))
+
+
+def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also: list[int] | tuple[int, ...] = (),
+                left_out: list[int] | None = None) -> list[int]:
     """Name piece n's voices `names`, top staff first, and save the plan. The
     pieces `also` take the same new names for the voices they have of the old
     ones (by name: Altus -> Haute-Contre wherever an Altus is). Their review
     marks are renamed along, so they stay applied; a piece done stays done; a
     voice's octave stays with it. Checked whole before anything is saved.
-    Returns the pieces changed."""
+
+    `left_out` (1 = top; None: as it is) are the staves piece n does not
+    write (REALIZATION in collection.py), and `names` name the others. The
+    pieces `also` with as many staves, leaving out what piece n did, leave
+    out the same. A voice left out leaves the review marks with its lines;
+    one written again joins them as read, so a mark still applies where
+    nothing else changed. Returns the pieces changed."""
     from gradusomr import collection as col  # noqa: PLC0415
 
     plan = {**plan, "pieces": [dict(p) for p in plan["pieces"]]}
@@ -198,36 +210,91 @@ def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also:
     p = by_n.get(n)
     if p is None:
         raise ValueError(f"no piece {n} in the plan")
-    if len(names) != len(p["voices"]):
-        raise ValueError(f"piece {n} has {len(p['voices'])} voices, not {len(names)}")
+    was = sorted(p.get("left_out") or [])
+    left = was if left_out is None else sorted({int(k) for k in left_out})
+    if any(not 1 <= k <= p["staves"] for k in left):
+        raise ValueError(f"piece {n} has staves 1 to {p['staves']}")
+    if len(left) >= p["staves"]:
+        raise ValueError(f"piece {n} must write at least one of its staves")
+    if len(names) != p["staves"] - len(left):
+        raise ValueError(f"piece {n} has {p['staves'] - len(left)} voices, not {len(names)}")
     names = [col.voice_name(x) for x in names]
-    renamed = {old: new for old, new in zip(p["voices"], names) if old != new}
+    old, new_n = _by_staff(p), _by_staff({**p, "voices": names}, left)
+    renamed = {old[k]: new_n[k] for k in old if k in new_n and old[k] != new_n[k]}
     runs = _runs(plan)
     data = _data(out)
     marks = data.get("systems", {})
-    changed = []
+    changed, regrown = [], []
     for q in [p, *(by_n[k] for k in dict.fromkeys(also) if k in by_n and k != n)]:
-        new = names if q is p else [renamed.get(v, v) for v in q["voices"]]
+        q_was = sorted(q.get("left_out") or [])
+        q_left = left if q is p or (q["staves"] == p["staves"] and q_was == was) else q_was
+        q_old = _by_staff(q)
+        q_new = new_n if q is p else {k: renamed.get(q_old[k], q_old[k]) if k in q_old else new_n[k]
+                                     for k in range(1, q["staves"] + 1) if k not in q_left}
+        new = [q_new[k] for k in sorted(q_new)]
         twice = sorted({v for v in new if [x.lower() for x in new].count(v.lower()) > 1})
         if twice:
             raise ValueError(f"piece {q['n']} would have two voices named {', '.join(twice)}")
-        here = {old: v for old, v in zip(q["voices"], new) if old != v}
-        if not here:
+        here = {q_old[k]: q_new[k] for k in q_old if k in q_new and q_old[k] != q_new[k]}
+        gone = {q_old[k] for k in q_old if k not in q_new}
+        if not here and q_left == q_was:
             continue
         for sid in runs.get(q["n"], []):
             m = marks.get(sid)
             for key in ("read", "text") if m else ():
                 if key in m:
-                    m[key] = col.rename_voices(str(m[key]), here)
-        q["octaves"] = {here.get(v, v): by for v, by in (q.get("octaves") or {}).items()}
+                    m[key] = col.rename_voices(col.without_voices(str(m[key]), gone), here)
+        q["octaves"] = {here.get(v, v): by for v, by in (q.get("octaves") or {}).items() if v not in gone}
         q["voices"] = new
+        if q_left != q_was:
+            q["left_out"] = q_left
+            regrown.append((q, [k for k in q_new if k not in q_old], q_new))
         changed.append(q["n"])
     if not changed:
         return []
+    if regrown:
+        _recount(out, plan, [q for q, _, _ in regrown])
+        _regrow(out, plan, marks, regrown)
     col.save_plan(out, plan)          # first: marks renamed without it would not match what is read
     data["systems"] = marks
     _write(out, data)
     return changed
+
+
+def _recount(out: Path, plan: dict[str, Any], pieces: list[dict[str, Any]]) -> None:
+    """What these plan pieces hold (clefs, bars, notes …), counted again: they write other staves now."""
+    from gradusomr import collection as col  # noqa: PLC0415
+
+    systems = col._systems_from_plan(plan)
+    ids = [s.id for s in systems]
+    reads = _reads(out)
+    for q in pieces:
+        piece = col.Piece(**{k: v for k, v in q.items() if k in col.Piece.__dataclass_fields__})
+        col._count(piece, systems[ids.index(q["first"]): ids.index(q["last"]) + 1], reads)
+        q.update(pages=piece.pages, incipit=piece.incipit, meter=piece.meter, clefs=piece.clefs, bars=piece.bars,
+                 notes=piece.notes)
+
+
+def _regrow(out: Path, plan: dict[str, Any], marks: dict[str, Any],
+            regrown: list[tuple[dict[str, Any], list[int], dict[int, str]]]) -> None:
+    """The voices written again join their systems' review marks as Lector read them."""
+    from gradusomr import collection as col  # noqa: PLC0415
+
+    for q, staves, names in regrown:
+        if not staves:
+            continue
+        (_, ids, text, _), = col.piece_works(out, {**plan, "pieces": [q]})
+        _, blocks = split(text)
+        for sid, b in zip(ids, blocks):
+            m = marks.get(sid)
+            if not m:
+                continue
+            for k in sorted(staves):
+                before = [names[j] for j in sorted(names) if j < k]
+                part = col.voice_part(b.body, names[k])
+                for key in ("read", "text"):
+                    if key in m:
+                        m[key] = col.with_part(str(m[key]), part, before[-1] if before else None)
 
 
 def set_meter(out: Path, plan: dict[str, Any], ns: list[int] | tuple[int, ...], meter: str) -> list[int]:
@@ -461,10 +528,11 @@ def original_png(out: Path, where: dict[str, Any]) -> bytes:
         return buf.getvalue()
 
 
-def geometry(where: dict[str, Any]) -> dict[str, list[list[float]]]:
+def geometry(where: dict[str, Any], left_out: list[int] | None = None) -> dict[str, list[list[float]]]:
     """Where the layout found each bar and each staff in the shown image, as
     fractions of it ([left, right] and [top, bottom]): to point at a flagged
-    bar of a voice in the original."""
+    bar of a voice in the original. One staff per voice: those `left_out`
+    (1 = top) are not among them."""
     sy = where["sys"]
     c = sy["crop"]
     w, h = c[2] - c[0], c[3] - c[1]
@@ -476,7 +544,7 @@ def geometry(where: dict[str, Any]) -> dict[str, list[list[float]]]:
         bars.append([round((left - x0) / (x1 - x0), 4), round((x - x0) / (x1 - x0), 4)])
         left = x
     staves = [[round(max(0.0, s["top"] - 2 * s["space"]) / h, 4), round(min(h, s["bottom"] + 2 * s["space"]) / h, 4)]
-              for s in st]
+              for k, s in enumerate(st, 1) if k not in (left_out or [])]
     return {"bars": bars, "staves": staves}
 
 
@@ -578,7 +646,7 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
             where = shown.get(sid)
             systems.append({"id": sid, "k": i, "page": int(sid.split(".")[0]), "bars": [a, z],
                             "status": status, "uneven": bool(odd), "flags": flags, "read": rb.body, "text": b.body,
-                            "original": geometry(where) if where else None})
+                            "original": geometry(where, p.get("left_out")) if where else None})
         clefs = re.search(r"^clefs:\s*(.*)$", piece["text"], re.M)
         octaves = p.get("octaves") or {}
         middle = {v: m - 7 * octaves.get(v, 0) for v in p["voices"]           # where each voice lies, as read

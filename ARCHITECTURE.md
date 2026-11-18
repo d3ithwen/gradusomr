@@ -665,6 +665,116 @@ layout notes, 1 carried accidental). The structure check finds nothing,
 because the decoder fits every bar to the meter. The flags are what the
 decoder had to fill or cut, which is where a misread hides.
 
+## A continuo print: Schein's *Diletti pastorali* (2026-11-17)
+
+Bärenreiter's 1969 edition (pp. 14–115): five voices and a continuo on a
+grand staff, 7 staves a system. The upper staff of the grand staff is the
+editor's realization, printed small (a space of 12.4–12.9 px against the
+voices' 15). The lower staff is the bass alone, its figures below.
+
+**Systems.** At first only 167 of 290 systems were found whole; the rest
+split 6 + 1 or 5 + 2, or lost a staff. Four causes, each fixed in general:
+
+- **Where a staff starts.** Gradus takes the first column where all five
+  lines are inked, so any mark crossing the staff's rows apart from it
+  counts: the scan's dotted line at the edge (every staff starts at x 13),
+  a continuo's brace a few px left of its staff. The system line is then
+  looked for in the wrong place. `staff_extent` (in `layout_fit`) starts a
+  staff at the first stretch of two spaces where four of its five lines are
+  inked. A piece narrower than 0.6 spaces stands for nothing, so a brace or
+  a dotted line does not. Each line is followed strip by strip (64 px) up to
+  0.4 spaces off: a small staff's space is measured a little off, and a
+  tilted page's lines lie 5 px away at the staff's start (Eugénie).
+- **The system line through a gap.** Gradus wants one column inked through
+  90 % of the gap. On the scan, the thin line joining the choir to the
+  continuo reaches 0.89, or leans 5 px over 300 rows. `connected` tests
+  three columns side by side, or one stroke from staff to staff. Between
+  two systems, at most 0.21 is inked. The line is looked for up to the
+  later of the two staves' starts: the choir's last staff starts at its
+  bracket, the continuo's at the system line.
+- **Systems still split** are joined again where consecutive groups make
+  the print's usual count and lie on its staff pattern (`join_fragments`).
+- **A staff lost** is looked for 1.5 spaces either way, not 0.6: under long
+  lyrics the staves lie further apart than the system's median, so
+  staff-distance alone missed by 16 px. It is also looked for where the
+  staff pattern puts it (`empty_slots`). One staff-distance is each of the
+  system's own distances, not their median alone: p. 71 opens with a staff
+  of rests, 139 px above the next where the median is 164, and was missed
+  by 2 px. A gap is searched from both of its staves, since the small staff
+  lies close to its bass. Where small staves are printed in a quarter of
+  the systems or more, five lines are looked for at their spacing too:
+  at the system's own spacing the realization never scores. Before, the
+  staff pattern put p. 71's two lost staves in slots 5 and 7: each voice
+  was read from the staff below its own, the realization written as the
+  Bassus and a blank staff as the Continuo.
+
+The scan's thin marks along the edges are dropped too (`scan.drop_edge_marks`).
+This happens after deskew and dewarp: a line along the top edge is what
+straightens a top staff with no other line near (Hammerschmidt lost its top
+staff on six pages when the line went first).
+
+Now all 290 systems have 7 staves, in one segment.
+
+Lector's crop of a staff and the barline search still start at Gradus's
+start when it lies at most 2 spaces left of the lines (a bracket or a brace,
+`reading_start`). On Amour, Rore and Lauro every staff is read from where it
+was before. On the scans a few start 1 px earlier, and where Gradus started a
+staff late (its lines bowed at the start, Hammerschmidt 453 → 202), the crop
+now has the clef again.
+
+Choirs (`Sys.groups`, for the voices' default names) are still Gradus's own
+grouping, on its own staff starts. On the Amour mass that grouping misses
+the system line that runs through both choirs (it looks left of the choir's
+bracket), which is what splits it into [4, 4]. The true starts see the line.
+
+The older prints were checked against the code before (systems per page and
+the plan's systems): Rore, Amour, Knüpfer 1–3, Hammerschmidt, Lauro and Eugénie are
+unchanged. Hassler p. 4 now has four whole systems of 5 (before 2 + 1 + 2 and
+three of 5). Le Jeune gets 4 lost staves back where their lines are printed
+(before, taken as there by count alone).
+
+**Pieces.** The first plan proposed 4 pieces where the print has 15: from
+p. 43 on, each new piece was taken as a part of the one before. Three
+causes:
+
+- **Indents.** A piece's first system is indented about 12 spaces (the
+  voice names in full). But the scan's margins move from page to page: odd
+  pages lie 1 to 10 spaces right of even ones. Measured from the print's
+  usual start, every system on such a recto was "indented", and a first
+  system on a verso was not deep enough. `indents` now measures each system
+  back from its page's right margin, where a justified system ends; a
+  piece's last system, ending short, is measured from the margin. A page
+  scanned a little smaller (p. 112, its systems 2 % shorter) is measured
+  against its own longest system. A page with no full system counts the
+  usual start too, the smaller indent taken. Now exactly the 15 first
+  systems are deep (11.7–14.4 spaces), and every other system lies below 3.
+- **The book's edge** along the top ran on down the side as one stroke,
+  its box the whole page, so `drop_edge_marks` kept it. `heading` stopped
+  at it as at a staff line and measured no title, and the piece under it
+  was taken for a part. A long line now goes when 80 % of its ink lies
+  along the edges.
+- **A long title's baseline** ("9. Mein Schifflein lief im wilden Meer")
+  inks 30 % of its row, as much as an incipit's staff line. A line's row
+  must now also run on unbroken for 4 spaces; a title's letters run under 2.
+
+On the older prints every piece and section boundary is unchanged. Rore's
+titles are now measured (11.6 and 10.4 spaces, before 0: their type, too,
+inked like a line), and Le Jeune loses its 1–2-space indents of noise.
+
+**The realization, left out** (REALIZATION in `collection.py`). The plan
+marks each system's small staves (`small`, by line spacing, below 0.9 of the
+system's usual). A piece leaves out (`left_out`) the staff above the lowest
+where that staff is small in at least half the systems that show it. Lector
+reads that staff; it is not written. `voices` names the staves written, and
+the bass becomes the "Continuo". These skip a staff left out:
+
+- the writer (`_blocks`);
+- the review's and the editor's staff boxes (one per voice);
+- the bar count.
+
+The voices dialog sets it by hand. A voice left out leaves the review marks
+with its lines; one taken back joins them as read, so a mark still applies.
+
 ## Next
 
 - Real scans: the decisive test is a printed edition (the Donemus Marenzio of

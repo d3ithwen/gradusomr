@@ -491,7 +491,10 @@ def do_voices(a: dict[str, Any]) -> dict[str, Any]:
     names = a.get("voices")
     if not isinstance(names, list):
         raise Refused("the voices' names, top staff first")
-    changed = rv.name_voices(d, load_plan(d), n, [str(x) for x in names], also)
+    left = a.get("left_out")
+    if left is not None and not (isinstance(left, list) and all(isinstance(k, int) for k in left)):
+        raise Refused("the staves left out, by number (1 = top)")
+    changed = rv.name_voices(d, load_plan(d), n, [str(x) for x in names], also, left)
     return {"changed": changed, "project": project(d.name)}
 
 

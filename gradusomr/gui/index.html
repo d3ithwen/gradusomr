@@ -240,7 +240,9 @@ pre.text { font: 12px/1.55 var(--mono); background: var(--panel); border: 1px so
 .dlg { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 32px rgba(0, 0, 0, .25);
   width: min(600px, 100%); max-height: 88vh; overflow: auto; padding: 18px 20px; }
 .dlg h3 { margin: 0 0 4px; font-size: 16px; }
-.vn-rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin: 12px 0 4px; }
+.vn-rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 10px; align-items: center; margin: 12px 0 4px; }
+.vn-rows label.out { display: flex; gap: 4px; align-items: center; margin: 0; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.vn-rows input:disabled { opacity: .5; }
 .vn-rows .k { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .vn-rows input.was { border-color: var(--accent); }
 .vn-also { margin: 6px 0 0; padding: 0; list-style: none; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
@@ -521,7 +523,7 @@ function workRow(plan, w) {
   return el('tr', { class: 'work-head' }, el('td', { colspan: '10' }, el('div', { class: 'row' },
     el('span', { class: 'k', text: 'Work in parts' }),
     el('input', { type: 'text', value: w, 'aria-label': 'The work’s title', onchange: rename, style: { minWidth: '280px' } }),
-    el('span', { class: 'note grow', text: `pieces ${parts.map(q => q.n).join(', ')} (${parts.map(q => q.staves).join(', ')} voices) — Gradus files them as a collection of their own inside “${plan.title}”` }),
+    el('span', { class: 'note grow', text: `pieces ${parts.map(q => q.n).join(', ')} (${parts.map(q => q.voices.length).join(', ')} voices) — Gradus files them as a collection of their own inside “${plan.title}”` }),
     el('button', { class: 'link', onclick: () => save({ pieces: parts.map(q => ({ n: q.n, work: '' })) }), title: 'File its parts as pieces of the book again', text: 'not a work' }))));
 }
 async function partOfAbove(n) {
@@ -644,8 +646,8 @@ async function toggleStart(id) {
   if (joining) {            // one piece keeps one number of voices: other voices make a work in parts
     const k = starts.indexOf(id), p = plan.pieces[k], prev = plan.pieces[k - 1];
     if (prev && p.staves !== prev.staves) {
-      if (p.work && p.work === prev.work) return toast(`Pieces ${prev.n} and ${p.n} are parts of “${p.work}” already (${prev.staves} and ${p.staves} voices: one piece keeps one number of voices)`);
-      if (!confirm(`Piece ${p.n} has ${p.staves} voices, piece ${prev.n} ${prev.staves}: they cannot be one piece, which keeps one number of voices.\n\nMake them parts of one work instead? Gradus files a work as a collection of its own inside “${plan.title}”, its parts in order.`)) return;
+      if (p.work && p.work === prev.work) return toast(`Pieces ${prev.n} and ${p.n} are parts of “${p.work}” already (${prev.staves} and ${p.staves} staves: one piece keeps one number of staves)`);
+      if (!confirm(`Piece ${p.n} has ${p.staves} staves, piece ${prev.n} ${prev.staves}: they cannot be one piece, which keeps one number of staves.\n\nMake them parts of one work instead? Gradus files a work as a collection of its own inside “${plan.title}”, its parts in order.`)) return;
       return act(() => partOfAbove(p.n));
     }
   }
@@ -1753,42 +1755,76 @@ window.addEventListener('resize', () => { if (edOpen()) edSyncScroll(); });
 function dialogOpen() { return $('#dialog').classList.contains('on'); }
 function closeDialog() { $('#dialog').classList.remove('on'); $('#dialog').replaceChildren(); }
 function clefsOf(p) { const c = (p.clefs || '').split(/\s+/).filter(Boolean); return p.voices.map((_, k) => c[k] || ''); }
+// A piece writes some of its system's staves: those left out (`left_out`, 1 = top) are not
+// transcribed -- a continuo's realization printed small above its bass (REALIZATION in
+// collection.py). The names go to the staves written, top first.
 function openVoices(n, after) {
   const plan = S.p.plan, p = plan.pieces.find(x => x.n === n);
   if (!p) return;
   const clefs = clefsOf(p);
+  const staffs = Array.from({ length: p.staves }, (_, k) => k + 1);
+  const wasOut = new Set(p.left_out || []), out = new Set(wasOut);
+  const written = staffs.filter(k => !wasOut.has(k));
+  const oldAt = Object.fromEntries(written.map((k, i) => [k, p.voices[i]]));     // staff -> its voice now
+  const clefAt = Object.fromEntries(written.map((k, i) => [k, clefs[i]]));
   const same = q => q.voices.join('|') === p.voices.join('|') && clefsOf(q).join(' ') === clefs.join(' ');
   const ticked = new Set(plan.pieces.filter(q => q.n !== n && same(q)).map(q => q.n));
-  const inputs = p.voices.map((v, k) => el('input', { type: 'text', value: v, maxlength: '40', spellcheck: 'false', 'aria-label': `Staff ${k + 1}`, oninput: () => show() }));
+  const outKey = s => [...s].sort((a, b) => a - b).join(',');
+  const outChanged = () => outKey(out) !== outKey(wasOut);
+  // the other pieces laid out alike, leaving out what this one did: they may leave out the same
+  const alike = plan.pieces.filter(q => q.n !== n && q.staves === p.staves && outKey(new Set(q.left_out || [])) === outKey(wasOut));
+  const leaveTicked = new Set(alike.map(q => q.n));
+  const inputs = staffs.map(k => el('input', { type: 'text', value: oldAt[k] || '', placeholder: 'name', maxlength: '40', spellcheck: 'false', 'aria-label': `Staff ${k}`, oninput: () => show() }));
+  const boxes = staffs.map(k => el('input', { type: 'checkbox', checked: wasOut.has(k), 'aria-label': `Leave out staff ${k}`,
+    onchange: e => { if (e.target.checked) out.add(k); else out.delete(k); show(); } }));
   const also = el('ul', { class: 'vn-also' }), alsoHead = el('div'), err = el('div', { class: 'vn-err', role: 'alert' });
-  const names = () => inputs.map(i => i.value.trim().replace(/\s+/g, ' '));
-  const renamed = () => { const m = {}; names().forEach((w, k) => { if (w && w !== p.voices[k]) m[p.voices[k]] = w; }); return m; };
+  const nameOf = k => inputs[k - 1].value.trim().replace(/\s+/g, ' ');
+  const names = () => staffs.filter(k => !out.has(k)).map(nameOf);
+  const renamed = () => { const m = {}; written.forEach(k => { const w = nameOf(k); if (!out.has(k) && w && w !== oldAt[k]) m[oldAt[k]] = w; }); return m; };
+  const outList = () => [...out].sort((a, b) => a - b).join(', ') || 'no staff';
   const go = async () => {
-    const m = renamed();
-    if (!Object.keys(m).length) return;
-    const alsoNs = plan.pieces.filter(q => q.n !== n && ticked.has(q.n) && q.voices.some(v => v in m)).map(q => q.n);
+    const m = renamed(), moved = outChanged();
+    if (!Object.keys(m).length && !moved) return;
+    if (names().some(w => !w)) { err.textContent = 'Every staff written needs a name.'; return; }
+    const alsoNs = plan.pieces.filter(q => q.n !== n && ((ticked.has(q.n) && q.voices.some(v => v in m)) || (moved && leaveTicked.has(q.n) && alike.includes(q)))).map(q => q.n);
     okBtn.disabled = true;
     try {
-      const r = await api('/api/voices', { name: S.current, n, voices: names(), also: alsoNs });
+      const r = await api('/api/voices', { name: S.current, n, voices: names(), also: alsoNs, ...(moved ? { left_out: [...out].sort((a, b) => a - b) } : {}) });
       S.p = r.project;
       closeDialog();
-      toast(r.changed.length ? `Voices renamed in piece${r.changed.length > 1 ? 's' : ''} ${r.changed.join(', ')}. Build again for Gradus.` : 'Nothing changed.');
+      toast(r.changed.length ? `Voices ${moved ? 'set' : 'renamed'} in piece${r.changed.length > 1 ? 's' : ''} ${r.changed.join(', ')}. Build again for Gradus.` : 'Nothing changed.');
       if (after) await act(() => after(r));
     } catch (e) { err.textContent = e.message; okBtn.disabled = false; }
   };
-  const okBtn = el('button', { class: 'primary', onclick: go }, 'Rename', el('kbd', { text: 'Enter' }));
+  const okBtn = el('button', { class: 'primary', onclick: go }, 'Save', el('kbd', { text: 'Enter' }));
   function show() {
-    const m = renamed(), olds = Object.keys(m), now = names();
-    inputs.forEach((i, k) => i.classList.toggle('was', now[k] !== p.voices[k]));
+    const m = renamed(), olds = Object.keys(m), moved = outChanged();
+    staffs.forEach(k => {
+      const i = inputs[k - 1];
+      i.disabled = out.has(k);
+      if (!out.has(k) && !i.value && !oldAt[k]) i.value = `Staff ${k}`;
+      i.classList.toggle('was', !out.has(k) && nameOf(k) !== (oldAt[k] || ''));
+    });
     const others = olds.length ? plan.pieces.filter(q => q.n !== n && q.voices.some(v => v in m)) : [];
-    alsoHead.replaceChildren(others.length ? el('p', { class: 'hint', text: `The same names in the other pieces with ${olds.join(', ')}? Tick those where it is the same part.` }) : '');
-    also.style.display = others.length ? '' : 'none';
-    also.replaceChildren(...others.map(q => el('li', {}, el('label', {},
-      el('input', { type: 'checkbox', checked: ticked.has(q.n), onchange: e => { if (e.target.checked) ticked.add(q.n); else ticked.delete(q.n); } }),
-      el('div', {}, `${q.n} · ${q.title}`,
-        el('div', { class: 'm', text: `${q.voices.map((v, k) => `${v} ${clefsOf(q)[k]}`.trim()).join(' · ')} — ${q.voices.filter(v => v in m).map(v => `${v} → ${m[v]}`).join(', ')}` }))))));
-    okBtn.disabled = !olds.length;
-    err.textContent = '';
+    const heads = [];
+    if (moved && alike.length) heads.push(el('p', { class: 'hint', text: `Leave out ${outList()} in the other pieces of ${p.staves} staves too? Tick those laid out the same.` }));
+    if (others.length) heads.push(el('p', { class: 'hint', text: `The same names in the other pieces with ${olds.join(', ')}? Tick those where it is the same part.` }));
+    alsoHead.replaceChildren(...heads);
+    const list = [...new Map([...(moved ? alike : []), ...others].map(q => [q.n, q])).values()].sort((a, b) => a.n - b.n);
+    also.style.display = list.length ? '' : 'none';
+    also.replaceChildren(...list.map(q => {
+      const leave = moved && alike.includes(q), named = others.includes(q);
+      const on = leave ? leaveTicked.has(q.n) : ticked.has(q.n);
+      const what = [leave ? `leave out ${outList()}` : '', named ? q.voices.filter(v => v in m).map(v => `${v} → ${m[v]}`).join(', ') : ''].filter(Boolean).join('; ');
+      const tick = e => { for (const s of [leave ? leaveTicked : null, named ? ticked : null]) if (s) { if (e.target.checked) s.add(q.n); else s.delete(q.n); } };
+      return el('li', {}, el('label', {},
+        el('input', { type: 'checkbox', checked: on, onchange: tick }),
+        el('div', {}, `${q.n} · ${q.title}`,
+          el('div', { class: 'm', text: `${q.voices.map((v, k) => `${v} ${clefsOf(q)[k]}`.trim()).join(' · ')} — ${what}` }))));
+    }));
+    const none = out.size >= p.staves;
+    okBtn.disabled = none || (!olds.length && !moved);
+    err.textContent = none ? 'A piece writes at least one of its staves.' : '';
   }
   const box = el('div', { class: 'dlg', onkeydown: e => {
     e.stopPropagation();                       // not the page's keys, the editor's or the review's
@@ -1797,17 +1833,19 @@ function openVoices(n, after) {
   } },
     el('h3', { text: `Voices of piece ${p.n}` }),
     el('div', { class: 'note', text: p.title }),
-    el('div', { class: 'vn-rows' }, p.voices.map((v, k) => [
-      el('span', { class: 'k', text: `staff ${k + 1}` }), inputs[k],
-      el('span', { class: 'note', text: clefs[k] + ((p.octaves || {})[v] ? (p.octaves[v] < 0 ? ' · 8 lower' : ' · 8 higher') : '') })]).flat()),
-    el('p', { class: 'hint', text: 'Top staff first. A name begins with a letter A–Z and holds letters, digits, spaces, . \' and -; Gradus shows it as the part’s name. The review marks and a voice’s octave go along.' }),
+    el('div', { class: 'vn-rows' }, staffs.map(k => [
+      el('span', { class: 'k', text: `staff ${k}` }), inputs[k - 1],
+      el('span', { class: 'note', text: (clefAt[k] || '') + ((p.octaves || {})[oldAt[k]] ? (p.octaves[oldAt[k]] < 0 ? ' · 8 lower' : ' · 8 higher') : '') }),
+      el('label', { class: 'out', title: 'Read but not written: a continuo’s realization, printed small above its bass, is the editor’s, not the composer’s' }, boxes[k - 1], 'leave out')]).flat()),
+    el('p', { class: 'hint', text: 'Top staff first. A name begins with a letter A–Z and holds letters, digits, spaces, . \' and -; Gradus shows it as the part’s name. The review marks and a voice’s octave go along. A staff left out is read but not written: Gradus keeps a continuo as its bass with the figures.' }),
     alsoHead, also, err,
     el('div', { class: 'row end', style: { marginTop: '12px' } }, el('button', { onclick: closeDialog }, 'Cancel', el('kbd', { text: 'Esc' })), okBtn));
   $('#dialog').replaceChildren(box);
   $('#dialog').setAttribute('aria-label', 'The voices’ names');
   $('#dialog').classList.add('on');
   show();
-  inputs[0].focus(); inputs[0].select();
+  const first = inputs.find(i => !i.disabled) || inputs[0];
+  first.focus(); first.select();
 }
 
 // --- the meter a piece opens in -----------------------------------------------

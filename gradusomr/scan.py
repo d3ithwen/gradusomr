@@ -14,7 +14,10 @@ edge, a slight tilt. So, per page:
 5. dewarp: a page that did not lie flat bows its staff lines (the Hassler
    scan drifts ~6 px across the width, so no pixel row is inked over 40 %);
    the drift is measured from the staff lines strip by strip and band by
-   band, and the page resampled to straighten them.
+   band, and the page resampled to straighten them;
+6. drop the scan's thin marks along the edges (`drop_edge_marks`) -- last:
+   a line along the page's top edge is what straightens a top staff where
+   no other line is near (Hammerschmidt), so 4 and 5 see the page as it is.
 
 Lector trains with binarized and blurred augmentations, so a clean
 black-and-white page is well within what it reads.
@@ -65,6 +68,47 @@ def drop_border_blobs(bw: np.ndarray) -> np.ndarray:
         solid = cw > 20 and ch > 20 and area > 0.5 * cw * ch
         if touches and (solid or area > 0.02 * h * w):
             out[lab == i] = 255
+    return out
+
+
+EDGE_BAND = 0.02        # a mark wholly this near an edge (of the page's width or height) is the scan's,
+EDGE_LINE_BAND = 0.04   # and so is a line this near it,
+EDGE_LINE_LONG = 0.10   # this long (of the page's height or width),
+EDGE_LINE_SHARE = 0.8   # with at least this share of its ink in that band
+
+
+def drop_edge_marks(bw: np.ndarray) -> np.ndarray:
+    """The scan's own marks along the page's edges: the shadow of the book's
+    edge or of the scanner's lid, often a thin dotted line a few pixels in
+    from the border, and its scraps. A print sets nothing there, and its
+    system lines and brackets are joined to their staves, so are never a
+    mark of their own. Gradus takes a staff to start at the first column
+    where all five of its lines are inked: such a line made every staff start
+    at the page's edge, and the system line it then looked for at the edge
+    ran through every gap, joining a page's systems into one (Schein, Diletti
+    pastorali, Bärenreiter 1969).
+
+    A line is the scan's when most of its ink lies along the edges: the book's
+    edge often runs down the side and on along the top as one stroke (its box
+    is then the whole page), or wanders a little further in. Along the top it
+    hid the piece's title, the heading stopping at it as at a staff line."""
+    ink = (bw == 0).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    h, w = bw.shape
+    x, y, cw, ch = (stats[1:, k].astype(np.float64) for k in range(4))
+
+    def near(band: float) -> np.ndarray:
+        return (x + cw <= band * w) | (x >= (1 - band) * w) | (y + ch <= band * h) | (y >= (1 - band) * h)
+
+    bh, bv = int(EDGE_LINE_BAND * h), int(EDGE_LINE_BAND * w)
+    edges = np.zeros((h, w), dtype=bool)
+    edges[:bh], edges[h - bh:], edges[:, :bv], edges[:, w - bv:] = True, True, True, True
+    along = np.bincount(lab[edges], minlength=n)[1:]
+    lines = ((cw >= EDGE_LINE_LONG * w) | (ch >= EDGE_LINE_LONG * h)) & \
+            (along >= EDGE_LINE_SHARE * stats[1:, cv2.CC_STAT_AREA])
+    drop = np.flatnonzero(near(EDGE_BAND) | lines) + 1
+    out = bw.copy()
+    out[np.isin(lab, drop)] = 255
     return out
 
 
@@ -150,7 +194,7 @@ def clean_page(img: np.ndarray) -> tuple[np.ndarray, float, float]:
                             flags=cv2.INTER_LINEAR, borderValue=255)
         bw = np.where(bw < 128, 0, 255).astype(np.uint8)
     bw, bow = dewarp(bw)
-    return bw, a, bow
+    return drop_edge_marks(bw), a, bow
 
 
 FEW_DRAWINGS = 50     # an engraved PDF draws its staves: hundreds of paths on a page

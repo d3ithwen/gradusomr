@@ -152,6 +152,14 @@ http://127.0.0.1:8770 that runs the same steps:
   another). Ticked at first: the pieces with the same voices in the same
   clefs. The review marks and a voice's octave go along, and a piece done
   stays done; build again (and import) to carry the names into Gradus.
+- **A continuo's realization:** a modern edition prints the editor's
+  realization on a small staff above the figured bass. The plan leaves that
+  staff out of the piece (noted in the piece's notes): Lector reads it, but
+  only the voices and the bass with its figures are written, as Gradus keeps
+  a continuo. The plan proposes it where the staff above the lowest is
+  printed small in most of a piece's systems; in the voices dialog, "leave
+  out" sets it by hand for any staff (and takes one back), for the other
+  pieces of as many staves too if ticked. The review marks go along.
 - **The meter:** a piece opens in the meter Lector read from its first
   system's time signature, its bars as long as most voices fill them. Click a
   piece's meter in the Pieces table ("Meter" in the editor, or change the
