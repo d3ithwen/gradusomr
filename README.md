@@ -21,6 +21,9 @@ double-click or another terminal never sees. The Gradus
 checkout is expected next to this repo (`..\gradus\server`; `GRADUS_SERVER`
 overrides).
 
+On a machine without a GPU, gradusomr runs from a copy in Google Drive
+(`G:\Meine Ablage\coding\gradusomr`): see [laptop/README.md](laptop/README.md).
+
 ## Commands (with the venv's python)
 
 ```
@@ -294,6 +297,7 @@ page answers only on 127.0.0.1 and only to itself.
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` (piano: `notematch`) |
 | `gradusomr/notematch.py` | piano scoring: every note by its offset in the bar and pitch, measures aligned |
 | `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |
+| `laptop/` | setup and GUI launcher for the Google Drive copy on a machine without a GPU |
 
 ## Data licences
 
