@@ -143,10 +143,7 @@ def load_plan(d: Path) -> dict[str, Any]:
 
 
 def gradus_python() -> Path:
-    """Gradus's own Python (its server packages: the dry run). GRADUS_PYTHON names one
-    outside the checkout, e.g. for a copy in Google Drive, where no venv should sit."""
-    env = os.environ.get("GRADUS_PYTHON")
-    return Path(env) if env else gradus_server() / ".venv" / "Scripts" / "python.exe"
+    return gradus_server() / ".venv" / "Scripts" / "python.exe"
 
 
 def state() -> dict[str, Any]:
