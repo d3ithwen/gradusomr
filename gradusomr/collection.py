@@ -644,6 +644,7 @@ class Piece:
     work: str = ""                      # the work it is a part of, by its title ("": none) -- see WORKS
     file: str = ""                      # the name it was first filed in Gradus under ("": not yet) -- see FILES
     left_out: list[int] = field(default_factory=list)   # staves (1 = top) not transcribed -- see REALIZATION
+    lyrics: str = ""                    # its text, typed in by hand to put the read lyrics right -- see lyrics.py
 
 
 # REALIZATION. A modern edition of continuo music prints the editor's realization on
@@ -1129,6 +1130,7 @@ def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
         if old:
             p.meter_set = old.get("meter_set") or ""
             p.work, p.file = old.get("work") or "", old.get("file") or ""
+            p.lyrics = old.get("lyrics") or ""
         _count(p, run, reads)
         if not old:
             sec = sections.get(p.first, {})
@@ -1510,8 +1512,11 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
         warn = [x for x in work.with_name("warnings.txt").read_text(encoding="utf-8").splitlines() if x.strip()]
         if warn:
             (run / "warnings" / f"{stem}.txt").write_text("\n".join(warn) + "\n", encoding="utf-8")
-        w = wk.read_work(work)
-        struct, carry = wk.check_structure(w, []), wk.check_carry(w)
+        try:             # a text saved anyway may not even parse: built as text2music only, the rest goes on
+            w = wk.read_work(work)
+            struct, carry = wk.check_structure(w, []), wk.check_carry(w)
+        except Exception as exc:  # noqa: BLE001
+            struct, carry = [str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__], []
         row: dict[str, Any] = {"n": p["n"], "title": p["title"], "pages": p["pages"], "voices": len(p["voices"]),
                                "bars": p["bars"], "include": p["include"], "done": p["n"] in finished,
                                "imported": False, "text2music": f"text2music/{stem}.txt",

@@ -11,8 +11,10 @@ and its facsimile through the notes' xml:ids.
   note. Rests and holds take no number: they are found by bar. Each mapped
   note is checked against the MEI (the same letter); from the first that
   differs, a voice is mapped by bar only.
-- THE ENGRAVING. The whole piece, broken into systems where the print breaks
-  them, so it reads system by system beside the print.
+- THE ENGRAVING. The whole piece, its lines broken where Verovio finds room,
+  not where the print breaks its systems: a print may break a bar over two
+  systems, an edition does not. A printed system chosen is outlined on each
+  line of the engraving it runs over.
 - THE PRINT. The pages the piece is on, as Lector read them (cleaned), with
   each system's bars and staves where the layout found them, as fractions of
   the page: what a click is outlined with, and what a click on the page finds.
@@ -21,6 +23,9 @@ and its facsimile through the notes' xml:ids.
   keeps one), so every later build writes it in. The header comes from the
   plan and is not edited here, but for the meter the piece opens in: that
   goes into the plan (as long to the bar as the one Lector read).
+- LYRICS. The piece's text, typed in once (kept in the plan, `lyrics`), puts
+  right the words Lector misread in every voice (`gradusomr.lyrics`): into
+  the text being edited, to be checked and saved as any other edit.
 """
 from __future__ import annotations
 
@@ -56,15 +61,19 @@ def _core(tok: str) -> str:
     return core
 
 
-def code_map(text: str, voices: list[str]) -> dict[str, Any]:
+def code_map(text: str, voices: list[str], inside: dict[int, set[int]] | None = None) -> dict[str, Any]:
     """Where each note, rest and bar of every voice is written in a work file:
     {"notes": {"v1-2-n17": [line, start, end, letter]}, "rests": {"2": {"5": [[line,
     start, end], …]}}, "bars": {"2": {"5": [line, column]}}} -- lines from 0,
-    columns in characters, voices numbered from 1 as text2music numbers them."""
+    columns in characters, voices numbered from 1 as text2music numbers them.
+    A voice line that ends without a barline goes on with its bar on the next
+    system; the double bars and repeat signs `inside` a bar (`review.midbars`)
+    do not end it."""
     notes: dict[str, list[Any]] = {}
     rests: dict[str, dict[str, list[list[int]]]] = {}
     bars: dict[str, dict[str, list[int]]] = {}
     count: dict[int, int] = {}
+    ends: dict[int, int] = {}            # the barlines `| || :| :|:` passed, by voice
     bar: dict[int, int] = {}
     fresh: dict[int, bool] = {}          # the next token begins a bar
     last: tuple[str, int, int] | None = None   # ("voice", voice, indent) or ("lyric", 0, indent)
@@ -97,6 +106,10 @@ def code_map(text: str, voices: list[str]) -> dict[str, Any]:
                     chord = None
                 continue
             if BAR_TOKEN.match(tok):
+                if tok in rv.BAR_END:
+                    k = ends[vi] = ends.get(vi, -1) + 1
+                    if inside and k in inside.get(vi, ()):
+                        continue          # the bar goes on after it
                 if not fresh[vi]:
                     bar[vi] += 1
                 fresh[vi] = True
@@ -161,15 +174,13 @@ def check_map(mapping: dict[str, Any], mei: str) -> list[str]:
 _TK: list[Any] = []
 
 
-def engrave(mei: str, starts: list[int]) -> list[str]:
-    """The whole piece as Verovio engraves it, a new system at each bar of
-    `starts` (where the print begins one): one SVG per page. ValueError if
-    Verovio engraves nothing."""
-    for a in sorted(set(starts))[1:]:
-        mei = re.sub(rf'(<measure n="{a}"[\s>])', r"<sb/>\1", mei, count=1)
+def engrave(mei: str) -> list[str]:
+    """The whole piece as Verovio engraves it, its lines broken where it
+    finds room (the print's system breaks are not kept): one SVG per page.
+    ValueError if Verovio engraves nothing."""
     with rv._RENDER:
         if not _TK:       # made as the review's is: with the fonts' path set in this thread
-            _TK.append(rv.toolkit({"breaks": "encoded", "adjustPageHeight": True, "pageHeight": 60000,
+            _TK.append(rv.toolkit({"breaks": "auto", "adjustPageHeight": True, "pageHeight": 60000,
                                    "pageWidth": 2400, "scale": 40, "header": "none", "footer": "none",
                                    "svgViewBox": True, "svgHtml5": True, "pageMarginLeft": 30, "pageMarginRight": 30,
                                    "pageMarginTop": 30, "pageMarginBottom": 30, "spacingSystem": 12}))
@@ -287,9 +298,8 @@ def problems_of(text: str) -> list[dict[str, Any]]:
     """What Gradus's checks find in a work file, and voices with different
     bars, each with the system and the bar it is in: [{"text", "k", "bar"}]."""
     out: list[dict[str, Any]] = []
-    _, blocks = rv.split(text)
-    for k, b in enumerate(blocks, 1):
-        odd = rv.uneven(b.body)
+    header, blocks = rv.split(text)
+    for k, (b, odd) in enumerate(zip(blocks, rv.uneven_in(header, blocks)), 1):
         if odd:
             out.append({"text": f"system {k}: {odd}", "k": k, "bar": rv.bar_ranges([b])[0][0]})
     struct, carry = rv.checks(text)
@@ -324,7 +334,7 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
     header, blocks = rv.split(text)
     if len(blocks) != len(ids):
         raise ValueError(f"the piece has {len(ids)} systems (## lines); this text has {len(blocks)}")
-    rv.renumber(blocks)
+    rv.renumber(blocks, header)
     shown = rv.join(header, blocks) if text != current else text
     error, problems, mei = None, [], ""
     try:
@@ -340,29 +350,34 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
     pages: list[str] = []
     if mei:
         try:
-            pages = engrave(mei, [a for a, _ in ranges])
+            pages = engrave(mei)
         except ValueError as exc:
             error, mei = str(exc), ""
-    mapping = code_map(text, p["voices"])
+    mapping = code_map(text, p["voices"], rv.midbars(text, p["voices"]))
     dropped = check_map(mapping, mei) if mei else []
     systems = print_systems(out, plan, ids, p.get("left_out"))
     for s in systems:
         a, z = ranges[ids.index(s["id"])]
         s["k"], s["first"], s["last"] = ids.index(s["id"]) + 1, a, z
-    return {"n": n, "title": p["title"], "voices": p["voices"], "ids": ids, "text": text, "current": current,
-            "mei": mei, "svg": pages, "map": mapping,
+    return {"n": n, "title": p["title"], "voices": p["voices"], "lyrics": p.get("lyrics") or "",
+            "ids": ids, "text": text, "current": current, "mei": mei, "svg": pages, "map": mapping,
             "approximate": dropped, "ranges": ranges, "systems": systems,
             "pages": sorted({s["page"] for s in systems}), "problems": problems, "error": error}
 
 
-def save(out: Path, plan: dict[str, Any], n: int, text: str) -> dict[str, Any]:
+def save(out: Path, plan: dict[str, Any], n: int, text: str, force: bool = False) -> dict[str, Any]:
     """Keep the systems of piece n that `text` changes as review corrections
     (a system changed back to what Lector read is accepted). The header is
     the plan's but for its meter: a meter changed there becomes the piece's
     (`review.set_meter`; as long to the bar as the one read). The systems stay
-    as many as the print has. Checked whole
-    before anything is kept: it compiles, every voice has its line, every
-    voice of a system the same bars."""
+    as many as the print has: another number is refused.
+
+    Everything else Gradus finds is said before anything is kept -- what does
+    not compile, a voice without its line, voices with different bars, a bar
+    that does not add up, a header changed beyond its meter -- and the answer
+    is then {"confirm": what it found}, nothing kept. With `force` (the user
+    saw it and saves anyway) the systems are kept as they stand: a piece that
+    does not compile is built as text2music only, until it is put right."""
     piece = _piece(out, plan, n)
     p, ids = piece["p"], piece["ids"]
     marks = rv.load(out)
@@ -370,44 +385,53 @@ def save(out: Path, plan: dict[str, Any], n: int, text: str) -> dict[str, Any]:
     head_now, now = rv.split(current)
     _, read = rv.split(piece["text"])
     header, blocks = rv.split(text.replace("\r\n", "\n"))
+    if len(blocks) != len(ids):
+        raise ValueError(f"the piece has {len(ids)} systems (## lines); this text has {len(blocks)}: "
+                         "each ## block is one system of the print, so none can be added or taken away")
+    found: list[str] = []
     if _but_meter(header) != _but_meter(head_now):
-        raise ValueError("the header (title, clefs …) comes from the plan and is not changed here, but for its "
-                         "meter: undo your change to it (a voice's octave is set in the review's Clefs, its name "
-                         "under Voices)")
+        found.append("the header (title, clefs …) comes from the plan and is not saved here, but for its meter "
+                     "(a voice's octave is set in the review's Clefs, its name under Voices)")
     meter = _meter(header)
     if meter is not None and meter != _meter(head_now):
         try:
             meter = col.meter_name(meter, p["meter"])
         except ValueError as exc:
-            raise ValueError(f"meter: {exc}") from None
+            found.append(f"meter: {exc} -- it is not saved")
+            meter = None
     else:
         meter = None
-    if len(blocks) != len(ids):
-        raise ValueError(f"the piece has {len(ids)} systems (## lines); this text has {len(blocks)}")
     changed = {sid: b.body for sid, b, old in zip(ids, blocks, now) if b.body.strip("\n") != old.body.strip("\n")}
+    if not changed and meter is None:
+        if found and not force:
+            return {"confirm": _confirm(found, nothing=True)}
+        return {"corrected": [], "accepted": [], "meter": None}
     for k, sid in enumerate(ids, 1):
         if sid in changed:
-            body = changed[sid]
             try:
-                rv._check_voices(body, p["voices"])
+                rv._check_voices(changed[sid], p["voices"])
             except ValueError as exc:
-                raise ValueError(f"system {k} ({sid}): {exc}") from None
-            odd = rv.uneven(body)
-            if odd:
-                raise ValueError(f"system {k} ({sid}): {odd}")
-    if not changed and meter is None:
-        return {"corrected": [], "accepted": [], "meter": None}
+                found.append(f"system {k}: {exc}")
     whole, _, _ = rv.apply(piece["text"], ids, [], marks, changed)
     if meter is not None:
         whole = METER_LINE.sub(f"meter: {meter}", whole, count=1)
     try:
-        rv.mei_of(whole)
-    except Exception as exc:  # noqa: BLE001
-        raise ValueError("not saved: it " + compile_error(exc)) from None
+        found += [q["text"] for q in problems_of(whole)]
+    except Exception as exc:  # noqa: BLE001 -- a text Gradus cannot parse: its reason
+        found.append(str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__)
+    else:
+        try:
+            rv.mei_of(whole)
+        except Exception as exc:  # noqa: BLE001
+            found.append("the piece " + compile_error(exc))
+    if found and not force:
+        return {"confirm": _confirm(found)}
     if meter is not None:
         rv.set_meter(out, plan, [n], meter)
     stamp = datetime.now().isoformat(timespec="seconds")
     done: dict[str, Any] = {"corrected": [], "accepted": [], "meter": meter}
+    if found:
+        done["kept_anyway"] = found
     for sid, body in changed.items():
         r = read[ids.index(sid)].body
         if body.strip("\n") == r.strip("\n"):
@@ -419,6 +443,58 @@ def save(out: Path, plan: dict[str, Any], n: int, text: str) -> dict[str, Any]:
     if changed:
         rv.save(out, marks)
     return done
+
+
+def _confirm(found: list[str], nothing: bool = False) -> str:
+    shown = found[:12] + ([f"… and {len(found) - 12} more"] if len(found) > 12 else [])
+    lines = "\n".join("• " + f for f in shown)
+    if nothing:
+        return f"{lines}\n\nNothing else changed. Save anyway?"
+    return (f"Gradus finds in this piece:\n\n{lines}\n\nSave anyway? The systems are kept as they stand; "
+            "a piece that does not compile is built as text2music only until it is put right.")
+
+
+def set_lyrics(out: Path, plan: dict[str, Any], n: int, typed: str) -> bool:
+    """Piece n's text, as typed in, kept in the plan. Whether it changed."""
+    typed = typed.replace("\r\n", "\n").strip()
+    plan = {**plan, "pieces": [dict(p) for p in plan["pieces"]]}
+    p = next((p for p in plan["pieces"] if p["n"] == n), None)
+    if p is None:
+        raise ValueError(f"no piece {n} in the plan")
+    if (p.get("lyrics") or "") == typed:
+        return False
+    p["lyrics"] = typed
+    col.save_plan(out, plan)
+    return True
+
+
+def correct_lyrics(out: Path, plan: dict[str, Any], n: int, typed: str, text: str | None = None,
+                   strict: bool = False) -> dict[str, Any]:
+    """Piece n's text typed in, put to the lyrics of `text` (the text being
+    edited; else the piece as it stands): that text with the misread words
+    respelled and every word cut as it is cut elsewhere, what changed and the
+    words left as read (`lyrics.correct`; `strict`: none left as read). A
+    word's cut put right by hand in `text` (against the piece as saved) is
+    carried to all its places, and kept in the text typed in as its hyphens:
+    the `lyrics` that come back."""
+    from gradusomr import lyrics as ly  # noqa: PLC0415
+
+    piece = _piece(out, plan, n)
+    saved, _, _ = rv.apply(piece["text"], piece["ids"], [], rv.load(out))
+    text = saved if text is None else text.replace("\r\n", "\n")
+    voices = piece["p"]["voices"]
+    res = ly.correct(text, voices, typed, strict=strict, chosen=ly.splits_changed(saved, text, voices),
+                     as_read=piece["text"])
+    lyrics = typed.replace("\r\n", "\n").strip()
+    if res.chosen:
+        lyrics = ly.with_splits(lyrics, res.chosen)
+        set_lyrics(out, plan, n, lyrics)
+    kept: dict[str, str] = {}                 # the cuts now kept in the text typed in, as it writes them
+    for w in ly.text_words(lyrics):
+        if w.key in res.chosen:
+            kept.setdefault(w.key, ly.edges(ly.with_splits(w.text, res.chosen))[1])
+    return {"text": res.text, "changed": res.changed, "unmatched": res.unmatched, "words": res.words,
+            "matched": res.matched, "recut": res.recut, "lyrics": lyrics, "kept": list(kept.values())}
 
 
 METER_LINE = re.compile(r"^meter\s*:.*$", re.M)

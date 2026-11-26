@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 REVIEW = "review.json"
-BARLINE = re.compile(r"^:?\|\|?:?$")                 # |  ||  :|  |:  (text2music's barlines)
+BAR_END = {"|", "||", ":|", ":|:"}                   # the barlines that end a bar (Gradus's work file)
 VOICE = re.compile(r"^([A-Za-z][\w .'-]{0,31}?)\s*:\s*(.*)$")
 SYSTEM_NO = re.compile(r"^system (\d+)[: ]\s*")
 AT_BAR = re.compile(r"^m(-?\d+) b[\d.]+ ")
@@ -351,13 +351,15 @@ def join(header: str, blocks: list[Block]) -> str:
 
 
 def bars_in(body: str) -> int:
-    """Bars a block writes: the most barlines any voice line has."""
+    """Bars a block writes, counted by its barlines: the most any voice line has."""
     return max(voice_bars(body).values(), default=0)
 
 
 def voice_bars(body: str) -> dict[str, int]:
-    """Barlines per voice line of a block (as Gradus reads it: an indented
-    line continues the line above, `//` comments)."""
+    """Barlines that end a bar per voice line of a block, counted as tokens
+    (as Gradus reads the lines: an indented line continues the line above,
+    `//` comments; `|:` opens a bar and ends none). `bar_counts` counts them
+    in time, as Gradus walks them."""
     notes: dict[str, str] = {}
     cur, lyrics = None, False
     for raw in body.splitlines():
@@ -375,15 +377,70 @@ def voice_bars(body: str) -> dict[str, int]:
         if m:
             cur, lyrics = m.group(1).strip(), False
             notes[cur] = m.group(2)
-    return {v: sum(1 for t in n.split() if BARLINE.match(t)) for v, n in notes.items()}
+    return {v: sum(1 for t in n.split() if t in BAR_END) for v, n in notes.items()}
 
 
-def uneven(body: str) -> str | None:
-    """Why a block's voices cannot stand as written, when they do not all have
-    the same bars: barlines run through the system, so a voice with a bar more
-    or less puts every later bar of it out against the others. Says which
-    voices differ, not which are wrong -- that is for the print's barlines."""
-    counts = voice_bars(body)
+def bar_counts(header: str, blocks: list[Block]) -> list[tuple[dict[str, int], bool]]:
+    """Per system: the bars each voice writes and whether the system ends
+    inside a bar. Counted as Gradus walks the piece in time (`scripts.omr.work`):
+    a voice line that ends without a barline ends inside its last bar -- the
+    print breaks the bar over two systems, and the next system goes on with
+    it, so the bar is counted in both -- and a double bar or repeat sign
+    inside a bar (a repeat that begins on the upbeat) does not end it. A
+    system ends inside a bar when most of its voices do. A text Gradus cannot
+    walk (a token it cannot time) is counted by its barlines (`voice_bars`)."""
+    try:
+        from gradusomr.paths import use_gradus  # noqa: PLC0415
+
+        use_gradus()
+        from scripts.omr import work as wk  # noqa: PLC0415
+
+        w = wk.parse_work(join(header, [Block(f"## {i}", b.body) for i, b in enumerate(blocks, 1)]))
+        if len(w.systems) != len(blocks):
+            raise ValueError("a block without voices")
+        items, _ = wk.walk(w, wk.timeline(w))
+    except Exception:  # noqa: BLE001 -- the barlines then, as before
+        return [(voice_bars(b.body), False) for b in blocks]
+    out: list[tuple[dict[str, int], bool]] = []
+    for si, sy in enumerate(w.systems):
+        counts: dict[str, int] = {}
+        ends_inside = 0
+        for label in sy.voices:
+            mine = [it for it in items.get(label, []) if it.system == si]
+            closing = [k for k, it in enumerate(mine) if it.kind == "bar"]
+            inside = any(it.dur for it in mine[(closing[-1] + 1) if closing else 0:])
+            counts[label] = len(closing) + inside
+            ends_inside += inside
+        out.append((counts, 2 * ends_inside > len(sy.voices)))
+    return out
+
+
+def midbars(text: str, voices: list[str]) -> dict[int, set[int]]:
+    """The double bars and repeat signs that stand inside a bar (a repeat
+    that begins on the upbeat), as Gradus walks the piece: by voice number
+    (from 1, as text2music numbers them), their places among that voice's
+    barlines `| || :| :|:` (from 0). Nothing when Gradus cannot walk it."""
+    try:
+        from gradusomr.paths import use_gradus  # noqa: PLC0415
+
+        use_gradus()
+        from scripts.omr import work as wk  # noqa: PLC0415
+
+        header, blocks = split(text)
+        w = wk.parse_work(join(header, [Block(f"## {i}", b.body) for i, b in enumerate(blocks, 1)]))
+        items, _ = wk.walk(w, wk.timeline(w))
+    except Exception:  # noqa: BLE001 -- every barline then ends its bar
+        return {}
+    out: dict[int, set[int]] = {}
+    for label, its in items.items():
+        ends = [it for it in its if it.kind in ("bar", "midbar")]
+        inside = {k for k, it in enumerate(ends) if it.kind == "midbar"}
+        if inside and label in voices:
+            out[voices.index(label) + 1] = inside
+    return out
+
+
+def _differ(counts: dict[str, int]) -> str | None:
     if len(set(counts.values())) < 2:
         return None
     (common, most), *rest = Counter(counts.values()).most_common()
@@ -395,12 +452,32 @@ def uneven(body: str) -> str | None:
             "the bars the print shows here (count its barlines), or its later bars shift")
 
 
-def renumber(blocks: list[Block]) -> None:
+def uneven(body: str) -> str | None:
+    """Why a block's voices cannot stand as written, when they do not all have
+    the same bars: barlines run through the system, so a voice with a bar more
+    or less puts every later bar of it out against the others. Says which
+    voices differ, not which are wrong -- that is for the print's barlines.
+    Counted by the barlines alone; `uneven_in` counts them in the piece."""
+    return _differ(voice_bars(body))
+
+
+def uneven_in(header: str, blocks: list[Block]) -> list[str | None]:
+    """`uneven` for every system of a piece, its bars counted in time
+    (`bar_counts`): a bar going on into the next system and a repeat sign
+    inside a bar are no bar more or less."""
+    return [_differ(counts) for counts, _ in bar_counts(header, blocks)]
+
+
+def renumber(blocks: list[Block], header: str = "") -> None:
+    """Each block's head `## k (bars a-b)` from the bars it writes. A block
+    that ends inside a bar shares that bar with the next one (`bar_counts`;
+    without the piece's header, counted by the barlines)."""
+    counts = bar_counts(header, blocks) if header.strip() else [(voice_bars(b.body), False) for b in blocks]
     bar = 1
-    for i, b in enumerate(blocks, 1):
-        n = bars_in(b.body)
+    for i, (b, (per_voice, inside)) in enumerate(zip(blocks, counts), 1):
+        n = max(per_voice.values(), default=0)
         b.head = f"## {i} (bars {bar}-{bar + n - 1})"
-        bar += n
+        bar += n - 1 if inside and n else n
 
 
 def bar_ranges(blocks: list[Block]) -> list[tuple[int, int]]:
@@ -443,7 +520,7 @@ def apply(text: str, ids: list[str], warn: list[str], marks: dict[str, dict[str,
         else:
             info["accepted"] += 1
     if changed:
-        renumber(blocks)
+        renumber(blocks, header)
         text = join(header, blocks)
     left = [w for w in warn if system_no(w) not in done]
     left += [f"system {ids.index(s) + 1}: its review mark ({s}) was made on another read -- not applied, "
@@ -613,15 +690,16 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
             continue
         _, read_blocks = split(piece["text"])
         text, _, _ = apply(piece["text"], ids, [], marks)
-        _, blocks = split(text)
+        head, blocks = split(text)
         ranges = bar_ranges(blocks)
+        odds = uneven_in(head, blocks)
         try:
             struct, carry = checks(text)
             broken = None
         except Exception as exc:  # noqa: BLE001 -- shown, not fatal
             struct, carry, broken = [], [], str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__
         systems = []
-        for i, (sid, rb, b, (a, z)) in enumerate(zip(ids, read_blocks, blocks, ranges), 1):
+        for i, (sid, rb, b, (a, z), odd) in enumerate(zip(ids, read_blocks, blocks, ranges, odds), 1):
             m = marks.get(sid) or {}
             status = m.get("status") if m.get("read") == rb.body else None
             stale = bool(m) and status is None
@@ -629,7 +707,6 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
             if status != "corrected":
                 flags += [_flag(SYSTEM_NO.sub("", w), "read", p["voices"]) for w in piece["warn"]
                           if system_no(w) == i]
-            odd = uneven(b.body)
             if odd:
                 flags.append(_flag(odd, "check", p["voices"]))
             flags += [_flag(SYSTEM_NO.sub("", w), "check", p["voices"]) for w in struct
@@ -759,7 +836,7 @@ def notation(out: Path, plan: dict[str, Any], sid: str, body: str | None = None)
     if z < a:
         raise ValueError("no bars: every voice line ends its bars with |")
     problems = [SYSTEM_NO.sub("", w) for w in struct if system_no(w) == i]
-    odd = uneven(split(text)[1][i - 1].body)
+    odd = uneven_in(*split(text))[i - 1]
     if odd:      # Gradus measures them against the longest voice, which may be the wrong one
         problems = [odd, *(p for p in problems if not WRITTEN_BARS.search(p))]
     problems += [w for w in carry if (bm := AT_BAR.match(w)) and a <= int(bm.group(1)) <= z]
@@ -793,10 +870,13 @@ def _line_of(err: str, text: str, i: int) -> str:
 
 
 # --- marking -----------------------------------------------------------------------------
-def mark(out: Path, plan: dict[str, Any], sid: str, action: str, read: str, body: str | None = None
-         ) -> dict[str, Any]:
+def mark(out: Path, plan: dict[str, Any], sid: str, action: str, read: str, body: str | None = None,
+         force: bool = False) -> dict[str, Any]:
     """Accept system `sid` as read, correct it (`body`), or reopen it. `read` is
-    the block the reviewer saw: a print read again since is refused."""
+    the block the reviewer saw: a print read again since is refused. A
+    correction Gradus finds wrong (voices with different bars, a voice without
+    its line, a piece that no longer compiles) is not kept but answered with
+    {"confirm": why}; with `force` the reviewer keeps it anyway."""
     piece, i = find(out, plan, sid)
     current = split(piece["text"])[1][i - 1].body
     if read.strip("\n") != current:
@@ -811,10 +891,17 @@ def mark(out: Path, plan: dict[str, Any], sid: str, action: str, read: str, body
         if body.strip("\n") == current:
             marks[sid] = {"status": "accepted", "read": current, "at": stamp}
         else:
-            odd = uneven(body)
-            if odd:   # it compiles, and shifts the voice's every later bar: never right
-                raise ValueError(f"not saved: {odd}")
-            notation(out, plan, sid, body)           # parses, has every voice, compiles -- or says why not
+            if not force:
+                text, _, _ = apply(piece["text"], piece["ids"], [], marks, {sid: body})
+                why = uneven_in(*split(text))[i - 1]
+                if why is None:
+                    try:
+                        notation(out, plan, sid, body)       # parses, has every voice, compiles -- or says why not
+                    except ValueError as exc:
+                        why = str(exc)
+                if why:
+                    return {"confirm": f"Gradus finds in this system:\n\n• {why}\n\nSave the correction anyway? "
+                                       "A piece that does not compile is built as text2music only until it is put right."}
             marks[sid] = {"status": "corrected", "read": current, "text": body.strip("\n"), "at": stamp}
     elif action == "reopen":
         marks.pop(sid, None)

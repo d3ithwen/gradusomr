@@ -11,6 +11,7 @@ import sys
 import tarfile
 import threading
 import time
+import traceback
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -427,8 +428,25 @@ def do_piece_save(a: dict[str, Any]) -> dict[str, Any]:
     d, plan, _ = review_args(a)
     busy(d.name)
     n = piece_no(a)
-    saved = ed.save(d, plan, n, str(a.get("text") or ""))
+    saved = ed.save(d, plan, n, str(a.get("text") or ""), force=bool(a.get("force")))
+    if "confirm" in saved:           # nothing kept: the page asks, then sends it again with force
+        return saved
     return {**saved, "piece": ed.view(d, load_plan(d), n), "project": project(d.name)}   # its meter may be new
+
+
+def do_piece_lyrics(a: dict[str, Any]) -> dict[str, Any]:
+    """The piece's text typed in, kept in the plan, put to the lyrics of the
+    text being edited: that text with Lector's misread words respelled."""
+    d, plan, _ = review_args(a)
+    n = piece_no(a)
+    typed = str(a.get("lyrics") or "")
+    p = next((p for p in plan["pieces"] if p["n"] == n), None)
+    if p is not None and (p.get("lyrics") or "") != typed.replace("\r\n", "\n").strip():
+        busy(d.name)
+        ed.set_lyrics(d, plan, n, typed)
+        plan = load_plan(d)
+    text = a.get("text")
+    return ed.correct_lyrics(d, plan, n, typed, str(text) if text is not None else None, strict=bool(a.get("strict")))
 
 
 def do_review(a: dict[str, Any]) -> dict[str, Any]:
@@ -436,7 +454,10 @@ def do_review(a: dict[str, Any]) -> dict[str, Any]:
     busy(d.name)
     action = str(a.get("action") or "")
     text = a.get("text")
-    mark = rv.mark(d, plan, sid, action, str(a.get("read") or ""), str(text) if text is not None else None)
+    mark = rv.mark(d, plan, sid, action, str(a.get("read") or ""), str(text) if text is not None else None,
+                   force=bool(a.get("force")))
+    if "confirm" in mark:            # nothing kept: the page asks, then sends it again with force
+        return {"system": sid, "confirm": mark["confirm"]}
     return {"system": sid, "mark": mark}
 
 
@@ -537,7 +558,7 @@ POSTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "/api/accounts": do_accounts, "/api/import": do_import, "/api/open": do_open, "/api/stop": do_stop,
     "/api/review": do_review, "/api/review/check": do_review_check, "/api/done": do_done, "/api/octave": do_octave,
     "/api/piece/check": do_piece_check, "/api/piece/save": do_piece_save, "/api/voices": do_voices,
-    "/api/meter": do_meter,
+    "/api/meter": do_meter, "/api/piece/lyrics": do_piece_lyrics,
 }
 
 
@@ -600,6 +621,8 @@ class App(BaseHTTPRequestHandler):
             return self._json({"error": str(e)}, 400)
         except SystemExit as e:
             return self._json({"error": str(e.code)}, 400)
+        except Exception as e:  # noqa: BLE001
+            return self._failed(e)
         return self._json({"error": "not found"}, 404)
 
     def do_POST(self) -> None:  # noqa: N802
@@ -618,6 +641,14 @@ class App(BaseHTTPRequestHandler):
             return self._json({"error": str(e)}, 400)
         except SystemExit as e:       # collection's own refusals (a piece mixing staff counts, …)
             return self._json({"error": str(e.code)}, 400)
+        except Exception as e:  # noqa: BLE001
+            return self._failed(e)
+
+    def _failed(self, e: Exception) -> None:
+        """A request that broke: its traceback in this window, the reason on the
+        page, never a connection closed without an answer."""
+        traceback.print_exc()
+        self._json({"error": f"{type(e).__name__}: {e}"}, 500)
 
 
 def main(argv: list[str] | None = None) -> int:

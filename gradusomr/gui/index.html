@@ -211,6 +211,9 @@ pre.text { font: 12px/1.55 var(--mono); background: var(--panel); border: 1px so
 .ed-back .bad { background: color-mix(in srgb, var(--bad) 14%, transparent); }
 .ed-back mark { color: transparent; background: rgba(214, 39, 40, .22); outline: 1.5px solid rgba(214, 39, 40, .75); border-radius: 2px; }
 .ed-back mark.bar { background: rgba(47, 120, 200, .16); outline: 1px solid rgba(47, 120, 200, .45); }
+/* the lyrics put right from the text typed in, and the words left as read */
+.ed-back mark.lyr-fix { background: color-mix(in srgb, var(--ok) 22%, transparent); outline: 1px solid color-mix(in srgb, var(--ok) 60%, transparent); }
+.ed-back mark.lyr-left { background: color-mix(in srgb, var(--warn) 20%, transparent); outline: 1px dashed color-mix(in srgb, var(--warn) 75%, transparent); }
 .ed-text { width: 100%; height: 100%; background: transparent; color: var(--ink); resize: none; outline: none; overflow-x: hidden; overflow-y: auto; }
 .ed-text[readonly] { color: color-mix(in srgb, var(--ink) 85%, var(--muted)); }
 .ed-probs { max-height: 32%; overflow: auto; border-top: 1px solid var(--line); background: var(--panel); font-size: 12.5px; padding: 6px 8px; flex: none; }
@@ -218,6 +221,14 @@ pre.text { font: 12px/1.55 var(--mono); background: var(--panel); border: 1px so
 .ed-probs .pt { cursor: pointer; }
 .ed-probs .pt:hover { background: var(--soft); }
 .ed-probs .bad { color: var(--bad); } .ed-probs .ok { color: var(--ok); } .ed-probs .warn { color: var(--warn); }
+.ed-probs .lyr { color: var(--ink); line-height: 1.6; }
+.ed-probs .lyr b { font-weight: 600; color: var(--muted); margin-right: 4px; }
+.ed-probs .lyr span.go { font-family: var(--mono); font-size: 12px; padding: 0 3px; border-radius: 3px; cursor: pointer; white-space: nowrap; }
+.ed-probs .lyr span.go:hover { background: var(--soft); }
+.ed-probs .lyr span.fix { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--ok) 60%, transparent); }
+.ed-probs .lyr span.left { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--warn) 70%, transparent); }
+.ed-probs button.link { font-size: 12px; margin-left: 8px; }
+textarea.lyr { min-height: 260px; white-space: pre-wrap; font-family: inherit; font-size: 14px; line-height: 1.5; margin-top: 10px; }
 .ed-pane { flex: 1; min-height: 0; overflow: auto; position: relative; }
 .ed-score { background: #fff; color: #000; padding: 6px; width: calc(var(--zoom, 1) * 100%); min-height: 100%; }
 .ed-score svg { display: block; width: 100%; height: auto; }
@@ -1132,7 +1143,12 @@ async function rvSave() {
   const known = R.edit.result && R.edit.text === text && !R.edit.error ? R.edit.result.problems : [];
   if (known.length && !confirm(`Gradus still finds in this system:\n\n${known.map(p => '• ' + p).join('\n')}\n\nSave it anyway?`)) return;
   await act(async () => {
-    const r = await api('/api/review', { name: S.current, system: s.id, action: 'correct', read: s.read, text });
+    const ask = { name: S.current, system: s.id, action: 'correct', read: s.read, text, force: known.length > 0 };
+    let r = await api('/api/review', ask);
+    if (r.confirm) {                 // what Gradus finds now: kept only once you say so
+      if (!confirm(r.confirm)) return;
+      r = await api('/api/review', { ...ask, force: true });
+    }
     await rvRefreshPiece(it.pc.n);
     R.edit = null;
     R.cur = rvNextAfter(s.id) || s.id;
@@ -1181,7 +1197,7 @@ document.addEventListener('keydown', e => {
 // through text2music's note ids (v1-<voice>-n<k>). A click in any of the three, or the caret
 // moving in the text, lights the same note and bar in the other two.
 const ED = { n: null, v: null, idx: null, mode: 'code', text: '', saved: '', sel: null, spot: null,
-             error: null, checking: false, seq: 0, timer: null, last: {} };
+             error: null, checking: false, seq: 0, timer: null, last: {}, lyr: null };
 const ED_KEY = 'gradusomr.editor';
 const ED_ZOOMS = [1, 1.25, 1.5, 2, 2.5, 3];
 function edKept() { try { return JSON.parse(localStorage.getItem(ED_KEY) || '{}') || {}; } catch (e) { return {}; } }
@@ -1221,7 +1237,7 @@ async function openEditor(n, sid) {
   }
   if (seq !== ED.seq) return;
   clearTimeout(ED.timer);
-  Object.assign(ED, { n, v, text: v.text, saved: v.text, sel: null, spot: null, error: v.error || null, checking: false });
+  Object.assign(ED, { n, v, text: v.text, saved: v.text, sel: null, spot: null, error: v.error || null, checking: false, lyr: null });
   ED.last[S.current] = n;
   edIndex();
   edRender();
@@ -1234,7 +1250,7 @@ function closeEditor(force) {
   clearTimeout(ED.timer); ED.seq++;
   $('#editor').classList.remove('on');
   $('#editor').replaceChildren();
-  Object.assign(ED, { n: null, v: null, idx: null, sel: null, spot: null, error: null });
+  Object.assign(ED, { n: null, v: null, idx: null, sel: null, spot: null, error: null, lyr: null });
   if (!$('#review').classList.contains('on')) toggleSyntax(false);
   if ($('#review').classList.contains('on')) {          // opened from the review: show its marks as they are now
     act(async () => { R.q = await api('/api/review?name=' + encodeURIComponent(S.current)); R.svg = {}; R.edit = null; renderReview(); });
@@ -1284,6 +1300,7 @@ function edRender() {
     el('button', { onclick: () => toggleSyntax(), title: 'What the text takes: the work file and text2music' }, 'Syntax', el('kbd', { text: 'F1' })),
     el('button', { onclick: edVoices, title: 'Name the voices of this piece (and of others)' }, 'Voices'),
     el('button', { onclick: edMeter, title: 'The meter the piece opens in (a change further on: a meter: token before the bar)' }, 'Meter'),
+    el('button', { onclick: edLyrics, title: 'Type in the piece’s text once: the words Lector misread are put right in every voice' }, 'Lyrics'),
     el('button', { class: 'primary', id: 'edSaveBtn', onclick: edSave, title: 'Keep the changed systems as corrections: the next build writes them in' }, 'Save', el('kbd', { text: 'Ctrl+S' })),
     el('button', { onclick: () => closeEditor() }, 'Close', el('kbd', { text: 'Esc' })));
   const modes = el('div', { class: 'seg', id: 'edModes', role: 'group', 'aria-label': 'The code' }, [['code', 'text2music'], ['mei', 'MEI']].map(([m, label]) =>
@@ -1384,11 +1401,17 @@ function edBack() {
     const at = edErrorAt();
     if (at) cls[at.ln] = 'bad';
   }
-  const sp = ED.spot;
+  const marks = edLyricMarks(lines), sp = ED.spot;      // per line: the lyrics' marks, and over them the spot
+  if (sp && sp.z > sp.a) marks[sp.ln] = [...(marks[sp.ln] || []).filter(m => m.z <= sp.a || m.a >= sp.z), { ...sp, spot: true }];
   back.replaceChildren(...lines.map((l, i) => {
     const d = el('div', { class: cls[i] || null, 'data-n': String(i + 1) });
-    if (sp && sp.ln === i && sp.z > sp.a) d.append(l.slice(0, sp.a), el('mark', { class: sp.cls || null, text: l.slice(sp.a, sp.z) }), l.slice(sp.z));
-    else d.textContent = l;
+    let at = 0;
+    for (const m of (marks[i] || []).sort((x, y) => x.a - y.a)) {
+      if (m.a < at) continue;
+      d.append(l.slice(at, m.a), el('mark', { class: m.cls || null, 'data-spot': m.spot ? '1' : null, text: l.slice(m.a, m.z) }));
+      at = m.z;
+    }
+    d.append(l.slice(at));
     return d;
   }));
   edSyncScroll();
@@ -1403,7 +1426,7 @@ function edCaretTo(sp, focus = true) {
   if (focus) ta.focus({ preventScroll: true });
   ta.setSelectionRange(pos, pos);
   // where the token is drawn (a wrapped line takes more than one row): the backdrop knows
-  const back = $('#edBack'), row = back.children[sp.ln], mark = row && row.querySelector('mark');
+  const back = $('#edBack'), row = back.children[sp.ln], mark = row && (row.querySelector('mark[data-spot]') || row.querySelector('mark'));
   const y = row ? row.offsetTop + (mark ? mark.offsetTop : 0) : sp.ln * 20;     // a row holds its mark
   if (y < ta.scrollTop + 4 || y + 40 > ta.scrollTop + ta.clientHeight) ta.scrollTop = Math.max(0, y - ta.clientHeight / 3);
   edSyncScroll();
@@ -1467,19 +1490,40 @@ function edLightScore(move) {
   let first = null;
   const pick = q => box.querySelectorAll(q).forEach(g => { g.classList.add('ed-on'); first = first || g; });
   if (sel.key) pick(`[data-id="${sel.key}"], [data-id^="${sel.key}-"]`);
-  else if (sel.id && !/^m-?\d+$/.test(sel.id)) pick(`[data-id="${CSS.escape(sel.id)}"]`);
-  const m = sel.bar != null ? box.querySelector(`g.measure[data-id="m${sel.bar}"]`) : null;
-  if (m) {
-    const sys = sel.sys ? m.closest('g.system') : null;
-    const staff = sys ? null : m.querySelectorAll(':scope > g.staff')[sel.vi - 1];
-    const target = sys || staff || m, b = target.getBBox(), pad = sys ? 0 : b.height * 0.1;
-    const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    for (const [k, val] of Object.entries({ x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad, rx: pad / 2 })) r.setAttribute(k, val);
-    r.setAttribute('class', 'ed-bar');
-    target.insertBefore(r, target.firstChild);
-    first = first || r;
+  else if (sel.id && !/^m-?\d+[a-z]?$/.test(sel.id)) pick(`[data-id="${CSS.escape(sel.id)}"]`);
+  const range = sel.bar == null ? null : sel.sys && ED.v.ranges[sel.sys - 1] ? ED.v.ranges[sel.sys - 1] : [sel.bar, sel.bar];
+  const ms = range ? edMeasures(box, range[0], range[1]) : [];
+  if (sel.sys) {
+    // The engraving breaks its lines where Verovio finds room, not where the
+    // print does: a printed system is outlined on each line it runs over.
+    const lines = new Map();
+    ms.forEach(m => { const g = m.closest('g.system') || m.parentNode; if (!lines.has(g)) lines.set(g, []); lines.get(g).push(m.getBBox()); });
+    lines.forEach((bs, g) => {
+      const x = Math.min(...bs.map(b => b.x)), y = Math.min(...bs.map(b => b.y));
+      const r = edOutline(g, { x, y, width: Math.max(...bs.map(b => b.x + b.width)) - x, height: Math.max(...bs.map(b => b.y + b.height)) - y }, 0);
+      first = first || r;
+    });
+  } else {
+    ms.forEach(m => {      // a bar cut by a barline inside it is two measures (m13, m13b)
+      const staff = m.querySelectorAll(':scope > g.staff')[sel.vi - 1], target = staff || m, b = target.getBBox();
+      const r = edOutline(target, b, b.height * 0.1);
+      first = first || r;
+    });
   }
   if (move && first) edReveal($('#edScorePane'), first);
+}
+function edMeasures(box, a, z) {
+  return [...box.querySelectorAll('g.measure')].filter(g => {
+    const mm = (g.dataset.id || '').match(/^m(-?\d+)[a-z]?$/);
+    return mm && +mm[1] >= a && +mm[1] <= z;
+  });
+}
+function edOutline(target, b, pad) {
+  const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  for (const [k, val] of Object.entries({ x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad, rx: pad / 2 })) r.setAttribute(k, val);
+  r.setAttribute('class', 'ed-bar');
+  target.insertBefore(r, target.firstChild);
+  return r;
 }
 function edLightPrint(move) {
   const pr = $('#edPrint'), sel = ED.sel;
@@ -1516,7 +1560,7 @@ function edReveal(pane, x) {
 // --- clicks and the caret
 function edScoreClick(e) {
   const t = e.target, m = t.closest && t.closest('g.measure');
-  const mm = m && (m.dataset.id || '').match(/^m(-?\d+)$/);
+  const mm = m && (m.dataset.id || '').match(/^m(-?\d+)[a-z]?$/);
   if (!mm) return;
   const bar = +mm[1], staff = t.closest('g.staff');
   const vi = staff ? [...m.querySelectorAll(':scope > g.staff')].indexOf(staff) + 1 || 1 : (ED.sel && ED.sel.vi) || 1;
@@ -1524,7 +1568,7 @@ function edScoreClick(e) {
   const id = g ? g.dataset.id : null;
   const nm = id && id.match(/^(v1-(\d+)-n\d+)/);
   if (nm) return edSelect({ key: nm[1], vi: +nm[2], bar, id }, 'score');
-  const rm = id && id.match(/^m-?\d+-s(\d+)-r(\d+)$/);
+  const rm = id && id.match(/^m-?\d+[a-z]?-s(\d+)-r(\d+)$/);
   if (rm) return edSelect({ vi: +rm[1], bar, rest: +rm[2], id }, 'score');
   edSelect({ vi, bar, id: id || `m${bar}` }, 'score');
 }
@@ -1562,19 +1606,23 @@ function edCaret() {
   if (head) { const k = +head[1]; if (ED.v.ranges[k - 1]) edSelect({ vi: 1, bar: ED.v.ranges[k - 1][0], sys: k }, 'code'); return; }
   const hit = (ED.idx.byLine[ln] || []).find(h => h.a <= col && col <= h.z);
   const vi = hit ? hit.vi : ED.idx.lineVoice[ln];
-  if (!vi) return;
+  if (!vi) {                                    // a syllable: the note it is sung on
+    const at = edLyricNote(ln, col);
+    if (at) { ED.sel = at.sel; ED.spot = at.spot; edBack(); edLightScore(true); edLightPrint(true); }
+    return;
+  }
   const bar = hit && hit.rest ? hit.bar + ED.idx.off : edBarAt(vi, ln, col);
   if (bar === null) return;
   edSelect({ key: hit && hit.key, vi, bar, rest: hit && hit.rest }, 'code');
 }
 function edSelOfId(id) {
   if (!id) return null;
-  let m = id.match(/^m(-?\d+)$/);
+  let m = id.match(/^m(-?\d+)[a-z]?$/);
   if (m) return { vi: (ED.sel && ED.sel.vi) || 1, bar: +m[1], id };
-  m = id.match(/^m(-?\d+)-s(\d+)-r(\d+)$/);
+  m = id.match(/^m(-?\d+)[a-z]?-s(\d+)-r(\d+)$/);
   if (m) return { vi: +m[2], bar: +m[1], rest: +m[3], id };
   const g = $('#edScore').querySelector(`[data-id="${CSS.escape(id)}"]`), ms = g && g.closest('g.measure');
-  const bm = ms && (ms.dataset.id || '').match(/^m(-?\d+)$/);
+  const bm = ms && (ms.dataset.id || '').match(/^m(-?\d+)[a-z]?$/);
   const nm = id.match(/^(v1-(\d+)-n\d+)/);
   const staff = g && g.closest('g.staff');
   const vi = nm ? +nm[2] : staff && ms ? [...ms.querySelectorAll(':scope > g.staff')].indexOf(staff) + 1 : 1;
@@ -1636,6 +1684,7 @@ function edPrintSystems() {
 function edInput() {
   if (ED.mode !== 'code') return;
   ED.text = $('#edText').value;
+  if (ED.lyr && ED.text === ED.lyr.before) ED.lyr = null;      // the lyrics put right taken back (Ctrl+Z)
   edBack(); edShowState(); edShowProblems();
   clearTimeout(ED.timer); ED.timer = setTimeout(edCheck, 700);
 }
@@ -1698,16 +1747,19 @@ function edShowProblems() {
     items.push(el('div', { class: 'bad' + (go ? ' pt' : ''), text: '⚑ ' + p.text, onclick: go }));
   }
   if (!items.length) items.push(el('div', { class: 'ok', text: `✓ compiles, and every voice’s bars add up · ${Object.keys(v.map.notes).length} notes linked to the engraving` }));
-  box.replaceChildren(...items);
+  box.replaceChildren(...items, ...edLyricItems());
 }
 async function edSave() {
   if (!ED.v || !edDirty()) return;
   clearTimeout(ED.timer);
   const text = ED.text, n = ED.n;
-  const known = !ED.error && ED.v.text === text ? ED.v.problems : [];
-  if (known.length && !confirm(`Gradus still finds in this piece:\n\n${known.map(p => '• ' + p.text).join('\n')}\n\nSave anyway?`)) return;
   await act(async () => {
-    const r = await api('/api/piece/save', { name: S.current, n, text });
+    // what Gradus finds (does not compile, bars that differ …) is asked about, never a refusal
+    let r = await api('/api/piece/save', { name: S.current, n, text });
+    if (r.confirm) {
+      if (!confirm(r.confirm)) return;
+      r = await api('/api/piece/save', { name: S.current, n, text, force: true });
+    }
     if (n !== ED.n) return;
     S.p = r.project;
     const ta = $('#edText'), pos = ta.selectionStart, top = ta.scrollTop;
@@ -1720,7 +1772,9 @@ async function edSave() {
     const no = sid => r.piece.ids.indexOf(sid) + 1;
     const said = [r.meter ? `the piece opens in ${r.meter}` : '', r.corrected.length ?`system${r.corrected.length > 1 ? 's' : ''} ${r.corrected.map(no).join(', ')} corrected` : '',
       r.accepted.length ? `system${r.accepted.length > 1 ? 's' : ''} ${r.accepted.map(no).join(', ')} back to the read` : ''].filter(Boolean).join(', ');
-    toast(said ? `Saved: ${said}. The next build writes it in.` : 'Nothing changed.');
+    const left = (r.kept_anyway || []).length;
+    toast(said ? `Saved: ${said}${left ? `, ${left} problem${left > 1 ? 's' : ''} left as you chose` : ''}. The next build writes it in.`
+      : 'Nothing changed.');
   });
 }
 function edMode(m) {
@@ -1728,6 +1782,124 @@ function edMode(m) {
   ED.mode = m;
   document.querySelectorAll('#edModes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   edShowCode(); edShowProblems();
+}
+
+// --- the piece's text, typed in once ------------------------------------------
+// Lector misreads the small type of the lyrics most: pen- set for pen- ser, beu- reux, a hyphen
+// lost. The text typed in once (kept in the plan), as the print or the poem has it, puts the
+// misread words right in every voice (gradusomr/lyrics.py) -- into the text being edited, where
+// they are marked: green what was put right, amber what was left as read (not in the text, or
+// too unlike it). Ctrl+Z takes it back; Save keeps it.
+function edLyrics() {
+  if (!ED.v) return;
+  if (ED.mode !== 'code') edMode('code');
+  const n = ED.n, piece = S.p.plan.pieces.find(x => x.n === n);
+  const ta = el('textarea', { class: 'work lyr', spellcheck: 'false', 'aria-label': 'The piece’s text',
+    placeholder: 'Que je porte d’envie à mon heureux penser,\nQui void comme il luy plait celle qui me tourmente: …' });
+  ta.value = ED.v.lyrics || (piece && piece.lyrics) || '';
+  const err = el('div', { class: 'vn-err', role: 'alert' });
+  const strict = el('input', { type: 'checkbox', id: 'lyrStrict' });
+  strict.checked = localStorage.getItem('gradusomr.lyricsStrict') === '1';
+  const go = async () => {
+    if (!ta.value.trim()) { err.textContent = 'Type in the piece’s text first.'; return; }
+    okBtn.disabled = true;
+    localStorage.setItem('gradusomr.lyricsStrict', strict.checked ? '1' : '0');
+    try {
+      const r = await api('/api/piece/lyrics', { name: S.current, n, lyrics: ta.value, text: ED.text, strict: strict.checked });
+      if (n !== ED.n) return;
+      ED.v.lyrics = r.lyrics;                  // with the cuts put right by hand, as its hyphens
+      if (piece) piece.lyrics = ED.v.lyrics;
+      closeDialog();
+      edPutLyrics(r);
+    } catch (e) { err.textContent = e.message; okBtn.disabled = false; }
+  };
+  const okBtn = el('button', { class: 'primary', onclick: go }, 'Put right', el('kbd', { text: 'Ctrl+Enter' }));
+  const box = el('div', { class: 'dlg', onkeydown: e => {
+    e.stopPropagation();                       // not the page's keys, the editor's or the review's
+    if (e.key === 'Escape') { e.preventDefault(); closeDialog(); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); }
+  } },
+    el('h3', { text: `Lyrics of piece ${n}` }),
+    el('div', { class: 'note', text: ED.v.title }),
+    ta,
+    el('p', { class: 'hint', text: 'The whole text once, as the print or the poem has it: line breaks, hyphens and spacing as they come, a refrain once. Every voice is matched to it, with its repeats and the words it leaves out; a word too unlike the text stays as read. Only the spelling changes: each syllable stays on its note, with its punctuation and capital as printed. The text is kept with the piece.' }),
+    el('p', { class: 'hint', text: 'A word is cut into syllables the same way wherever it is sung on as many notes: as typed here with its hyphens (A-ma-ril-li), else as you cut it in the text since saving (that cut is then kept here, as its hyphens), else as most of its places cut it.' }),
+    el('label', { class: 'row', for: 'lyrStrict', style: { gap: '6px', alignItems: 'center' } }, strict,
+      el('span', { text: 'Strict: every syllable from this text, none left as read (a word unlike the text is put to the word its place comes nearest; a note left over holds the syllable, _)' })),
+    err,
+    el('div', { class: 'row end', style: { marginTop: '12px' } }, el('button', { onclick: closeDialog }, 'Cancel', el('kbd', { text: 'Esc' })), okBtn));
+  $('#dialog').replaceChildren(box);
+  $('#dialog').setAttribute('aria-label', `The lyrics of piece ${n}`);
+  $('#dialog').classList.add('on');
+  ta.focus();
+}
+function edPutLyrics(r) {
+  const ta = $('#edText');
+  ED.lyr = { words: r.words, matched: r.matched, before: ta ? ta.value : ED.text,
+    marks: [...r.changed.map(c => ({ ...c, tok: c.new, cls: 'lyr-fix' })), ...r.unmatched.map(u => ({ ...u, tok: u.word, cls: 'lyr-left' }))] };
+  if (ta && r.text !== ta.value) {
+    const top = ta.scrollTop;
+    // through the textarea's own editing, so that Ctrl+Z takes it back (an input: checked as typed)
+    ta.focus({ preventScroll: true }); ta.select();
+    if (!document.execCommand('insertText', false, r.text) || ta.value !== r.text) { ta.value = r.text; edInput(); }
+    ta.scrollTop = top;
+    if (r.changed.length) edLyricGo(r.changed[0]);
+  } else { edBack(); edShowProblems(); }
+  const k = r.changed.length, left = r.unmatched.length, cut = r.recut || 0, kept = r.kept || [];
+  const also = (cut ? `; ${cut} word${cut > 1 ? 's' : ''} cut as elsewhere` : '') + (kept.length ? ` (${kept.join(', ')}: kept in the text typed in)` : '');
+  toast(k ? `${k} syllable${k > 1 ? 's' : ''} put right${left ? `, ${left} left as read` : ''}${also}: check them, then Save.`
+    : left ? `Nothing to put right; ${left} syllable${left > 1 ? 's' : ''} left as read.` : 'The lyrics are as typed in already.');
+}
+// the marks that still stand where they were made: a syllable typed over since loses its own
+function edLyricMarks(lines) {
+  const out = {};
+  if (ED.mode !== 'code' || !ED.lyr) return out;
+  for (const m of ED.lyr.marks) if ((lines[m.ln] || '').slice(m.a, m.z) === m.tok) (out[m.ln] = out[m.ln] || []).push(m);
+  return out;
+}
+function edLyricItems() {
+  if (ED.mode !== 'code' || !ED.lyr) return [];
+  const now = Object.values(edLyricMarks(ED.text.split('\n'))).flat().sort((x, y) => x.ln - y.ln || x.a - y.a);
+  const fix = now.filter(m => m.cls === 'lyr-fix').length, left = now.length - fix;
+  const hide = el('button', { class: 'link', onclick: () => { ED.lyr = null; edBack(); edShowProblems(); }, text: 'hide' });
+  const head = el('div', { class: left ? 'warn' : 'ok' },
+    `♪ Lyrics: ${fix} syllable${fix === 1 ? '' : 's'} put right (green)` +
+    (left ? `, ${left} left as read (amber: not in the text, or too unlike it)` : '') + (now.length ? ' · click one to go there' : ''), hide);
+  const groups = new Map();                    // by system and voice, in the text's order
+  for (const m of now) {
+    const key = `${m.system} ${m.voice}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  const rows = [...groups.values()].map(list => el('div', { class: 'lyr' },
+    el('b', { text: `${list[0].system} · ${list[0].voice}` }),
+    ...list.map(m => el('span', { class: 'go ' + (m.cls === 'lyr-fix' ? 'fix' : 'left'), title: m.cls === 'lyr-fix' ? `read: ${m.old}` : 'left as read',
+      text: m.cls === 'lyr-fix' ? `${m.old} → ${m.new}` : m.word, onclick: () => edLyricGo(m) }), ' ')));
+  return [head, ...rows];
+}
+function edLyricGo(m) {
+  const at = edLyricNote(m.ln, m.a);
+  if (at) { ED.sel = at.sel; edLightScore(true); edLightPrint(true); }
+  ED.spot = { ln: m.ln, a: m.a, z: m.z, cls: '' };
+  edBack(); edCaretTo(ED.spot, false);
+}
+// the note a syllable of a lyric line is sung on: as many notes into the voice line above as it is
+// syllables into its own (rests and holds take none); and where the syllable is
+function edLyricNote(ln, col) {
+  const lines = ED.text.split('\n'), line = lines[ln] || '', m = line.match(/^\s*>(?!>)/);
+  if (!m) return null;
+  const toks = [...line.slice(m[0].length).matchAll(/\S+/g)].map(t => ({ a: t.index + m[0].length, z: t.index + m[0].length + t[0].length }));
+  let t = -1;
+  toks.forEach((x, i) => { if (x.a <= col) t = i; });
+  if (t < 0) return null;
+  let vl = ln - 1;
+  while (vl >= 0 && /^\s*>/.test(lines[vl])) vl--;
+  const seen = new Set();
+  const notes = (ED.idx.byLine[vl] || []).filter(h => h.key && !seen.has(h.key) && seen.add(h.key)).sort((x, y) => x.a - y.a);
+  const note = notes[t];
+  if (!note) return null;
+  const bar = edBarAt(note.vi, vl, note.a);
+  return bar === null ? null : { sel: { key: note.key, vi: note.vi, bar }, spot: { ln, a: toks[t].a, z: toks[t].z, cls: '' } };
 }
 
 function edVoices() {
@@ -1940,6 +2112,7 @@ const SYNTAX = [
     ['(c4 d4 e4)', 'A slur over the notes.'],
     ['"tasto solo" c3/1', 'A text above the note.'],
     ['c3/2{6}  g2/1{6/4}  d3{#}  g2/1{7 6}', 'Figures under a bass note: stacked top to bottom with /, in succession with a space.'],
+    ['f3/2.{5/3 _ 6/4}  f3/2.{_ _ 5/3}', 'A figure inside a held note, the note kept whole: _ is a place where none begins (the 6/4 two quarters into the dotted half).'],
     ['!p  !f  !<  !>  !!', 'Dynamics before a note; a hairpin runs to the next dynamic, !! ends one.'],
   ]],
   ['At a barline, in one voice for all', [

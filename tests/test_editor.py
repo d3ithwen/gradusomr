@@ -133,18 +133,43 @@ def test_saving_keeps_the_systems_the_text_changes_as_corrections(tmp_path) -> N
     assert mark["status"] == "corrected" and mark["read"] == read and "b4/2 c5" in mark["text"]
     # what the editor shows next is the piece with its correction in
     assert rv.apply(text, ["1.1", "1.2", "2.1"], [], rv.load(tmp_path))[0] == fixed
-    with pytest.raises(ValueError, match="the header .* comes from the plan"):
-        ed.save(tmp_path, plan, 1, fixed.replace("title: Alpha", "title: Beta"))
+    asked = ed.save(tmp_path, plan, 1, fixed.replace("title: Alpha", "title: Beta"))
+    assert "the header (title, clefs …) comes from the plan" in asked["confirm"]
+    assert "Nothing else changed" in asked["confirm"]
     with pytest.raises(ValueError, match="the piece has 3 systems .* this text has 2"):
         ed.save(tmp_path, plan, 1, header + "\n" + "\n".join(f"{b.head}\n{b.body}\n" for b in blocks[:2]))
     longer = fixed.replace("b4/2 c5 |", "b4/2 c5 | b4/1 |")
-    with pytest.raises(ValueError, match=r"system 2 \(1.2\): the voices have different bars"):
-        ed.save(tmp_path, plan, 1, longer)
-    assert rv.load(tmp_path)["1.2"]["text"] == mark["text"]          # refused: nothing kept
+    asked = ed.save(tmp_path, plan, 1, longer)
+    assert "system 2: the voices have different bars: S 3, B 2" in asked["confirm"]
+    assert rv.load(tmp_path)["1.2"]["text"] == mark["text"]          # asked first: nothing kept yet
+    kept = ed.save(tmp_path, plan, 1, longer, force=True)           # the user saves anyway
+    assert kept["corrected"] == ["1.2"] and any("different bars" in f for f in kept["kept_anyway"])
+    assert "b4/1 |" in rv.load(tmp_path)["1.2"]["text"]
     # written back as it was read: accepted
     assert ed.save(tmp_path, plan, 1, text) == {"corrected": [], "accepted": ["1.2"], "meter": None}
     assert rv.load(tmp_path)["1.2"]["status"] == "accepted"
 
+
+
+def test_a_cut_put_right_by_hand_goes_to_every_voice_and_into_the_text_typed_in(tmp_path) -> None:
+    _gradus()
+    plan = _print(tmp_path)
+    text = rv.pieces_of(tmp_path, plan)[0]["text"]
+    sung = (text.replace("S: b4/1 | b4 |\nB:", "S: b4/1 | b4 |\n> Amar- illi\nB:", 1)
+                .replace("B: b4/1 | b4 |\n\n## 2", "B: b4/1 | b4 |\n> Amar- illi\n\n## 2", 1))
+    assert ed.save(tmp_path, plan, 1, sung)["corrected"] == ["1.1"]
+    edited = sung.replace("> Amar- illi", "> Ama- rilli", 1)          # S's cut put right, not yet saved
+    r = ed.correct_lyrics(tmp_path, plan, 1, "Amarilli", edited)
+    assert [x for x in r["text"].split("\n") if x.startswith(">")] == ["> Ama- rilli", "> Ama- rilli"]
+    assert r["recut"] == 1 and r["kept"] == ["Ama-rilli"] and r["lyrics"] == "Amarilli".replace("Ama", "Ama-", 1)
+    assert json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))["pieces"][0]["lyrics"] == "Ama-rilli"
+    # strict: none left as read
+    odd = sung.replace("> Amar- illi", "> Ana- rixxu", 1)              # too unlike to be put right ...
+    assert "> Ana- rixxu" in ed.correct_lyrics(tmp_path, plan, 1, "Amarilli", odd)["text"]
+    # ... but for strict, and then cut as B, whose read is the print's
+    assert "> Amar- illi\nB" in ed.correct_lyrics(tmp_path, plan, 1, "Amarilli", odd, strict=True)["text"]
+    gone = sung.replace("> Amar- illi", "> Qx- zz", 1)                 # like no word of the text: held
+    assert "> _ _\nB" in ed.correct_lyrics(tmp_path, plan, 1, "Amarilli", gone, strict=True)["text"]
 
 
 def test_the_meter_changed_in_the_header_is_the_pieces_once_saved(tmp_path) -> None:
@@ -153,10 +178,9 @@ def test_the_meter_changed_in_the_header_is_the_pieces_once_saved(tmp_path) -> N
     plan["pieces"][0]["meter"] = "4/4"
     text = rv.pieces_of(tmp_path, plan)[0]["text"]
     assert "\nmeter: 4/4\n" in text
-    with pytest.raises(ValueError, match="meter: 3/2 has 6 quarters to the bar"):
-        ed.save(tmp_path, plan, 1, text.replace("meter: 4/4", "meter: 3/2"))
-    with pytest.raises(ValueError, match=r"the header \(title, clefs …\) comes from the plan .* but for its meter"):
-        ed.save(tmp_path, plan, 1, text.replace("meter: 4/4", "meter: 2/2").replace("title: Alpha", "title: Beta"))
+    assert "meter: 3/2 has 6 quarters to the bar" in ed.save(tmp_path, plan, 1, text.replace("meter: 4/4", "meter: 3/2"))["confirm"]
+    asked = ed.save(tmp_path, plan, 1, text.replace("meter: 4/4", "meter: 2/2").replace("title: Alpha", "title: Beta"))
+    assert "the header (title, clefs …) comes from the plan and is not saved here, but for its meter" in asked["confirm"]
     assert "meter_set" not in json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))["pieces"][0]
     # the meter and a correction at once
     read = rv.split(text)[1][1].body

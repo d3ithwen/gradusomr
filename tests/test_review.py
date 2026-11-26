@@ -201,8 +201,12 @@ def test_a_correction_is_checked_and_engraved_before_it_is_kept(tmp_path) -> Non
     use_gradus()
     plan = _print(tmp_path)
     read = _block(tmp_path, plan, "1.2")
-    with pytest.raises(ValueError, match="no line for B"):
-        rv.mark(tmp_path, plan, "1.2", "correct", read, read.split("\nB:")[0])
+    # a voice without its line is asked about, and kept when the reviewer says so
+    asked = rv.mark(tmp_path, plan, "1.2", "correct", read, read.split("\nB:")[0])
+    assert "no line for B" in asked["confirm"] and "1.2" not in rv.load(tmp_path)
+    kept = rv.mark(tmp_path, plan, "1.2", "correct", read, read.split("\nB:")[0], force=True)
+    assert kept["status"] == "corrected"
+    rv.mark(tmp_path, plan, "1.2", "reopen", read)
     # a bar that does not add up is shown to be fixed (or saved anyway), not refused
     long = rv.notation(tmp_path, plan, "1.2", read.replace("b4/2 r/2", "b4/2 r/1"))
     assert long["problems"] == ["S: ends at 10 quarters into the system, 2 bars need 8"]
@@ -214,7 +218,7 @@ def test_a_correction_is_checked_and_engraved_before_it_is_kept(tmp_path) -> Non
     assert rv.load(tmp_path)["1.2"] | {"at": None} == {"status": "corrected", "read": read, "text": fixed, "at": None}
 
 
-def test_voices_with_different_bars_are_named_and_never_saved(tmp_path) -> None:
+def test_voices_with_different_bars_are_named_and_saved_only_when_confirmed(tmp_path) -> None:
     assert rv.voice_bars("S: c4/1 | d4 |\n> la la\nB: c3/1 |") == {"S": 2, "B": 1}
     assert rv.uneven("S: c4/1 | d4 |\nB: c3/1 | d3 |") is None
     assert rv.uneven("S: c4/1 | d4 |\nA: e4/1 | f4 |\nB: c3/1 |") == (
@@ -233,9 +237,37 @@ def test_voices_with_different_bars_are_named_and_never_saved(tmp_path) -> None:
     shown = rv.notation(tmp_path, plan, "1.2", more)
     assert shown["problems"][0].startswith("the voices have different bars: S 3, B 2 -- ")
     assert not any("bars written" in p for p in shown["problems"])     # Gradus's, measured on the longest
-    with pytest.raises(ValueError, match="not saved: the voices have different bars"):
-        rv.mark(tmp_path, plan, "1.2", "correct", read, more)
+    asked = rv.mark(tmp_path, plan, "1.2", "correct", read, more)
+    assert "the voices have different bars: S 3, B 2" in asked["confirm"]
     assert "1.2" not in rv.load(tmp_path)
+    rv.mark(tmp_path, plan, "1.2", "correct", read, more, force=True)
+    assert rv.load(tmp_path)["1.2"]["text"] == more.strip("\n")
+
+
+def test_a_bar_the_print_breaks_over_two_systems_is_counted_in_both() -> None:
+    if not (gradus_server() / "app" / "music" / "text2music.py").exists():
+        pytest.skip("needs the Gradus checkout (scripts.omr.work)")
+    from gradusomr.paths import use_gradus
+
+    use_gradus()
+    from scripts.omr import work as wk
+
+    from gradusomr import editor as ed
+
+    if not hasattr(wk, "_walk_block"):
+        pytest.skip("needs a Gradus that walks split bars (text2music 0.18.0)")
+    head = "title: x\nmeter: 4/4\nclefs: G2 F4\n"
+    _, blocks = rv.split(head + "\n## 1 (bars 1-2)\nS: c5/2 d5 | e5/4 f5\nB: c3/1 | e3/2\n"
+                         "\n## 2 (bars 2-4)\nS: g5/4 a5 | b5/1 | c6/2 :| d6/2 |\nB: f3/2 | g3/1 | a3/2 :| b3/2 |\n")
+    assert rv.bar_counts(head, blocks) == [({"S": 2, "B": 2}, True), ({"S": 3, "B": 3}, False)]
+    assert rv.uneven_in(head, blocks) == [None, None]
+    rv.renumber(blocks, head)
+    assert [b.head for b in blocks] == ["## 1 (bars 1-2)", "## 2 (bars 2-4)"]
+    # the repeat sign inside bar 4 does not end it
+    text = rv.join(head, blocks)
+    assert rv.midbars(text, ["S", "B"]) == {1: {3}, 2: {3}}
+    bars = ed.code_map(text, ["S", "B"], rv.midbars(text, ["S", "B"]))["bars"]["1"]
+    assert sorted(bars, key=int) == ["1", "2", "3", "4"]       # g5 goes on with bar 2, d6 stays in 4
 
 
 def test_a_voice_sung_an_octave_lower_takes_its_clef_and_its_marks_along(tmp_path) -> None:
