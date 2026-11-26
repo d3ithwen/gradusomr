@@ -151,15 +151,26 @@ def _lowest_staff(root: Any) -> str | None:
 
 def add_figures(root: Any, rng: random.Random) -> int:
     """Figure the lowest staff of a piece: one column under (or over) a share of
-    its notes, each tied to its note by `startid`. Returns the columns added; a
-    staff with two voices is left alone."""
+    its notes, each tied to its note by `startid`; in a share of its held notes
+    a column (or two) where an upper voice begins a note, by `tstamp`, with or
+    without one on the note itself (`figures.inner_times`). Returns the columns
+    added; a staff with two voices is left alone."""
     from gradusomr.corpus import figures as fig  # noqa: PLC0415
+    from gradusomr.render.svglabels import timeline  # noqa: PLC0415
 
     low = _lowest_staff(root)
     if low is None:
         return 0
     st = fig.style(rng)
+    tl = timeline(root)
     added = 0
+
+    def put(k: int, col: str, **where: str) -> None:
+        nonlocal added
+        xml = fig.harm_xml(f"fig{k}x{added}", low, col, st, rng, **where)
+        measure.append(etree.fromstring(f'<x xmlns="{MEI[1:-1]}">{xml}</x>')[0])
+        added += 1
+
     for k, measure in enumerate(root.iter(f"{MEI}measure")):
         staff = next((s for s in measure.findall(f"{MEI}staff") if s.get("n") == low), None)
         if staff is None:
@@ -167,18 +178,27 @@ def add_figures(root: Any, rng: random.Random) -> int:
         layers = [ly for ly in staff.findall(f"{MEI}layer") if next(ly.iter(f"{MEI}note"), None) is not None]
         if len(layers) > 1:
             return 0
+        beat = tl.beat.get(measure.get(XMLID) or "")
+        moving = {tl.onset[i] for s in measure.findall(f"{MEI}staff") if s.get("n") != low
+                  for e in s.iter(f"{MEI}note", f"{MEI}chord")
+                  if (i := e.get(XMLID) or "") in tl.onset and tl.length.get(i)}
         for el in (layers[0].iter(f"{MEI}note", f"{MEI}chord") if layers else ()):
             up = el.getparent()
             if el.tag == f"{MEI}note" and up is not None and up.tag == f"{MEI}chord":
                 continue
             if el.get("grace") or (up is not None and up.tag in (f"{MEI}tuplet", f"{MEI}graceGrp")):
                 continue
-            if not el.get(XMLID) or rng.random() >= st.density:
+            eid = el.get(XMLID)
+            if not eid:
                 continue
-            col = fig.pick(rng, st, False)[0]
-            xml = fig.harm_xml(f"fig{k}x{added}", low, col, st, rng, startid=el.get(XMLID))
-            measure.append(etree.fromstring(f'<x xmlns="{MEI[1:-1]}">{xml}</x>')[0])
-            added += 1
+            inner = fig.inner_times(rng, st, tl.onset[eid], tl.length[eid], moving)                 if beat and eid in tl.onset and eid in tl.length else []
+            if inner and beat:
+                if rng.random() < fig.ON_ONSET:
+                    put(k, fig.pick(rng, st, False)[0], startid=eid)
+                for t in inner:
+                    put(k, fig.pick(rng, st, False)[0], tstamp=f"{float(1 + t / beat):g}")
+            elif rng.random() < st.density:
+                put(k, fig.pick(rng, st, False)[0], startid=eid)
     return added
 
 

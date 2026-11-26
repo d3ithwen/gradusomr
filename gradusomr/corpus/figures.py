@@ -10,7 +10,10 @@ edition prints them. One edition keeps one style:
 - a raised figure as `6+`, as a slashed digit (SMuFL `figbass6Raised`) or
   with a sharp before it;
 - accidentals as the music font's figure sharp, flat and natural (Verovio
-  turns U+266F/266D/266E into them), now and then after the number.
+  turns U+266F/266D/266E into them), now and then after the number;
+- a figure inside a held note, where another voice moves (`inner_times`): a
+  6/4 under the tenor's note two quarters into the bass's dotted half, with
+  or without a figure on the bass note itself (Schein, Diletti pastorali).
 
 What a figure MEANS is not modelled -- Lector reads what is printed, and the
 labels come from the engraving (`svglabels`), not from here.
@@ -19,6 +22,8 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
+from fractions import Fraction
+from math import gcd
 from xml.sax.saxutils import escape
 
 # rows top to bottom; '#', 'b', 'n' an accidental (before the number unless it
@@ -45,6 +50,11 @@ class Style:
     acc_after: float        # how often an accidental follows its number
     density: float          # share of bass notes figured
     pairs: float            # share of figured notes with two figures in succession (where they fit)
+    inner: float = 0.0      # share of held notes (another voice moving inside) with a figure inside
+
+
+INNER_MAX_PLACES = 6        # a figure at most this many places into its note (an eighth into a dotted half)
+ON_ONSET = 0.65             # a note with a figure inside has one on itself too
 
 
 def style(rng: random.Random) -> Style:
@@ -53,7 +63,34 @@ def style(rng: random.Random) -> Style:
                  raised=rng.choices(["plus", "stroke", "sharp"], weights=[0.4, 0.35, 0.25])[0],
                  acc_after=rng.choice([0.0, 0.0, 0.1, 0.4]),
                  density=rng.uniform(0.25, 0.8),
-                 pairs=rng.uniform(0.0, 0.35))
+                 pairs=rng.uniform(0.0, 0.35),
+                 inner=rng.uniform(0.15, 0.6))
+
+
+def _places(onset: Fraction, length: Fraction, times: list[Fraction]) -> int:
+    n = 1
+    for t in times:
+        d = ((t - onset) / length).denominator
+        n = n * d // gcd(n, d)
+    return n
+
+
+def inner_times(rng: random.Random, st: Style, onset: Fraction, length: Fraction,
+                others: set[Fraction]) -> list[Fraction]:
+    """Where figures stand inside a held note (quarters in the bar): one, now
+    and then two, of the times another voice begins a note in it, on a beat
+    more often than between, on no finer grid than `INNER_MAX_PLACES` places.
+    Empty for most notes (`st.inner`) and for any shorter than a quarter."""
+    if length < 1 or rng.random() >= st.inner:
+        return []
+    cands = sorted(t for t in others if onset < t < onset + length and (t - onset).denominator <= 2)
+    chosen: list[Fraction] = []
+    for _ in range(2 if rng.random() < 0.25 else 1):
+        pool = [t for t in cands if t not in chosen and _places(onset, length, chosen + [t]) <= INNER_MAX_PLACES]
+        if not pool:
+            break
+        chosen.append(rng.choices(pool, weights=[3.0 if (t - onset).denominator == 1 else 1.0 for t in pool])[0])
+    return sorted(chosen)
 
 
 def pick(rng: random.Random, st: Style, may_pair: bool) -> list[str]:

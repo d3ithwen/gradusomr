@@ -18,8 +18,9 @@ to learn it:
   for a single system is taken back;
 - figured bass goes in braces after the note's value, as text2music writes
   it: `c3/2{6/4 5/3}` (columns in succession, rows top to bottom), `-{6}` on a
-  hold; a figure under a rest has no note to stand on and is dropped, with a
-  warning.
+  hold; a column inside a held note keeps its place with `_` (`fb._`), on the
+  fewest places that say it: `f3/2.{5/3 _ 6/4}`, `f3/2.{_ _ 5/3}`; a figure
+  under a rest has no note to stand on and is dropped, with a warning.
 
     blocks = [SystemRead(first_bar, [[tokens of staff 1], [tokens of staff 2], ...]), ...]
     text = work_file(blocks, voices=["Canto", ...], title="...")
@@ -29,6 +30,9 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from math import gcd
+
+from gradusomr.vocab import FIG_GAP
 
 LETTERS = "cdefgab"
 SHARPS = "fcgdaeb"
@@ -146,6 +150,27 @@ def figure_text(rows: list[list[str]]) -> str | None:
     return "/".join(out) or None
 
 
+FIG_GAP_T2M = "_"                    # text2music's place where no new figure begins (0.19.0)
+
+
+def figure_places(figs: list[str]) -> list[tuple[Fraction, str]]:
+    """A note's columns in succession -> (where in the note, as a share of it, column):
+    ['5/3', '_', '6/4'] -> [(0, '5/3'), (2/3, '6/4')]."""
+    return [(Fraction(k, len(figs)), f) for k, f in enumerate(figs) if f != FIG_GAP_T2M]
+
+
+def figure_grid(placed: list[tuple[Fraction, str]]) -> list[str]:
+    """The fewest places that put each column where it stands: the inverse of
+    `figure_places`; ['7', '_'] is just ['7'], ['_', '_'] nothing."""
+    n = 1
+    for r, _ in placed:
+        n = n * r.denominator // gcd(n, r.denominator)
+    out = [FIG_GAP_T2M] * n if placed else []
+    for r, f in placed:
+        out[int(r * n)] = f
+    return out
+
+
 def parse_tokens(tokens: list[str]) -> list[Bar]:
     """One staff's tokens -> its bars (a trailing bar without barline is kept, open)."""
     bars: list[Bar] = []
@@ -162,11 +187,11 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
     fig_ev: Event | None = None                  # the event it stands at
 
     def close_figure() -> None:
+        # a column with nothing readable keeps its place (`_`): the columns
+        # after it stay where they stand, and alone it writes nothing
         nonlocal fig_rows
         if fig_rows is not None and fig_ev is not None:
-            text = figure_text(fig_rows)
-            if text:
-                fig_ev.figs.append(text)
+            fig_ev.figs.append(figure_text(fig_rows) or FIG_GAP_T2M)
         fig_rows = None
 
     def flush_note() -> None:
@@ -194,6 +219,12 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
             close_figure()
             flush_note()
             fig_rows, fig_ev = [[]], ev
+            continue
+        if t == FIG_GAP:
+            close_figure()
+            flush_note()
+            if ev is not None:
+                ev.figs.append(FIG_GAP_T2M)
             continue
         if t.startswith("f."):
             if fig_rows is not None:
@@ -271,6 +302,10 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
     if cur or done:
         voices = [*done, cur]
         bars.append(Bar(voices[0], "", voices[1:], opens))
+    for b in bars:
+        for e in (e for ly in b.layers for e in ly):
+            if e.figs:
+                e.figs = figure_grid(figure_places(e.figs))
     return bars
 
 
@@ -412,7 +447,8 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
             continue
         if e.figs and (e.kind != "note" or e.grace):
             what = "a grace note" if e.grace else "a rest"
-            warn.append(f"{where}: figures {' '.join(e.figs)} under {what}, dropped")
+            shown = " ".join(f for f in e.figs if f != FIG_GAP_T2M)
+            warn.append(f"{where}: figures {shown} under {what}, dropped")
         if e.grace:
             continue
         if e.kind == "barrest":
@@ -745,7 +781,9 @@ def ficta_to_figures(parsed: list[list[list[Bar]]], voices: list[str], warn: lis
     """On a continuo part an accidental over a note is a figure (a raised or
     lowered third), not ficta: printed over the staff, the two look alike and
     Lector reads it as either, or both. It becomes the note's first figure
-    column, or goes if that figure was read as well. Continuo parts carry no
+    column, or goes if that figure was read as well. On a note whose figures
+    keep places (`{_ _ 6}`) it takes the empty first place, and goes beside a
+    figure there. Continuo parts carry no
     ficta in the editions read so far (Knüpfer, A-R 1999: 26 such marks, none
     ficta)."""
     for k in sorted(continuo_voices(parsed)):
@@ -758,8 +796,11 @@ def ficta_to_figures(parsed: list[list[list[Bar]]], voices: list[str], warn: lis
                         continue
                     for h in e.heads:
                         h.fic = None
-                    if FIG_ACC[fic] not in e.figs:
-                        e.figs.insert(0, FIG_ACC[fic])
+                    acc = FIG_ACC[fic]
+                    if e.figs[:1] == [FIG_GAP_T2M]:
+                        e.figs[0] = acc                 # nothing stood on the note: the accidental does
+                    elif acc not in e.figs and FIG_GAP_T2M not in e.figs:
+                        e.figs.insert(0, acc)           # (with places, put first it would move the others)
                     moved += 1
         if moved:
             name = voices[k] if k < len(voices) else f"voice {k + 1}"

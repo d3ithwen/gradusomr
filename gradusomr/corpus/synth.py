@@ -9,7 +9,8 @@ alterations (printed by the modern carry rule, sometimes cautionary),
 editorial accidentals, ties over the barline, fermatas, two-note chords,
 whole-bar rests, a clef change now and then. With `figures` > 0, that share
 of the scores has a figured bass (`corpus/figures.py`) under or over its
-lowest voice, two figures in succession placed at their beat.
+lowest voice, two figures in succession placed at their beat, and figures
+inside a held note where an upper voice moves.
 
 `synth_mei(seed)` returns MEI text; the renderer treats it like any source
 (`build --sources synth --synth-count N [--figures P]`).
@@ -98,6 +99,7 @@ def synth_mei(seed: int, figures: float = 0.0) -> str:
     bars_xml: list[list[str]] = [[] for _ in range(n_bars)]
     ties: dict[int, list[str]] = {}
     harms: dict[int, list[str]] = {}
+    moving: dict[int, set[Fraction]] = {}               # bar -> when the upper voices begin a note
     fstyle = fig.style(frng) if frng.random() < figures else None
     for k, (centre, spread) in enumerate(voices, 1):
         figured = fstyle is not None and k == len(voices)
@@ -168,7 +170,19 @@ def synth_mei(seed: int, figures: float = 0.0) -> str:
                     else:
                         cid = nid
                         xml = f'<note xml:id="{nid}" {body}>{child}</note>'
-                    if figured and fstyle and not triplet and frng.random() < fstyle.density:
+                    if not figured:
+                        moving.setdefault(b, set()).add(onset)
+                    inner = fig.inner_times(frng, fstyle, onset, q, moving.get(b, set()))                         if figured and fstyle and not triplet else []
+                    if inner and fstyle:                       # figures inside the held note
+                        hs = harms.setdefault(b, [])
+                        if frng.random() < fig.ON_ONSET:
+                            hs.append(fig.harm_xml(ids(), str(k), fig.pick(frng, fstyle, False)[0], fstyle, frng,
+                                                   startid=cid))
+                        for t in inner:
+                            beat = 1 + t * Fraction(den, 4)
+                            hs.append(fig.harm_xml(ids(), str(k), fig.pick(frng, fstyle, False)[0], fstyle, frng,
+                                                   tstamp=f"{float(beat):g}"))
+                    elif figured and fstyle and not triplet and frng.random() < fstyle.density:
                         cols = fig.pick(frng, fstyle, q >= 2)
                         hs = harms.setdefault(b, [])
                         hs.append(fig.harm_xml(ids(), str(k), cols[0], fstyle, frng, startid=cid))

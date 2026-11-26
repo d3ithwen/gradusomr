@@ -19,7 +19,10 @@ scored again without the GPU: `--from-tokens` reuses it.
 the lowest staff, drawn as for training (`corpus/figures.py`). The figures
 are scored against the engraving's own labels, bar by bar in systems whose
 bars the layout found as printed: a column is right when its whole text is
-(`6/4`, `#`), matched in order within the bar.
+(`6/4`, `#`), matched in order within the bar (`matched`), and placed when it
+also stands where it is printed in its note (`placed`: `{5/3 _ 6/4}` puts the
+6/4 two thirds in). `inner` counts the columns printed inside a note, not on
+it, and `inner_placed` those read there.
 
 `--piano` reads grand staves (`infer --piano`) and scores every note of the
 whole score against the source (`notematch`: measures aligned in order, a
@@ -41,7 +44,7 @@ import cv2
 import torch
 
 from gradusomr import layout_fit, notematch
-from gradusomr.decode import SystemRead, parse_tokens, work_file
+from gradusomr.decode import Event, SystemRead, figure_places, parse_tokens, work_file
 from gradusomr.infer import PIANO_READ_WIDTH, READ_WIDTH, load_model, piano_text, transcribe
 from gradusomr.paths import corpus_dir, use_gradus
 from gradusomr.render.engrave import engrave, load_mei
@@ -69,20 +72,34 @@ def tolerate_tuplet_rests() -> None:
     m21mei.beamTogether = beam_together
 
 
+def placed_figures(events: list[Event]) -> list[str]:
+    """A bar's figure columns in order, each with its place in its note: '6/4@2/3'."""
+    return [f"{f}@{r}" for e in events for r, f in figure_places(e.figs)]
+
+
 def bar_figures(cells: list[list[str] | None]) -> list[list[str] | None]:
-    """A staff's cells (one bar each) -> each bar's figure columns in order."""
+    """A staff's cells (one bar each) -> each bar's placed figure columns in order."""
     out: list[list[str] | None] = []
     for cell in cells:
         if cell is None:
             out.append(None)
             continue
         bars = parse_tokens(list(cell))
-        out.append([f for b in bars for e in b.events for f in e.figs])
+        out.append([f for b in bars for f in placed_figures(b.events)])
     return out
 
 
 def read_figures(staff_tokens: list[str]) -> list[list[str]]:
-    return [[f for e in b.events for f in e.figs] for b in parse_tokens(staff_tokens)]
+    return [placed_figures(b.events) for b in parse_tokens(staff_tokens)]
+
+
+def _text(f: str) -> str:
+    return f.split("@", 1)[0]
+
+
+def _inner(fs: list[str]) -> list[str]:
+    """The columns standing inside their note, not on it (none known in a gold saved without places)."""
+    return [f for f in fs if "@" in f and not f.endswith("@0")]
 
 
 def _lcs(a: list[str], b: list[str]) -> int:
@@ -96,10 +113,15 @@ def _lcs(a: list[str], b: list[str]) -> int:
     return row[-1]
 
 
+FIGURE_COUNTS = ("gold", "read", "matched", "placed", "inner", "inner_placed")
+
+
 def score_figures(gold: list[list[list[str] | None]], blocks: list[SystemRead]) -> dict[str, int]:
-    """Figure columns of the lowest staff: gold, read, matched (in order per bar),
-    over systems whose bar count was read as printed."""
-    g = r = m = 0
+    """Figure columns of the lowest staff, over systems whose bar count was read
+    as printed: gold, read, matched by text and placed by text and place (in
+    order per bar), inner (gold columns inside a note) and inner_placed. A gold
+    saved without places (an older tokens.json) is matched by text."""
+    c = dict.fromkeys(FIGURE_COUNTS, 0)
     for gsys, block in zip(gold, blocks):
         if not block.staves:
             continue
@@ -109,8 +131,13 @@ def score_figures(gold: list[list[list[str] | None]], blocks: list[SystemRead]) 
         for gb, rb in zip(gsys, mine):
             if gb is None:
                 continue
-            g, r, m = g + len(gb), r + len(rb), m + _lcs(gb, rb)
-    return {"gold": g, "read": r, "matched": m}
+            c["gold"] += len(gb)
+            c["read"] += len(rb)
+            c["matched"] += _lcs([_text(f) for f in gb], [_text(f) for f in rb])
+            c["placed"] += _lcs(gb, rb)
+            c["inner"] += len(_inner(gb))
+            c["inner_placed"] += _lcs(_inner(gb), _inner(rb))
+    return c
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -198,7 +225,8 @@ def main(argv: list[str] | None = None) -> int:
             res["bars_gold"], res["bars_layout"] = gold_bars, got_bars
         if any(c for s in gold_figs for c in s if c):
             res["figures"] = score_figures(gold_figs, blocks) if len(got_bars) == len(gold_bars) else \
-                {"gold": sum(len(c) for s in gold_figs for c in s if c), "read": 0, "matched": 0}
+                {**dict.fromkeys(FIGURE_COUNTS, 0), "gold": sum(len(c) for s in gold_figs for c in s if c),
+                 "inner": sum(len(_inner(c)) for s in gold_figs for c in s if c)}
         try:
             work = wk.read_work(wpath)
             res["structure_problems"] = len(wk.check_structure(work, [(s["first_bar"], s["bars"]) for s in layout["systems"]]))
@@ -246,9 +274,11 @@ def main(argv: list[str] | None = None) -> int:
                        precision_pct=round(100 * m / max(1, rd), 2))
     figs = [r["figures"] for r in results if "figures" in r]
     if figs:
-        g, rd, m = (sum(f[k] for f in figs) for k in ("gold", "read", "matched"))
+        g, rd, m, pl, inn, ip = (sum(f.get(k, 0) for f in figs) for k in FIGURE_COUNTS)
         summary["figures"] = {"pieces": len(figs), "gold": g, "read": rd, "matched": m,
-                              "recall_pct": round(100 * m / max(1, g), 2), "precision_pct": round(100 * m / max(1, rd), 2)}
+                              "recall_pct": round(100 * m / max(1, g), 2), "precision_pct": round(100 * m / max(1, rd), 2),
+                              "placed": pl, "placed_pct": round(100 * pl / max(1, g), 2),
+                              "inner": inn, "inner_placed": ip, "inner_pct": round(100 * ip / max(1, inn), 2)}
     print("SUMMARY " + json.dumps(summary))
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "summary.json").write_text(json.dumps({"summary": summary, "results": results}, ensure_ascii=False, indent=1),

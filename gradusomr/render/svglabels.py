@@ -15,6 +15,7 @@ Coordinates are SVG user units (MEI units x 10) inside the page margin;
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -22,7 +23,7 @@ from typing import Any
 
 from lxml import etree
 
-from gradusomr.vocab import POS_MAX, POS_MIN, POS_WINDOW_MAX, syllable_tokens
+from gradusomr.vocab import FIG_GAP, POS_MAX, POS_MIN, POS_WINDOW_MAX, syllable_tokens
 
 SVG = "{http://www.w3.org/2000/svg}"
 XLINK = "{http://www.w3.org/1999/xlink}href"
@@ -61,6 +62,7 @@ FIG_CHAR = {str(d): [f"f.{d}"] for d in range(10)} | {
 FIG_ABOVE, FIG_BELOW = 4.4, 9.0
 FIG_TOL = 0.25         # Verovio centres a column on its note, 0.6-1 space right of the head's left edge:
                        # it belongs to the last event starting left of it (less this margin, in spaces)
+MAX_PLACES = 8         # a column at most this many places into its note (an eighth into a whole note)
 MUSIC_FONTS = ("Leipzig", "Bravura", "Leland", "Gootville", "Petaluma")
 TRANSLATE = re.compile(r"translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*\)")
 PATH_H = re.compile(r"M\s*(-?[\d.]+)\s+(-?[\d.]+)\s*L\s*(-?[\d.]+)\s+(-?[\d.]+)")
@@ -106,6 +108,11 @@ class MeiIndex:
     measure_left: dict[str, str | None]
     staff_n: dict[str, str]
     cross: set[str] = field(default_factory=set)    # measures with a note drawn on another staff than its own
+    # when each event sounds and where each figure stands (`timeline`); an index
+    # made by hand knows no times, and its figures then stand by x alone
+    onset: dict[str, Fraction] = field(default_factory=dict)
+    length: dict[str, Fraction] = field(default_factory=dict)
+    harm_at: dict[str, Fraction] = field(default_factory=dict)
 
     @classmethod
     def build(cls, mei_text: str) -> MeiIndex:
@@ -138,7 +145,112 @@ class MeiIndex:
                 n = st.get("n")
                 if any((el.get("staff") or n).split(" ")[0] != n for el in st.iter(f"{MEI}note", f"{MEI}chord")):
                     cross.add(m.get(XMLID))
-        return cls(by_id, tie_start, fermata, right, left, staff_n, cross)
+        tl = timeline(root)
+        return cls(by_id, tie_start, fermata, right, left, staff_n, cross, tl.onset, tl.length, tl.harm_at)
+
+
+@dataclass
+class Timeline:
+    """When each event of a score sounds, in quarters from its measure's start."""
+    onset: dict[str, Fraction]           # note, chord, rest, space id -> onset
+    length: dict[str, Fraction]          # its sounding length (a grace note 0)
+    harm_at: dict[str, Fraction]         # harm id -> where it stands (its startid's onset, or its tstamp)
+    beat: dict[str, Fraction]            # measure id -> quarters in the meter's unit
+
+
+def _quarters_of(el: Any) -> Fraction | None:
+    d = el.get("dur")
+    if d not in QUARTERS:
+        return None
+    q = add = QUARTERS[d]
+    for _ in range(int(el.get("dots") or 0)):
+        add /= 2
+        q += add
+    return q
+
+
+def timeline(root: Any) -> Timeline:
+    """Every event's onset and length, layer by layer through beams, tuplets
+    (their num/numbase) and grace groups; a layer whose values cannot be read
+    stops there (its later events have no time). A figure stands at its
+    `startid`'s onset or at its `tstamp` in the meter's unit."""
+    onset: dict[str, Fraction] = {}
+    length: dict[str, Fraction] = {}
+    beat: dict[str, Fraction] = {}
+    unit: Fraction | None = None
+
+    def layer(el: Any) -> None:
+        t = Fraction(0)
+
+        def walk(g: Any, ratio: Fraction, grace: bool) -> bool:
+            nonlocal t
+            for ch in g:
+                if not isinstance(ch.tag, str):
+                    continue
+                tag = ch.tag[len(MEI):] if ch.tag.startswith(MEI) else ch.tag
+                if tag in ("beam", "ligature", "bTrem"):
+                    if not walk(ch, ratio, grace):
+                        return False
+                elif tag == "tuplet":
+                    num, base = ch.get("num") or "", ch.get("numbase") or ""
+                    r = Fraction(int(base), int(num)) if num.isdigit() and base.isdigit() and int(num) else Fraction(1)
+                    if not walk(ch, ratio * r, grace):
+                        return False
+                elif tag == "graceGrp":
+                    if not walk(ch, ratio, True):
+                        return False
+                elif tag in ("note", "chord", "rest", "space"):
+                    q = _quarters_of(ch)
+                    if q is None:
+                        return False
+                    g_note = grace or bool(ch.get("grace"))
+                    q = Fraction(0) if g_note else q * ratio
+                    ids = [ch.get(XMLID)] + ([m.get(XMLID) for m in ch.iter(f"{MEI}note")] if tag == "chord" else [])
+                    for i in ids:
+                        if i:
+                            onset[i], length[i] = t, q
+                    t += q
+                elif tag == "mRest":
+                    if ch.get(XMLID):
+                        onset[ch.get(XMLID)] = Fraction(0)
+                elif tag == "fTrem" or next(ch.iter(f"{MEI}note", f"{MEI}rest", f"{MEI}chord"), None) is not None:
+                    return False                 # values not read here (an editorial choice, a tremolo)
+            return True
+
+        walk(el, Fraction(1), False)
+
+    harms: list[tuple[Any, str]] = []
+    mid = ""
+    for el in root.iter():
+        if not isinstance(el.tag, str):
+            continue
+        tag = el.tag[len(MEI):] if el.tag.startswith(MEI) else el.tag
+        if tag in ("scoreDef", "staffDef") and (el.get("meter.unit") or "").isdigit():
+            unit = Fraction(4, int(el.get("meter.unit")))
+        elif tag == "meterSig" and (el.get("unit") or "").isdigit():
+            unit = Fraction(4, int(el.get("unit")))
+        elif tag == "measure":
+            mid = el.get(XMLID) or ""
+            if unit is not None:
+                beat[mid] = unit
+        elif tag == "layer":
+            layer(el)
+        elif tag == "harm" and el.get(XMLID):
+            harms.append((el, mid))
+    harm_at: dict[str, Fraction] = {}
+    for el, m in harms:
+        start = (el.get("startid") or "").lstrip("#")
+        if start:
+            if start in onset:
+                harm_at[el.get(XMLID)] = onset[start]
+            continue
+        try:
+            ts = Fraction(el.get("tstamp") or "").limit_denominator(96)
+        except (ValueError, ZeroDivisionError):
+            continue
+        if m in beat and ts >= 1:
+            harm_at[el.get(XMLID)] = (ts - 1) * beat[m]
+    return Timeline(onset, length, harm_at, beat)
 
 
 # --- the page ---------------------------------------------------------------------
@@ -269,6 +381,7 @@ class FigColumn:
     tokens: list[str]              # fb f.6 f./ f.4
     top: float                     # ink extent, SVG units (estimated from the font size)
     bottom: float
+    at: Fraction | None = None     # where it stands in its measure, quarters (None: not known)
 
 
 def _font_px(el: Any) -> float:
@@ -322,6 +435,8 @@ def _measure_figures(mg: Any, mei: MeiIndex) -> dict[str, list[FigColumn] | None
             if not fbs:
                 raise Unsupported("harm that is not a figure")
             cols = [figure_column(fb) for fb in fbs]
+            for col in cols:
+                col.at = mei.harm_at.get(g.get("id") or "")
         except Unsupported:
             out[n] = None
             continue
@@ -405,6 +520,7 @@ class _Reader:
         self.staff_n = staff_n
         self.ottavas = ottavas or []
         self.items: list[tuple[float | None, str, list[str]]] = []    # (x, kind, tokens)
+        self.event_ids: dict[int, str] = {}   # item index -> the MEI id of the event drawn there
         self.ys: list[float] = []          # heads and rests drawn: how high this voice lies
         self.stems = 0                     # stems drawn up (+1) and down (-1)
         self.gap = Fraction(0)             # an invisible stretch not yet written (dropped at the end)
@@ -423,19 +539,73 @@ class _Reader:
         if self.gap:
             self.items.append((None, "sp", gap_tokens(self.gap)))
             self.gap = Fraction(0)
+        if g.get("id"):
+            self.event_ids[len(self.items)] = g.get("id")
         self.items.append((self._x(g), kind, toks))
 
+    def _span(self, k: int) -> tuple[Fraction, Fraction] | None:
+        """(onset, length) of the event at item `k`, when the score's timeline knows it."""
+        i = self.event_ids.get(k)
+        if i is None or i not in self.mei.onset or i not in self.mei.length:
+            return None
+        return self.mei.onset[i], self.mei.length[i]
+
+    def _event_at(self, t: Fraction) -> int | None:
+        """The item of the event sounding at time `t` (None: none known)."""
+        for k in range(len(self.items) - 1, -1, -1):
+            if self.items[k][1] not in ("note", "rest"):
+                continue
+            span = self._span(k)
+            if span is not None and span[0] <= t < span[0] + span[1]:
+                return k
+        return None
+
     def place_figures(self, cols: list[FigColumn], top: float) -> None:
-        """Each column after the last event at or left of it (within FIG_TOL)."""
+        """Each column after the event it stands at: the one sounding at its
+        time where the score says, else the last event at or left of it (within
+        FIG_TOL). A note's columns then take their places in it (`places`)."""
         tol = FIG_TOL * self.space
+        per: dict[int, list[FigColumn]] = {}
         for col in sorted(cols, key=lambda c: c.x):
             if col.top < top - FIG_ABOVE * self.space or col.bottom > self.bottom + FIG_BELOW * self.space:
                 raise Unsupported("figure outside the reading window")
             at = [k for k, (x, kind, _) in enumerate(self.items)
                   if x is not None and kind in ("note", "rest") and x <= col.x + tol]
-            if not at:
-                raise Unsupported("figure before any note")
-            self.items[at[-1]][2].extend(col.tokens)
+            k = self._event_at(col.at) if col.at is not None else None
+            if k is None:
+                if not at:
+                    raise Unsupported("figure before any note")
+                k = at[-1]
+            per.setdefault(k, []).append(col)
+        for k, cs in per.items():
+            self.items[k][2].extend(self.places(k, cs))
+
+    def places(self, k: int, cols: list[FigColumn]) -> list[str]:
+        """The columns of one event in succession, as text2music spreads them:
+        n places dividing the note evenly, each a column or `fb._` (a place
+        where no new figure begins) -- the fewest places that put every column
+        where it stands: a 6/4 two quarters into a dotted half after its 5/3 is
+        `fb 5/3 fb._ fb 6/4`, a 5/3 there alone `fb._ fb._ fb 5/3`. Columns
+        whose times are not known stand in succession as printed."""
+        span = self._span(k)
+        if span is None or span[1] <= 0 or any(c.at is None for c in cols):
+            return [t for c in cols for t in c.tokens]
+        onset, length = span
+        rel = [(c.at - onset) / length for c in cols]          # type: ignore[operator]
+        if any(r < 0 or r >= 1 for r in rel):
+            return [t for c in cols for t in c.tokens]
+        if len(set(rel)) < len(rel):
+            raise Unsupported("two figure columns at one time")
+        n = 1
+        for r in rel:
+            n = n * r.denominator // math.gcd(n, r.denominator)
+        if n > MAX_PLACES:
+            raise Unsupported(f"a figure {n} places into its note")
+        slot = {int(r * n): c for r, c in zip(rel, cols)}
+        out: list[str] = []
+        for j in range(n):
+            out += slot[j].tokens if j in slot else [FIG_GAP]
+        return out
 
     def mei_el(self, g: Any) -> Any:
         el = self.mei.by_id.get(g.get("id") or "")

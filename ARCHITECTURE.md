@@ -775,6 +775,82 @@ the bass becomes the "Continuo". These skip a staff left out:
 The voices dialog sets it by hand. A voice left out leaves the review marks
 with its lines; one taken back joins them as read, so a mark still applies.
 
+## Figures inside a held note (2026-11-26: Lector v5, prepared)
+
+A continuo print puts a figure where the harmony changes, and the harmony
+often changes while the bass holds its note. *Diletti pastorali* no. 1, bar
+1: a 6/4 two quarters into the first held F (under the tenor's B♭), a 5/3 two
+quarters into the second. text2music 0.19.0 (Gradus `feat/figures-in-time`)
+writes such a figure with `_`, a place where no new figure begins:
+`f3/2.{5/3 _ 6/4} f3/4 f3/2.{_ _ 5/3} a2/4{6}`. Lector v3 read
+`f3/2.{5/3} f3/4 f3/2. a2/4{6}`: it emits no column for either figure. They
+are lost before decoding, for three reasons:
+
+- **Training pages.** `engrave.add_figures` (the corpora) put one column on
+  each note's onset. `synth.py` put a second column only at a note's exact
+  middle, and only after one on its onset. Lector never saw a figure
+  anywhere else inside a note.
+- **Tokens.** A column could not say where in its note it stands. Columns
+  after one note divide it evenly.
+- **Labels.** `place_figures` put each column after the last note left of
+  it, by x, with no time.
+
+What changed:
+
+- **Token `fb._`** (`vocab.FIG_GAP`): an empty place, text2music's `_`. A
+  note's columns take the fewest even places that put each where it stands:
+  `fb 5/3 fb._ fb 6/4` on a dotted half, `fb._ fb._ fb 5/3`. A pair at the
+  middle is still `fb 7 fb 6`, so the old shards' labels mean the same.
+- **Labels by time.** `svglabels.timeline` reads every event's onset and
+  length off the MEI, through beams, tuplets and grace groups. A layer it
+  cannot read stops there. A harm stands at its startid's onset or its
+  `tstamp` in the meter's unit. A column goes to the note sounding at that
+  time (by x when the time is not known). `places` writes the grid. A column
+  more than `MAX_PLACES` (8) places into its note masks the cell.
+- **Training pages.** `figures.inner_times` places figures in a share of held
+  notes (`Style.inner`, 15–60 % by edition), at a time an upper voice begins
+  a note. It picks one time, now and then two. A beat is three times as
+  likely as an eighth, and the grid is at most 6 places. 65 % of such notes
+  also carry a figure on their onset. Both the procedural scores and the
+  corpus engraving do this.
+- **Decoding.** `fb._` is written `_`. Each note's places are reduced to the
+  fewest (`figure_places`, `figure_grid`): `{7 _}` is `{7}`. A column with
+  nothing readable keeps its place. A continuo accidental over a note takes
+  an empty first place. The existing Diletti reads decode unchanged: none of
+  their 1316 columns moves.
+- **Scoring.** `score_figures` keeps `matched`, which compares text as
+  before. `placed` also needs the place in the note (`6/4@2/3`). `inner`
+  counts the gold columns inside a note, and `inner_placed` those read
+  there.
+
+Measured: lector-v3 on figured SEILS, the engraving now with figures inside
+held notes (`evaluate --figures 1`, `data/evals/lector-v3-figures-inner`):
+
+| | v3 |
+|---|---|
+| notes exact (23460) | 99.51 % |
+| figure columns printed | 2422, 593 of them inside a note |
+| read | 2104 |
+| right by text | 2020 (recall 83.4 %, precision 96.0 %) |
+| right by text and place | 1880 (77.6 %) |
+| inside a note, placed | 106 of 593 (17.9 %) |
+
+The 106 are mostly figures at a note's middle, where `{7 6}` already puts
+them. On the earlier figured engraving (1872 columns, no figure inside a note
+except at its middle) v3's recall was 98.7 %.
+
+The reader has to learn the new places, so it needs retraining. The chain has
+the steps (`chain --dry-run`), not launched:
+
+- build the v5 shards (corpus + 5000 fresh synth scores, 80 % figured);
+- train lector-v5 from v4's weights on everything, 15000 steps, piano kept
+  in the mix;
+- evaluate on SEILS plain, SEILS figured, and Mozart.
+
+A read with `_` compiles only on text2music 0.19.0. So the v5 evaluations and
+any use of a v5 reading need the Gradus branch merged and `coding/gradus`
+pulled, or `GRADUS_SERVER` set to the branch.
+
 ## Next
 
 - Real scans: the decisive test is a printed edition (the Donemus Marenzio of

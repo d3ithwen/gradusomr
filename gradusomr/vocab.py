@@ -11,7 +11,7 @@ wrong line of a bass clef) is not something the network has to learn.
 
 One note, in order:
 
-    [grace] [fic.X] [acc.X] n.P [ch [fic.X] [acc.X] n.P ...] d.V [dot]* [tup3] [tie] [ferm] [ly <chars> ly.-|ly.|] [fb ...]*
+    [grace] [fic.X] [acc.X] n.P [ch [fic.X] [acc.X] n.P ...] d.V [dot]* [tup3] [tie] [ferm] [ly <chars> ly.-|ly.|] [fb ...|fb._]*
 
 `ch` joins the members of a chord; `ly` opens the syllable printed under the
 note, closed by `ly.-` (the word goes on, a hyphen follows) or `ly.|` (it
@@ -21,6 +21,14 @@ over, one `fb` per figure column, left to right:
     fb f.6 f./ f.4          a 6 over a 4
     fb f.s f.6              a sharp before the 6;  `fb f.6 f.+` a raised 6
     fb f.7 fb f.6           7 then 6 under one note
+
+Columns in succession divide their note evenly, as text2music spreads them
+(`{7 6}`: the 6 halfway). A column standing elsewhere inside a held note
+(from v5) is placed by `fb._`, a place where no new figure begins (text2music's
+`_`): the fewest places that put each column where it stands.
+
+    fb f.5 f./ f.3 fb._ fb f.6 f./ f.4      a dotted half: 5/3 on it, 6/4 two quarters in
+    fb._ fb._ fb f.5 f./ f.3                a dotted half: 5/3 two quarters in, none on it
 
 `f./` goes down a row; `f.0`..`f.9` are digits, `f.s f.f f.n` a sharp, flat
 or natural where it is printed (before or after the number), `f.+` a plus or
@@ -62,7 +70,8 @@ ACCS = ["s", "f", "n", "x", "ff", "ss"]
 CLEF_SHAPES = ["G", "F", "C"]
 BARS = ["bar", "bar.dbl", "bar.end", "bar.rptend", "bar.rptstart", "bar.rptboth"]
 MARKS = ["dot", "tup3", "tup", "tie", "ferm", "grace", "ch", "r", "r.bar", "ly", "ly.-", "ly.|"]
-FIGURES = ["fb", "f./", "f.+", "f.s", "f.f", "f.n"] + [f"f.{d}" for d in range(10)]
+FIG_GAP = "fb._"            # a place in the note where no new figure begins (v5)
+FIGURES = ["fb", "f./", "f.+", "f.s", "f.f", "f.n"] + [f"f.{d}" for d in range(10)] + [FIG_GAP]
 PIANO = ["lay", "sp", "o.8va", "o.8vb"]
 # a notehead above this position is outside the reading window (5 spaces over the top line)
 POS_WINDOW_MAX = 17

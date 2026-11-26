@@ -17,6 +17,10 @@ vocabulary grown by `lay`, `sp`, `o.8va`, `o.8vb`) on everything, 45 % of
 the windows piano, 20 % Mozart, the rest the old sources so v3's reading is
 not forgotten; evaluate it on SEILS (no worse than v3?) and end to end on the
 five held-out Mozart movements (`--piano`).
+Then figures inside a held note (2026-11-26, v5): the figured SEILS
+evaluation with figures drawn inside held notes too, for v3 as the
+baseline; v5 shards with them; lector-v5 from v4's weights (vocabulary grown
+by `fb._`) on everything, 15000 steps; SEILS plain, figured, and Mozart.
 A step already done (its shards built, its final EVAL in metrics.jsonl, its
 summary written) is skipped, so the chain can be started again after an
 interruption.
@@ -62,6 +66,19 @@ PLAN = [
                             "--init", "{runs}/lector-v3/best.pt", "--vocab", "{runs}/lector-v3/vocab.json"], 30000),
     ("eval", "lector-v4", [], 0),
     ("eval", "lector-v4+mozart", ["--source", "mozart_test", "--piano", "--variants", "2"], 0),
+    # figures inside a held note (v5, 2026-11-26): v3 on the figured engraving
+    # that now draws them, as the baseline; shards with them (corpus + fresh
+    # synth scores, 80 % figured); lector-v5 from v4's weights (its vocabulary
+    # grown by `fb._`) on everything, piano kept in the mix
+    ("eval", "lector-v3+figures-inner", ["--figures", "1"], 0),
+    ("build", "v5", ["--sources", "jrp", "crim", "palestrina", "synth", "--synth-count", "5000",
+                     "--synth-offset", "20000", "--variant-offset", "4", "--figures", "0.8", "--workers", "12"], 0),
+    ("train", "lector-v5", ["--shards", "v1", "v2", "v3", "v5", "p1", "mozart", "--workers", "5", "--lr", "2e-4",
+                            "--warmup", "1000", "--budget", str(224 * 28000), "--mix", "piano=0.25", "mozart=0.1",
+                            "--init", "{runs}/lector-v4/best.pt", "--vocab", "{runs}/lector-v4/vocab.json"], 15000),
+    ("eval", "lector-v5", [], 0),
+    ("eval", "lector-v5+figures-inner", ["--figures", "1"], 0),
+    ("eval", "lector-v5+mozart", ["--source", "mozart_test", "--piano", "--variants", "2"], 0),
 ]
 REPO = Path(__file__).resolve().parents[1]
 
