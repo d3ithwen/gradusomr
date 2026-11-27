@@ -537,6 +537,92 @@ function workRow(plan, w) {
     el('span', { class: 'note grow', text: `pieces ${parts.map(q => q.n).join(', ')} (${parts.map(q => q.voices.length).join(', ')} voices) — Gradus files them as a collection of their own inside “${plan.title}”` }),
     el('button', { class: 'link', onclick: () => save({ pieces: parts.map(q => ({ n: q.n, work: '' })) }), title: 'File its parts as pieces of the book again', text: 'not a work' }))));
 }
+// FEWER STAVES (collection.py): a piece whose systems print fewer staves than its
+// widest one gives each of them to one of its voices; the voices not printed rest.
+function staffNames(p) {            // the piece's staves, 1 = top: its voice, or that it is left out
+  const left = p.left_out || [], names = [];
+  let v = 0;
+  for (let k = 1; k <= p.staves; k++) names.push(left.includes(k) ? `staff ${k} (left out)` : (p.voices[v++] || `staff ${k}`));
+  return names;
+}
+function fewerStavesNote(p) {
+  const names = staffNames(p), by = {};
+  for (const [sid, m] of Object.entries(p.staff_map || {})) {
+    const key = m.map(k => names[k - 1]).join(', ');
+    (by[key] = by[key] || []).push(sid);
+  }
+  return Object.entries(by).map(([who, ids]) =>
+    `${ids.length > 1 ? 'systems' : 'system'} ${ids.join(', ')} print${ids.length > 1 ? '' : 's'} ${who} (the other voices rest)`).join('; ');
+}
+function openStaffMap(n) {
+  const plan = S.p.plan, p = plan.pieces.find(q => q.n === n);
+  if (!p) return;
+  const names = staffNames(p), hand = plan.staff_maps || {};
+  const rows = Object.entries(p.staff_map || {}).map(([sid, m]) => ({ sid, m: [...m], was: m.join(','), hand: !!hand[sid] }));
+  const err = el('div', { class: 'vn-err', role: 'alert' });
+  const same = el('input', { type: 'checkbox', id: 'smSame', checked: true });
+  const table = el('table', {});
+  const draw = () => table.replaceChildren(
+    el('thead', {}, el('tr', {}, el('th', { text: 'System' }), el('th', { text: 'Its staves, top to bottom: the voice each one is' }), el('th', { text: '' }))),
+    el('tbody', {}, rows.map(r => el('tr', {},
+      el('td', { class: 'num', text: r.sid }),
+      el('td', {}, r.m.map((k, j) => el('select', { 'aria-label': `System ${r.sid}, staff ${j + 1}`, style: { marginRight: '6px' },
+        onchange: e => {
+          const want = +e.target.value, from = r.m.join(',');
+          r.m[j] = want;
+          if (same.checked) for (const o of rows) if (o !== r && o.m.length === r.m.length && o.m.join(',') === from) o.m = [...r.m];
+          draw();
+        } }, names.map((nm, i) => el('option', { value: i + 1, selected: i + 1 === k, text: nm }))))),
+      el('td', {}, r.hand ? el('button', { class: 'link', text: 'back to the guess', title: 'Guessed from the clefs again',
+        onclick: () => go(rows.filter(o => o === r || (same.checked && o.hand && o.was === r.was)).map(o => [o.sid, null])) })
+        : el('span', { class: 'note', text: 'guessed' }))))));
+  const go = async changes => {
+    err.textContent = '';
+    try {
+      for (const [sid, staves] of changes) S.p = await api('/api/staffmap', { name: S.current, system: sid, staves });
+      closeDialog(); renderProject(); renderSide();
+      toast(changes.length ? `Piece ${n}: ${fewerStavesNote(S.p.plan.pieces.find(q => q.first === p.first) || p) || 'mapped'}` : 'Nothing changed.');
+    } catch (e) { err.textContent = e.message; }
+  };
+  const ok = el('button', { class: 'primary', text: 'Save', onclick: () => {
+    const bad = rows.find(r => r.m.some((k, j) => j && k <= r.m[j - 1]));
+    if (bad) { err.textContent = `System ${bad.sid}: give its staves the voices top to bottom, none twice.`; return; }
+    go(rows.filter(r => r.m.join(',') !== r.was).map(r => [r.sid, r.m]));
+  } });
+  const box = el('div', { class: 'dlg', onkeydown: e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeDialog(); } } },
+    el('h3', { text: `Piece ${n}: systems with fewer staves` }),
+    el('div', { class: 'note', text: p.title }),
+    el('p', { class: 'hint', text: `Its voices are those of its widest systems (${p.staves} staves). A system printing fewer gives each of its staves to one of them; the voices it does not print rest, with the barlines of the others. Guessed from the clefs, its lowest staff on the lowest voice; set by hand, it is kept.` }),
+    el('div', { style: { overflowX: 'auto' } }, table),
+    el('label', { class: 'row', for: 'smSame', style: { gap: '6px', alignItems: 'center', marginTop: '8px' } }, same,
+      el('span', { text: 'A change goes to every system that printed the same voices' })),
+    err,
+    el('div', { class: 'row end', style: { marginTop: '12px' } }, el('button', { onclick: closeDialog }, 'Cancel', el('kbd', { text: 'Esc' })), ok));
+  draw();
+  $('#dialog').replaceChildren(box);
+  $('#dialog').setAttribute('aria-label', `The staves of piece ${n}`);
+  $('#dialog').classList.add('on');
+}
+
+function joinOrPart(p, prev) {      // pieces of different staves: one piece, or parts of one work?
+  return new Promise(resolve => {
+    const done = v => { closeDialog(); resolve(v); };
+    const box = el('div', { class: 'dlg', onkeydown: e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); done(null); } } },
+      el('h3', { text: `Join piece ${p.n} to piece ${prev.n}?` }),
+      el('p', { text: `Piece ${prev.n} prints ${prev.staves} staves, piece ${p.n} ${p.staves}.` }),
+      el('p', { class: 'hint', text: `One piece: an edition that leaves out the staves of the voices resting (a sonata before the voices come in, parts parted by double bars). Its voices are those of its widest systems; a system printing fewer gives its staves to some of them (guessed from the clefs, set by hand under Pieces), and the others rest.` }),
+      el('p', { class: 'hint', text: `Parts of one work: other voices in each part (4, then 3, then 5). They stay pieces, and Gradus files them together as a collection of their own inside “${S.p.plan.title}”.` }),
+      el('div', { class: 'row end', style: { marginTop: '12px', gap: '8px' } },
+        el('button', { onclick: () => done(null) }, 'Cancel', el('kbd', { text: 'Esc' })),
+        p.work && p.work === prev.work ? null : el('button', { onclick: () => done('part'), text: 'Parts of one work' }),
+        el('button', { class: 'primary', onclick: () => done('join'), text: 'One piece' })));
+    $('#dialog').replaceChildren(box);
+    $('#dialog').setAttribute('aria-label', `Join piece ${p.n} to piece ${prev.n}`);
+    $('#dialog').classList.add('on');
+    box.querySelector('.primary').focus();
+  });
+}
+
 async function partOfAbove(n) {
   const pieces = S.p.plan.pieces, k = pieces.findIndex(q => q.n === n), p = pieces[k], prev = pieces[k - 1];
   if (!prev) return;
@@ -561,6 +647,9 @@ function piecesCard(plan) {
       prev && !(p.work && prev.work === p.work) ? [' · ', el('button', { class: 'link', onclick: () => partOfAbove(p.n),
         title: 'A part of one work with the piece above (other voices, say): Gradus files a work as a collection of its own inside the book', text: 'a part of the piece above' })] : null,
       p.work ? [' · ', el('button', { class: 'link', onclick: () => save({ pieces: [{ n: p.n, work: '' }] }), title: `Take it out of “${p.work}”`, text: 'not a part' })] : null));
+    const fewer = Object.keys(p.staff_map || {});
+    if (fewer.length) notes.push(el('div', { class: 'note' }, fewerStavesNote(p), ' · ',
+      el('button', { class: 'link', onclick: () => openStaffMap(p.n), title: 'Which of its voices each of these systems prints', text: 'change' })));
     const secs = p.sections.length ? el('div', { class: 'secs', text: 'sections: ' + p.sections.map(s => `${s.name || 'section'} (${s.at})`).join(', ') }) : null;
     const head = p.work && !(prev && prev.work === p.work) ? workRow(plan, p.work) : null;
     return [head, el('tr', { class: (p.include ? '' : 'off') + (p.work ? ' in-work' : '') },
@@ -601,7 +690,7 @@ function mapCard() {
     el('span', {}, el('i', { style: { background: p.include ? colourOf(p) : '#9a9a9a' } }), `${p.n} ${p.title}`)));
   const map = el('div', { class: 'map' }, pages.map(no => pageFigure(no, false)));
   return el('section', { class: 'card', id: 'pagemap' }, el('h2', { text: 'Page map' }),
-    el('p', { class: 'hint', style: { marginTop: 0, marginBottom: '10px' }, text: 'Each system is outlined in its piece’s colour (grey, dashed: not imported). Click a system to start a new piece there; click a piece’s first system to join it to the piece before. Click a page number to see the page large.' }),
+    el('p', { class: 'hint', style: { marginTop: 0, marginBottom: '10px' }, text: 'Each system is outlined in its piece’s colour (grey, dashed: not imported). Click a system to start a new piece there; click a piece’s first system to join it to the piece before — where the two print different staves, as one piece (the systems of fewer staves give theirs to some of its voices, the others rest) or as parts of one work. Click a page number to see the page large.' }),
     legend, map);
 }
 
@@ -621,9 +710,11 @@ function pageFigure(no, large) {
     const [x0, y0, x1, y1] = s.box;
     const first = starts.has(s.id);
     const prev = first ? before[s.id] : null, other = prev && p && prev.staves !== p.staves;
-    const tip = `${s.id} · ${s.staves} staves · ${p ? p.n + ' ' + p.title : ''}${p && p.work ? ` (a part of “${p.work}”)` : ''}\n` +
+    const mapped = p && p.staff_map && p.staff_map[s.id];
+    const prints = mapped ? `\nPrints ${mapped.map(k => staffNames(p)[k - 1]).join(', ')} of its ${p.staves} staves; the other voices rest (Pieces: change).` : '';
+    const tip = `${s.id} · ${s.staves} staves · ${p ? p.n + ' ' + p.title : ''}${p && p.work ? ` (a part of “${p.work}”)` : ''}${prints}\n` +
       (s.id === ids[0] ? 'The first system always starts a piece.'
-        : other ? (p.work && p.work === prev.work ? `A part of a work with piece ${prev.n}: other voices, so a piece of its own.` : 'Click: a part of one work with the piece before (other voices, so not one piece).')
+        : other ? `Click: join this piece to the one before (${prev.staves} staves, this one ${p.staves}): one piece, or parts of one work.`
         : first ? 'Click: join this piece to the one before.' : 'Click: start a new piece here.');
     const box = el('div', { class: 'box' + (p && p.include ? '' : ' off'), title: tip,
       style: { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%`, '--c': p ? colourOf(p) : '#000' },
@@ -654,12 +745,12 @@ async function toggleStart(id) {
   if (id === ids[0]) return toast('The first system always starts a piece.');
   const starts = plan.pieces.map(p => p.first);
   const joining = starts.includes(id);
-  if (joining) {            // one piece keeps one number of voices: other voices make a work in parts
+  if (joining) {            // other staves: one piece printing fewer in some systems, or parts of one work
     const k = starts.indexOf(id), p = plan.pieces[k], prev = plan.pieces[k - 1];
     if (prev && p.staves !== prev.staves) {
-      if (p.work && p.work === prev.work) return toast(`Pieces ${prev.n} and ${p.n} are parts of “${p.work}” already (${prev.staves} and ${p.staves} staves: one piece keeps one number of staves)`);
-      if (!confirm(`Piece ${p.n} has ${p.staves} staves, piece ${prev.n} ${prev.staves}: they cannot be one piece, which keeps one number of staves.\n\nMake them parts of one work instead? Gradus files a work as a collection of its own inside “${plan.title}”, its parts in order.`)) return;
-      return act(() => partOfAbove(p.n));
+      const how = await joinOrPart(p, prev);
+      if (!how) return;
+      if (how === 'part') return act(() => partOfAbove(p.n));
     }
   }
   const next = joining ? starts.filter(s => s !== id) : [...starts, id];
@@ -1586,7 +1677,8 @@ function edPrintClick(e) {
     if (i < 0) i = fx < s.bars[0][0] ? 0 : n - 1;
   } else i = Math.min(n - 1, Math.max(0, Math.floor((fx - s.box[0]) / (s.box[2] - s.box[0]) * n)));
   const mid = ([t, b]) => Math.abs(fy - (t + b) / 2);
-  const vi = s.staves.length ? s.staves.indexOf(s.staves.slice().sort((a, b) => mid(a) - mid(b))[0]) + 1 : 1;
+  const printed = s.staves.filter(Boolean);    // a voice the system does not print has no staff (null)
+  const vi = printed.length ? s.staves.indexOf(printed.sort((a, b) => mid(a) - mid(b))[0]) + 1 : 1;
   edSelect({ vi: Math.min(vi, ED.v.voices.length), bar: s.first + i }, 'print');
 }
 function edCaret() {

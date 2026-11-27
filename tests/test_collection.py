@@ -153,14 +153,74 @@ def test_recut_joins_a_piece_and_keeps_what_the_user_set(tmp_path) -> None:
     assert recut(tmp_path, joined, ["1.1", "2.1", "3.1"])["pieces"][1]["title"] == "Beta"
 
 
-def test_recut_refuses_a_piece_of_two_staff_counts(tmp_path) -> None:
+def test_recut_joins_a_piece_whose_later_systems_print_fewer_staves(tmp_path) -> None:
+    from gradusomr.collection import piece_works, recut
+
+    plan = _plan_dir(tmp_path)
+    joined = recut(tmp_path, plan, ["1.1", "2.1"])          # Beta (4 staves) and Gamma (3) are one piece now
+    beta = joined["pieces"][1]
+    assert (beta["first"], beta["last"], beta["staves"], beta["voices"]) == ("2.1", "3.2", 4, ["S", "A", "T", "B"])
+    # the clefs all alike: its top staff on the top voice, its lowest on the lowest
+    assert beta["staff_map"] == {"3.1": [1, 2, 4], "3.2": [1, 2, 4]} and beta["bars"] == 4
+    assert beta["sections"][-1]["at"] == "3.1" and beta["sections"][-1]["name"] == "Gamma"
+    _, ids, text, _ = piece_works(tmp_path, joined)[1]
+    assert ids == ["2.1", "2.2", "3.1", "3.2"]
+    block3 = text.split("## 3 (bars 3-3)\n")[1].split("\n## ")[0]
+    assert "T: r/1 |" in block3 and "A: b4/1 |" in block3 and "B: b4/1 |" in block3
+
+
+def test_a_system_of_fewer_staves_is_given_to_the_voices_its_clefs_name(tmp_path) -> None:
+    import json
+
+    import pytest
+
+    from gradusomr.collection import guess_staff_map, piece_works, recut, set_staff_map
+
+    # Knüpfer's "Meer, Erd' und Sonne trinken" (A-R): two violins, CATB and the continuo,
+    # then a system of the Sonata printing only Vn. 1, Vn. 2 and B.c., ending on a double bar
+    full = ["clef.G2", "clef.G2", "clef.G2", "clef.G2", "clef.G2v", "clef.F4", "clef.F4"]
+    assert guess_staff_map(["clef.G2", "clef.G2", "clef.F4"], full) == [1, 2, 7]
+    assert guess_staff_map(["clef.G2", "clef.G2v", "clef.F4"], full) == [1, 5, 7]
+    rest = ["key.2s", "r.bar", "bar"]
+    reads = {"1.1": [[c, *rest] for c in full],
+             "1.2": [[c, "key.2s", "n.4", "d.1", "bar", "n.4", "d.1", "bar.dbl"] for c in ("clef.G2", "clef.G2", "clef.F4")]}
+    piece = {"include": True, "why": "", "incipit": "", "bars": 0, "meter": "", "clefs": "", "notes": [], "pages": "",
+             "sections": []}
+    voices = ["Vn1", "Vn2", "C", "A", "T", "B", "Bc"]
+    plan = {"source": "x.pdf", "clean": False, "pages": None, "title": "Madrigale", "composer": None,
+            "kind": "collection", "front_matter": [],
+            "systems": [{"id": i, "staves": c, "found": c, "groups": [c], "indent": 0.0, "box": [0, 0, 1, 0.1]}
+                        for i, c in (("1.1", 7), ("1.2", 3))],
+            "pieces": [{**piece, "n": 1, "title": "Sonata", "first": "1.1", "last": "1.1", "staves": 7, "voices": voices},
+                       {**piece, "n": 2, "title": "Piece 2", "first": "1.2", "last": "1.2", "staves": 3,
+                        "voices": ["Cantus", "Tenor", "Bassus"]}]}
+    (tmp_path / "reads.json").write_text(json.dumps(reads), encoding="utf-8")
+    one = recut(tmp_path, plan, ["1.1"])
+    p = one["pieces"][0]
+    assert len(one["pieces"]) == 1 and p["voices"] == voices and p["staff_map"] == {"1.2": [1, 2, 7]}
+    text = piece_works(tmp_path, one)[0][2]
+    block = text.split("## 2 (bars 2-3)\n")[1]
+    # the voices not printed rest, and end where the printed ones do: on the double bar
+    assert "C: r/1 | r/1 ||" in block and "Vn2: b4/1 | b4 ||" in block and "Bc: d3/1 | d3 ||" in block
+    # set by hand: kept through a recut, and back to the guess
+    hand = set_staff_map(tmp_path, one, "1.2", [1, 3, 7])
+    assert hand["staff_maps"] == {"1.2": [1, 3, 7]} and hand["pieces"][0]["staff_map"] == {"1.2": [1, 3, 7]}
+    assert "C: b4/1 | b4 ||" in piece_works(tmp_path, hand)[0][2]
+    assert recut(tmp_path, hand, ["1.1"])["pieces"][0]["staff_map"] == {"1.2": [1, 3, 7]}
+    assert set_staff_map(tmp_path, hand, "1.2", None)["pieces"][0]["staff_map"] == {"1.2": [1, 2, 7]}
+    for staves, words in [([3, 1, 7], "top to bottom"), ([1, 2], "prints 3 staves"), ([1, 2, 8], "none twice")]:
+        with pytest.raises(ValueError, match=words):
+            set_staff_map(tmp_path, one, "1.2", staves)
+    with pytest.raises(ValueError, match="nothing to map"):
+        set_staff_map(tmp_path, one, "1.1", [1, 2, 3])
+
+
+def test_recut_refuses_systems_not_of_the_print(tmp_path) -> None:
     import pytest
 
     from gradusomr.collection import edit, recut
 
     plan = _plan_dir(tmp_path)
-    with pytest.raises(ValueError, match="one number"):
-        recut(tmp_path, plan, ["1.1", "2.1"])
     with pytest.raises(ValueError, match="not systems"):
         recut(tmp_path, plan, ["1.1", "9.9"])
     with pytest.raises(ValueError, match="needs a title"):

@@ -128,8 +128,9 @@ http://127.0.0.1:8770 that runs the same steps:
   it to always or never.
 - **Review:** retitle pieces and choose which to import in the table. In the
   page map, click a system to start a new piece there, or click a piece's
-  first system to join it to the piece before. Click a page number to see the
-  page large.
+  first system to join it to the piece before (where the two print different
+  staves, it asks how: see "Systems with fewer staves"). Click a page number
+  to see the page large.
 - **A work in parts:** a piece keeps one number of voices (as a text2music
   variant does, its `---` parts too), so a work whose parts have other voices
   (Le Jeune's "Plessé d'une playe inhumaine": 4, 3 and 5) stays one piece per
@@ -142,6 +143,17 @@ http://127.0.0.1:8770 that runs the same steps:
   `work`). Gradus finds that collection by its title, so give the work its
   title before importing it: retitled later, it is a new collection there,
   the parts move to it, and the old one is left empty.
+- **Systems with fewer staves:** an edition may leave out the staves of the
+  voices resting (Knüpfer's "Meer, Erd und Sonne": the sinfonia's systems
+  print Vn. 1, Vn. 2 and B.c. of its seven voices, the parts parted by `||`).
+  `plan` cuts there, as the number of staves changes. Click the next part's
+  first system in the page map: it asks whether it is one piece or parts of
+  one work. One piece keeps the voices of its widest systems. A system that
+  prints fewer gives each of its staves to one of them, guessed from the
+  clefs; the others rest through its bars, with its barlines. The Pieces
+  table names what each such system prints. "change" sets it by hand (a
+  change goes to the systems that printed the same voices too), and "back to
+  the guess" undoes it (plan `staff_maps`).
 - **The voices' names:** Lector names a piece's voices by how many there are
   (Cantus, Altus, Tenor, Bassus …). Click a piece's voices in the Pieces table
   ("Rename the voices" in the review, "Voices" in the editor) to name them as

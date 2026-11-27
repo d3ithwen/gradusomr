@@ -195,14 +195,18 @@ def engrave(mei: str) -> list[str]:
 # --- the print -------------------------------------------------------------------------
 def _page_source(out: Path, seg: str, sy: dict[str, Any]) -> tuple[Path | None, int]:
     """The page image a system was read from (a cleaned page), or None and
-    the PDF page to render."""
+    the PDF page to render. A path that is gone (a print read in another copy
+    of the repo, its path absolute) is looked for in the project's own clean/."""
     lay = json.loads((out / "segments" / seg / "layout.json").read_text(encoding="utf-8"))
     sources = lay.get("sources", [])
     src = sources[sy["page"] - 1] if 0 < sy["page"] <= len(sources) else ""
     m = re.search(r"-p(\d+)\.png$", src, re.I)
     if m:
         p = Path(src.replace("\\", "/"))
-        return (p if p.is_absolute() else out.parents[2] / p), int(m.group(1))
+        p = p if p.is_absolute() else out.parents[2] / p
+        if not p.exists() and (out / "clean" / p.name).exists():
+            p = out / "clean" / p.name
+        return p, int(m.group(1))
     return None, sy["page"]
 
 
@@ -219,12 +223,13 @@ def _page_size(out: Path, plan: dict[str, Any], png: Path | None, page: int, dpi
         return round(r.width * dpi / 72), round(r.height * dpi / 72)
 
 
-def print_systems(out: Path, plan: dict[str, Any], ids: list[str], left_out: list[int] | None = None
-                  ) -> list[dict[str, Any]]:
+def print_systems(out: Path, plan: dict[str, Any], ids: list[str], left_out: list[int] | None = None,
+                  staff_map: dict[str, list[int]] | None = None, count: int = 0) -> list[dict[str, Any]]:
     """Each system of a piece on its page: {"id", "page", "box": [l, t, r, b],
     "bars": [[l, r], …], "staves": [[t, b], …]} as fractions of the page. The
     staves are those the piece writes, one per voice: those `left_out` (1 =
-    top) are not among them."""
+    top) are not among them, and a voice a system does not print has None
+    (`staff_map`: a system printing fewer staves -> the piece's staves it prints)."""
     where = rv.originals(out, plan)
     found = []
     sizes: dict[int, tuple[int, int]] = {}
@@ -249,8 +254,10 @@ def print_systems(out: Path, plan: dict[str, Any], ids: list[str], left_out: lis
             "box": [round((cx + left) / pw, 4), round((cy + st[0]["top"] - 2 * st[0]["space"]) / ph, 4),
                     round((cx + right) / pw, 4), round((cy + st[-1]["bottom"] + 2 * st[-1]["space"]) / ph, 4)],
             "bars": [[round((cx + a) / pw, 4), round((cx + b) / pw, 4)] for a, b in zip(edges, edges[1:])],
-            "staves": [[round((cy + s["top"] - s["space"]) / ph, 4), round((cy + s["bottom"] + s["space"]) / ph, 4)]
-                       for k, s in enumerate(st, 1) if k not in (left_out or [])],
+            "staves": [None if s is None else
+                       [round((cy + s["top"] - s["space"]) / ph, 4), round((cy + s["bottom"] + s["space"]) / ph, 4)]
+                       for k, s in enumerate(rv.on_staves(st, (staff_map or {}).get(sid), count), 1)
+                       if k not in (left_out or [])],
         })
     return found
 
@@ -355,7 +362,7 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
             error, mei = str(exc), ""
     mapping = code_map(text, p["voices"], rv.midbars(text, p["voices"]))
     dropped = check_map(mapping, mei) if mei else []
-    systems = print_systems(out, plan, ids, p.get("left_out"))
+    systems = print_systems(out, plan, ids, p.get("left_out"), p.get("staff_map"), p["staves"])
     for s in systems:
         a, z = ranges[ids.index(s["id"])]
         s["k"], s["first"], s["last"] = ids.index(s["id"]) + 1, a, z

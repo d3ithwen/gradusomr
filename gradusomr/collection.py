@@ -645,6 +645,7 @@ class Piece:
     file: str = ""                      # the name it was first filed in Gradus under ("": not yet) -- see FILES
     left_out: list[int] = field(default_factory=list)   # staves (1 = top) not transcribed -- see REALIZATION
     lyrics: str = ""                    # its text, typed in by hand to put the read lyrics right -- see lyrics.py
+    staff_map: dict[str, list[int]] = field(default_factory=dict)   # system -> the staves it prints -- see FEWER STAVES
 
 
 # REALIZATION. A modern edition of continuo music prints the editor's realization on
@@ -680,13 +681,144 @@ def kept(staves: list[list[str]], left_out: list[int]) -> list[list[str]]:
     return [t for k, t in enumerate(staves, 1) if k not in left_out] if left_out else staves
 
 
-def _blocks(systems: list[Sys], reads: dict[str, list[list[str]]], left_out: list[int] | None = None
-            ) -> list[SystemRead]:
+# FEWER STAVES. A modern edition leaves out the staves of the voices that rest
+# through a system (Knüpfer, "Meer, Erd' und Sonne trinken", A-R 1999: the Sonata's
+# first system prints all seven staves, the next two only Vn. 1, Vn. 2 and B.c.),
+# and a print of parts separated by double bars may change its staves at each.
+# That is still one piece: its voices are those of its widest system, and a
+# system of fewer staves gives each of its staves to one of them (`staff_map`,
+# its system id -> the piece's staves it prints, 1 = top, in order). A voice it
+# does not print rests through it, its barlines those of the voices printed. The
+# map is guessed from the clefs: the staves of the widest system nearest it,
+# in order, matched clef for clef, its top staff on the top one and its lowest
+# on the lowest where the clefs allow (the continuo is printed throughout). A
+# map set by hand is kept in the plan (`staff_maps`) and wins over the guess.
+def staff_clefs(staves: list[list[str]]) -> list[str]:
+    """Each staff's first clef as read ("" where none)."""
+    return [next((t for t in toks if t.startswith("clef.")), "") for toks in staves]
+
+
+def guess_staff_map(short: list[str], full: list[str]) -> list[int]:
+    """The staves (1 = top) of a system with clefs `full` that a system with
+    clefs `short` prints: as many clefs alike as can be, then its top staff on
+    the top one and its lowest on the lowest, then the highest staves."""
+    from itertools import combinations  # noqa: PLC0415
+
+    n, m = len(full), len(short)
+    if m >= n:
+        return list(range(1, n + 1))[:m]
+    picks = combinations(range(n), m) if comb_count(n, m) <= 20000 else [tuple(range(m - 1)) + (n - 1,)]
+
+    def score(pick: tuple[int, ...]) -> tuple[int, int, int, int]:
+        alike = sum(1 for k, i in zip(short, pick) if k and k == full[i])
+        return alike, int(pick[-1] == n - 1), int(pick[0] == 0), -sum(pick)
+
+    return [i + 1 for i in max(picks, key=score)]
+
+
+def comb_count(n: int, k: int) -> int:
+    from math import comb  # noqa: PLC0415
+
+    return comb(n, k)
+
+
+def valid_staff_map(m: Any, printed: int, staves: int) -> bool:
+    """Whether `m` gives a system's `printed` staves, in order, to staves of a piece of `staves`."""
+    return (isinstance(m, list) and len(m) == printed and all(isinstance(k, int) and 1 <= k <= staves for k in m)
+            and all(a < b for a, b in zip(m, m[1:])))
+
+
+def staff_maps(run: list[Sys], reads: dict[str, list[list[str]]], staves: int,
+               by_hand: dict[str, list[int]] | None = None) -> dict[str, list[int]]:
+    """The map of each system of `run` printing fewer than `staves` staves: the
+    one set by hand where it fits, else guessed from the clefs of the widest
+    system nearest it (before it first)."""
+    wide = [i for i, s in enumerate(run) if s.count == staves]
+    out: dict[str, list[int]] = {}
+    for i, s in enumerate(run):
+        if s.count >= staves or not wide:
+            continue
+        hand = (by_hand or {}).get(s.id)
+        if valid_staff_map(hand, s.count, staves):
+            out[s.id] = list(hand)
+            continue
+        near = min(wide, key=lambda j: (abs(j - i), j > i))
+        full = staff_clefs(reads.get(run[near].id, []))
+        full += [""] * (staves - len(full))
+        short = staff_clefs(reads.get(s.id, []))
+        short += [""] * (s.count - len(short))
+        out[s.id] = guess_staff_map(short, full)
+    return out
+
+
+def _resting(present: list[list[str]], clef: str, key: str) -> list[str]:
+    """The tokens of a voice a system does not print: a whole-bar rest in each
+    of its bars, ended by the barline the printed voices end it with (the first
+    of them that has the system's number of bars), after its clef and key."""
+    bars = system_bars(present)
+    model = next((t for t in present if len(parse_tokens(t)) == bars), present[0] if present else [])
+    lines = [t for t in model if t.startswith("bar")]
+    out = [t for t in (clef, key) if t]
+    for j in range(bars):
+        out.append("r.bar")
+        if j < len(lines):
+            out.append(lines[j])
+    return out
+
+
+def system_staves(s: Sys, reads: dict[str, list[list[str]]], staves: int, staff_map: dict[str, list[int]],
+                  run: list[Sys] | None = None) -> list[list[str]]:
+    """A system's tokens per staff of its piece (1 = top, before any is left
+    out): as read where it prints them all, else its staves at the map's
+    places and a resting voice at the others (FEWER STAVES)."""
+    read = reads.get(s.id, [[] for _ in range(s.count)])
+    m = staff_map.get(s.id)
+    if s.count >= staves or not m:
+        return read
+    key = next((t for toks in read for t in toks if t.startswith("key.")), "")
+    out: list[list[str]] = []
+    printed = dict(zip(m, read))
+    for k in range(1, staves + 1):
+        if k in printed:
+            out.append(printed[k])
+            continue
+        out.append(_resting(read, _clef_near(s, k, staves, reads, run or []), key))
+    return out
+
+
+def _clef_near(s: Sys, k: int, staves: int, reads: dict[str, list[list[str]]], run: list[Sys]) -> str:
+    """Staff k's clef where a system printing it last left it (the last clef
+    it read), else the first it reads in the next system printing it."""
+    ids = [x.id for x in run]
+    i = ids.index(s.id) if s.id in ids else -1
+    before = [x for x in run[:i][::-1] if x.count == staves] if i >= 0 else []
+    for x in before:
+        toks = reads.get(x.id, [])
+        if k <= len(toks):
+            clefs = [t for t in toks[k - 1] if t.startswith("clef.")]
+            if clefs:
+                return clefs[-1]
+    for x in (run[i + 1:] if i >= 0 else []):
+        toks = reads.get(x.id, [])
+        if x.count == staves and k <= len(toks):
+            first = next((t for t in toks[k - 1] if t.startswith("clef.")), "")
+            if first:
+                return first
+    return ""
+
+
+def _blocks(systems: list[Sys], reads: dict[str, list[list[str]]], left_out: list[int] | None = None,
+            staves: int = 0, staff_map: dict[str, list[int]] | None = None) -> list[SystemRead]:
+    """The systems' reads as the piece writes them: a staff per voice of its
+    `staves` (FEWER STAVES: a system printing fewer by `staff_map`, its
+    missing maps guessed), those `left_out` dropped."""
+    staves = staves or max((s.count for s in systems), default=0)
+    maps = staff_maps(systems, reads, staves, staff_map) if any(s.count < staves for s in systems) else {}
     blocks, bar = [], 1
     for s in systems:
-        staves = kept(reads.get(s.id, [[] for _ in range(s.count)]), left_out or [])
-        blocks.append(SystemRead(bar, staves))
-        bar += system_bars(staves)
+        st = kept(system_staves(s, reads, staves, maps, systems), left_out or [])
+        blocks.append(SystemRead(bar, st))
+        bar += system_bars(st)
     return blocks
 
 
@@ -703,7 +835,7 @@ def write_piece(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]],
 def _as_read(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]], title: str) -> tuple[str, list[str]]:
     """The work file with the meter Lector read (its voices' octaves set)."""
     warn: list[str] = []
-    text = work_file(_blocks(systems, reads, p.left_out), p.voices, title, warn)
+    text = work_file(_blocks(systems, reads, p.left_out, p.staves, p.staff_map), p.voices, title, warn)
     return apply_octaves(text, p.voices, p.octaves), warn
 
 
@@ -927,7 +1059,7 @@ def _count(p: Piece, run: list[Sys], reads: dict[str, list[list[str]]]) -> None:
     if p.meter_set and set_meter(text, p.meter_set) == text and p.meter_set != p.meter:
         p.notes.append(f"its meter was set to {p.meter_set}, which does not fit the bars read ({p.meter}): "
                        "written as read")
-    p.bars = sum(system_bars(kept(reads.get(s.id, []), p.left_out)) for s in run)
+    p.bars = sum(system_bars(b.staves) for b in _blocks(run, reads, p.left_out, p.staves, p.staff_map))
     if p.left_out:
         p.notes.append(f"staff {', '.join(map(str, p.left_out))} left out: "
                        + ("the continuo's realization, printed small above its bass" if p.left_out == [p.staves - 1]
@@ -997,7 +1129,7 @@ def reads_text(at: str, systems: list[Sys], reads: dict[str, list[list[str]]], p
     """The work file of a piece from system `at` on (for a section's incipit)."""
     ids = [s.id for s in systems]
     i, j = ids.index(at), ids.index(p.last) + 1
-    return work_file(_blocks(systems[i:j], reads, p.left_out), p.voices, "x", [])
+    return work_file(_blocks(systems[i:j], reads, p.left_out, p.staves, p.staff_map), p.voices, "x", [])
 
 
 # --- 5. write --------------------------------------------------------------------
@@ -1092,8 +1224,9 @@ def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
     """The plan with its pieces beginning at `starts` (system ids). A piece
     keeps what the user set (title, include, voices) where it still starts at
     the same system; a new one is named from its text. A piece start dropped
-    becomes a section of the piece before. Raises ValueError where a piece
-    would hold systems of different staff counts."""
+    becomes a section of the piece before. A piece whose systems print
+    different numbers of staves takes the voices of its widest one, the
+    others mapped onto them (FEWER STAVES)."""
     systems = _systems_from_plan(plan)
     ids = [s.id for s in systems]
     unknown = [s for s in starts if s not in ids]
@@ -1114,19 +1247,22 @@ def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
     pieces: list[dict[str, Any]] = []
     for n, (i, j) in enumerate(zip(cut, cut[1:]), 1):
         run = systems[i:j]
-        counts = sorted({s.count for s in run})
-        if len(counts) > 1:
-            raise ValueError(f"systems {run[0].id}–{run[-1].id} have {counts} staves: a piece keeps one number "
-                             "of voices, so it must start where they change")
+        # its voices are those of its widest system; one printing fewer staves gives
+        # them to some of its voices (FEWER STAVES)
+        count = max(s.count for s in run)
+        wide = [s for s in run if s.count == count]
         old = by_first.get(run[0].id)
-        same = bool(old) and old["staves"] == run[0].count
-        left = list(old.get("left_out") or []) if same else realization(run)
-        voices = old["voices"] if same else piece_voices(run[0].groups, run[0].count, left)
-        p = Piece(n, old["title"] if old else f"Piece {n}", run[0].id, run[-1].id, run[0].count, voices,
+        # the voices set by hand: the first piece's, else a joined piece's of as many staves
+        donor = old if old and old["staves"] == count else next(
+            (by_first[s.id] for s in run if s.id in by_first and by_first[s.id]["staves"] == count), None)
+        left = list(donor.get("left_out") or []) if donor else realization(wide)
+        voices = donor["voices"] if donor else piece_voices(wide[0].groups, count, left)
+        p = Piece(n, old["title"] if old else f"Piece {n}", run[0].id, run[-1].id, count, voices,
                   include=old["include"] if old else len(voices) <= MAX_VOICES,
                   why=old["why"] if old else "set by hand", left_out=left)
-        if old and old["voices"] == p.voices:
-            p.octaves = {v: by for v, by in (old.get("octaves") or {}).items() if v in p.voices}
+        p.staff_map = staff_maps(run, reads, count, plan.get("staff_maps"))
+        if donor and donor["voices"] == p.voices:
+            p.octaves = {v: by for v, by in (donor.get("octaves") or {}).items() if v in p.voices}
         if old:
             p.meter_set = old.get("meter_set") or ""
             p.work, p.file = old.get("work") or "", old.get("file") or ""
@@ -1138,6 +1274,30 @@ def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
         p.sections = [sections[s.id] for s in run[1:] if s.id in sections]
         pieces.append(p.__dict__)
     return {**plan, "pieces": tidy_works(pieces), "found_sections": found}
+
+
+def set_staff_map(out: Path, plan: dict[str, Any], sid: str, staves: list[int] | None) -> dict[str, Any]:
+    """The plan with system `sid`'s staves given by hand to its piece's staves
+    `staves` (1 = top, in order); None: back to the guess (FEWER STAVES)."""
+    systems = _systems_from_plan(plan)
+    ids = [s.id for s in systems]
+    if sid not in ids:
+        raise ValueError(f"not a system of this print: {sid}")
+    at = ids.index(sid)
+    p = next((q for q in plan["pieces"] if ids.index(q["first"]) <= at <= ids.index(q["last"])), None)
+    s = systems[at]
+    if p is None or s.count >= p["staves"]:
+        raise ValueError(f"system {sid} prints all {s.count} staves of its piece: there is nothing to map")
+    maps = dict(plan.get("staff_maps") or {})
+    if staves is None:
+        maps.pop(sid, None)
+    else:
+        want = [int(k) for k in staves]
+        if not valid_staff_map(want, s.count, p["staves"]):
+            raise ValueError(f"system {sid} prints {s.count} staves: give each one of the piece's {p['staves']} "
+                             "staves, top to bottom, none twice")
+        maps[sid] = want
+    return recut(out, {**plan, "staff_maps": maps}, [q["first"] for q in plan["pieces"]])
 
 
 # --- works: pieces filed together --------------------------------------------------------
@@ -1414,9 +1574,9 @@ def piece_works(out: Path, plan: dict[str, Any], systems: list[Sys] | None = Non
         if p["first"] not in ids or p["last"] not in ids:
             raise SystemExit(f"piece {p['n']}: {p['first']}-{p['last']} are not systems of this print")
         run = systems[ids.index(p["first"]): ids.index(p["last"]) + 1]
-        if len({s.count for s in run}) > 1:
-            raise SystemExit(f"piece {p['n']} {p['title']!r}: its systems have {sorted({s.count for s in run})} "
-                             "staves -- a piece keeps one number of voices; split it where they change")
+        if max(s.count for s in run) != p["staves"]:
+            raise SystemExit(f"piece {p['n']} {p['title']!r}: its widest system has {max(s.count for s in run)} "
+                             f"staves, the plan says {p['staves']} -- cut it again in the page map")
         piece = Piece(**{k: v for k, v in p.items() if k in Piece.__dataclass_fields__})
         full = f"{plan['title']} — {p['title']}" if plan["kind"] == "mass" else p["title"]
         text, warn = write_piece(piece, run, reads, full)

@@ -250,6 +250,19 @@ def do_cut(a: dict[str, Any]) -> dict[str, Any]:
     return project(name)
 
 
+def do_staff_map(a: dict[str, Any]) -> dict[str, Any]:
+    """A system printing fewer staves than its piece: which of the piece's
+    staves (1 = top) it prints, set by hand (None: back to the guess)."""
+    name = str(a.get("name") or "")
+    d = folder(name)
+    busy(name)
+    staves = a.get("staves")
+    if staves is not None and not (isinstance(staves, list) and all(isinstance(k, int) for k in staves)):
+        raise Refused("the piece's staves the system prints, by number (1 = top)")
+    col.save_plan(d, col.set_staff_map(d, load_plan(d), str(a.get("system") or ""), staves))
+    return project(name)
+
+
 def do_save(a: dict[str, Any]) -> dict[str, Any]:
     name = str(a.get("name") or "")
     d = folder(name)
@@ -553,7 +566,7 @@ def upload(filename: str, body: bytes) -> dict[str, Any]:
 
 
 POSTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
-    "/api/plan": do_plan, "/api/cut": do_cut, "/api/save": do_save, "/api/build": do_build,
+    "/api/plan": do_plan, "/api/cut": do_cut, "/api/staffmap": do_staff_map, "/api/save": do_save, "/api/build": do_build,
     "/api/views": do_views, "/api/dryrun": do_dryrun, "/api/settings": do_settings,
     "/api/accounts": do_accounts, "/api/import": do_import, "/api/open": do_open, "/api/stop": do_stop,
     "/api/review": do_review, "/api/review/check": do_review_check, "/api/done": do_done, "/api/octave": do_octave,

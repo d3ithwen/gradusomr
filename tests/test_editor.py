@@ -112,6 +112,18 @@ def test_each_system_of_a_piece_is_found_on_its_page_with_its_bars_and_staves(tm
         ed.page_jpeg(tmp_path, plan, 3)
 
 
+def test_a_page_read_in_another_copy_of_the_repo_is_found_in_the_projects_clean_folder(tmp_path) -> None:
+    pytest.importorskip("PIL")
+    plan = _print(tmp_path)
+    _layout(tmp_path)
+    lay = tmp_path / "segments" / "seg01" / "layout.json"
+    gone = "G:\\Meine Ablage\\coding\\gradusomr\\scans\\out\\x\\clean"
+    lay.write_text(json.dumps({**json.loads(lay.read_text(encoding="utf-8")),
+                               "sources": [gone + "\\x-p01.png", gone + "\\x-p02.png"]}), encoding="utf-8")
+    found = ed.print_systems(tmp_path, plan, ["1.1", "1.2", "2.1"])
+    assert [(s["id"], s["page"]) for s in found] == [("1.1", 1), ("1.2", 1), ("2.1", 2)]
+
+
 def _gradus() -> None:
     if not (gradus_server() / "app" / "music" / "text2music.py").exists():
         pytest.skip("needs the Gradus checkout (text2music)")

@@ -605,11 +605,25 @@ def original_png(out: Path, where: dict[str, Any]) -> bytes:
         return buf.getvalue()
 
 
-def geometry(where: dict[str, Any], left_out: list[int] | None = None) -> dict[str, list[list[float]]]:
+def on_staves(printed: list[Any], staves: list[int] | None, count: int) -> list[Any]:
+    """A system's staves as printed, laid out on its piece's `count` staves
+    (1 = top): at the places `staves` gives them (a system printing fewer,
+    collection's FEWER STAVES), None at the others; as printed without a map."""
+    if not staves or len(staves) != len(printed):
+        return list(printed)
+    out: list[Any] = [None] * max(count, max(staves))
+    for k, s in zip(staves, printed):
+        out[k - 1] = s
+    return out
+
+
+def geometry(where: dict[str, Any], left_out: list[int] | None = None, staves: list[int] | None = None,
+             count: int = 0) -> dict[str, list[list[float]] | list[Any]]:
     """Where the layout found each bar and each staff in the shown image, as
     fractions of it ([left, right] and [top, bottom]): to point at a flagged
     bar of a voice in the original. One staff per voice: those `left_out`
-    (1 = top) are not among them."""
+    (1 = top) are not among them, and a voice a system does not print has
+    None (`staves`: the piece's staves it prints, `on_staves`)."""
     sy = where["sys"]
     c = sy["crop"]
     w, h = c[2] - c[0], c[3] - c[1]
@@ -620,8 +634,9 @@ def geometry(where: dict[str, Any], left_out: list[int] | None = None) -> dict[s
     for x in sy.get("barlines", []):
         bars.append([round((left - x0) / (x1 - x0), 4), round((x - x0) / (x1 - x0), 4)])
         left = x
-    staves = [[round(max(0.0, s["top"] - 2 * s["space"]) / h, 4), round(min(h, s["bottom"] + 2 * s["space"]) / h, 4)]
-              for k, s in enumerate(st, 1) if k not in (left_out or [])]
+    staves = [None if s is None else
+              [round(max(0.0, s["top"] - 2 * s["space"]) / h, 4), round(min(h, s["bottom"] + 2 * s["space"]) / h, 4)]
+              for k, s in enumerate(on_staves(st, staves, count), 1) if k not in (left_out or [])]
     return {"bars": bars, "staves": staves}
 
 
@@ -723,7 +738,8 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
             where = shown.get(sid)
             systems.append({"id": sid, "k": i, "page": int(sid.split(".")[0]), "bars": [a, z],
                             "status": status, "uneven": bool(odd), "flags": flags, "read": rb.body, "text": b.body,
-                            "original": geometry(where, p.get("left_out")) if where else None})
+                            "original": geometry(where, p.get("left_out"), (p.get("staff_map") or {}).get(sid),
+                                                 p["staves"]) if where else None})
         clefs = re.search(r"^clefs:\s*(.*)$", piece["text"], re.M)
         octaves = p.get("octaves") or {}
         middle = {v: m - 7 * octaves.get(v, 0) for v in p["voices"]           # where each voice lies, as read
