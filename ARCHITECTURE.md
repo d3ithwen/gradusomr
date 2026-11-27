@@ -390,6 +390,7 @@ time, as before, but a staff may now print two or three voices at once
 | lector-v2, best.pt (step 24000 of 40000; v1 + underlay + synth) | 93.8 % | **1028 / 1028**; all 30 SEILS: **99.4 %** (23318 / 23460), 20 pieces 100 %, 0 errors |
 | lector-v3, best.pt (step 24000 of 30000 from v2; + figured shards, 224 px) | 94.0 % | **1028 / 1028**; all 30 SEILS: **99.57 %** (23358 / 23460), 20 pieces 100 %, 0 errors; v2 on the same pages and code 99.39 % |
 | lector-v4, best.pt (step 27000 of 30000 from v3; + piano shards) | 93.2 % | **1028 / 1028**; all 30 SEILS: **99.59 %** (23363 / 23460), 20 pieces 100 %, 0 errors; held-out Mozart (piano, `notematch`): 93.0 % of 14154 notes |
+| lector-v5, best.pt (step 15000 of 15000 from v4; + v5 shards, figures inside held notes) | 91.5 % | **1028 / 1028**; all 30 SEILS: **99.60 %** (23367 / 23460), 18 pieces 100 %, 0 errors; held-out Mozart: 85.3 % of 14154 notes, one of the ten engravings not compiling (a misread repeat barline); in the nine that do 93.66 %, v4 93.06 % |
 
 SEILS figures: pages engraved at ~300-dpi scale (20 px per staff space),
 plain barlines, layout detected on the pixels; every piece counts, a work file
@@ -775,7 +776,7 @@ the bass becomes the "Continuo". These skip a staff left out:
 The voices dialog sets it by hand. A voice left out leaves the review marks
 with its lines; one taken back joins them as read, so a mark still applies.
 
-## Figures inside a held note (2026-11-26: Lector v5, prepared)
+## Figures inside a held note (2026-11-26/27: Lector v5, the default reader)
 
 A continuo print puts a figure where the harmony changes, and the harmony
 often changes while the bass holds its note. *Diletti pastorali* no. 1, bar
@@ -823,33 +824,49 @@ What changed:
   counts the gold columns inside a note, and `inner_placed` those read
   there.
 
-Measured: lector-v3 on figured SEILS, the engraving now with figures inside
-held notes (`evaluate --figures 1`, `data/evals/lector-v3-figures-inner`):
+Measured on figured SEILS, the engraving now with figures inside held notes
+(`evaluate --figures 1`, `data/evals/lector-v3-figures-inner` and
+`lector-v5-figures-inner`):
 
-| | v3 |
-|---|---|
-| notes exact (23460) | 99.51 % |
-| figure columns printed | 2422, 593 of them inside a note |
-| read | 2104 |
-| right by text | 2020 (recall 83.4 %, precision 96.0 %) |
-| right by text and place | 1880 (77.6 %) |
-| inside a note, placed | 106 of 593 (17.9 %) |
+| | v3 | v5 |
+|---|---|---|
+| notes exact (23460) | 99.51 % | 99.58 % |
+| figure columns printed | 2422, 593 of them inside a note | the same |
+| read | 2104 | 2407 |
+| right by text | 2020 (recall 83.4 %, precision 96.0 %) | 2380 (recall 98.3 %, precision 98.9 %) |
+| right by text and place | 1880 (77.6 %) | 2159 (89.1 %) |
+| inside a note, placed | 106 of 593 (17.9 %) | 354 of 593 (59.7 %) |
 
 The 106 are mostly figures at a note's middle, where `{7 6}` already puts
 them. On the earlier figured engraving (1872 columns, no figure inside a note
 except at its middle) v3's recall was 98.7 %.
 
-The reader has to learn the new places, so it needs retraining. The chain has
-the steps (`chain --dry-run`), not launched:
+The reader had to learn the new places. The chain's v5 steps (2026-11-27):
 
-- build the v5 shards (corpus + 5000 fresh synth scores, 80 % figured);
-- train lector-v5 from v4's weights on everything, 15000 steps, piano kept
-  in the mix;
-- evaluate on SEILS plain, SEILS figured, and Mozart.
+- build the v5 shards (corpus + 5000 fresh synth scores, 80 % figured;
+  36 min);
+- train lector-v5 from v4's weights on v1 v2 v3 v5 p1 mozart, 15000 steps,
+  piano 25 % and Mozart 10 % of the windows (2 h; the trainer crashed once
+  near step 9000 and resumed); `best.pt` is step 15000;
+- evaluate: SEILS plain 99.60 % (v4 99.59 %), SEILS figured (above), held-out
+  Mozart 93.66 % of the notes in the nine engravings that compile (v4
+  93.06 % on the same nine). K570-2's second engraving does not compile:
+  the left hand read `:|:` where the right hand has `|:`.
 
-A read with `_` compiles only on text2music 0.19.0. So the v5 evaluations and
-any use of a v5 reading need the Gradus branch merged and `coding/gradus`
-pulled, or `GRADUS_SERVER` set to the branch.
+`infer` and `collection` read with lector-v5 by default since 2026-11-27,
+for piano too. A read with `_` compiles only on text2music 0.19.0, Gradus
+dev 5501d03 or later (PR #36).
+
+On the print v5 seems to place a figure by where it stands along its note,
+not by time. *Diletti* no. 1 bar 1 reads `f3/2.{5/3 _ _ 6/4} f3/4 f3/2.{_ _ 5/3}
+a2/4{6}`: both inner figures are there, the second at its place, but the
+6/4 one place late. It stands under the realization's chord on beat 2, so
+two thirds into the note, yet 0.78 of the way to the next note: the bar's
+first beats take more room (eighths and syllables in the upper voices), so
+x along the bass note is not its time. Lector reads one staff at a time and
+is not told where the other staves' notes stand. Bar 2's whole
+note reads `{5/3 _ _ 6/4}` for `{5/3 6/4}` although its 6/4 stands 0.57 of
+the way to the barline (the system's last), a miss x does not explain.
 
 ## Next
 
@@ -868,6 +885,15 @@ pulled, or `GRADUS_SERVER` set to the branch.
   scores were too; Lector v4 reads them with the same model, see Piano.)
 - Figured bass: continuation lines (a figure held over the next notes) and
   figures over a rest are not read.
+- A figure inside a held note is placed by its x along the note (v5, see
+  "Figures inside a held note"). On a print it belongs where another
+  staff's note begins above it; aligning the figure's x to the system's
+  other events (or snapping it to the nearest upper-voice onset) would put
+  it right.
+- Piano: K570-2's second engraving (v5) fails to compile: the left hand
+  reads `:|:` where the right hand has `|:` (work-file lines 69 and 21).
+  `even_barlines` evens a system's barlines; why it did not here is not
+  looked into yet.
 - Lector stops reading at a final double bar in mid-system: every training
   piece ended at its `bar.end`. Inference no longer trusts such a reading
   (`infer.stopped_early`: the window is read again bar by bar; SEILS Mosto

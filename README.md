@@ -35,7 +35,7 @@ python -m gradusomr.evaluate --ckpt <data>\runs\lector-v1\best.pt --source seils
 python -m gradusomr.evaluate --ckpt <data>\runs\lector-v4\best.pt --source mozart_test --piano   # piano, note by note
 python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --staves 5 --voices Canto Alto Tenore Quinto Basso
 python -m gradusomr.infer SCAN.pdf --out scratch\omr\scan --pages 2-4 --staves 5 --clean   # a scan: clean the pages first
-python -m gradusomr.infer SONATA.pdf --out scratch\omr\sonata --pages 3-9 --piano --clean   # a grand staff (lector-v4)
+python -m gradusomr.infer SONATA.pdf --out scratch\omr\sonata --pages 3-9 --piano --clean   # a grand staff
 python -m gradusomr.collection plan MASS.pdf --out scans\out\mass --title "Missa …" --composer "…"   # a whole print
 python -m gradusomr.collection build scans\out\mass                # after reviewing plan.json
 python -m gradusomr.gui                                            # the same in a window (or gui.cmd)
@@ -44,16 +44,19 @@ python -m pytest tests
 
 `infer` writes `work.txt` in the skill's format; continue with the skill's
 own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`). It reads
-with `lector-v3` by default (it also reads figured bass), with `--piano` `lector-v4`; `--ckpt` for another run. Give `--staves` (staves per system): systems are
+with `lector-v5` by default, `collection` too: voices, figured bass (figures
+inside a held note too) and, with `--piano`, grand staves; `--ckpt` for
+another run. Give `--staves` (staves per system): systems are
 fitted to that pattern, so a staff the layout cannot see is put back in its
 place. Real PDFs go in `scans/` (git-ignored).
 
 ### Piano (Lector v4, 2026-11-11)
 
-`infer --piano` reads grand staves with `lector-v4`: 93.0 % of the notes of
-five held-out Mozart movements exact, end to end (SEILS, the vocal test,
-99.59 %, as v3). How it was built (the chain's last steps; `chain --dry-run`
-lists what is done):
+`infer --piano` reads grand staves. Lector v4 learned them: 93.0 % of the
+notes of five held-out Mozart movements exact, end to end (SEILS, the vocal
+test, 99.59 %, as v3). v5, the default since 2026-11-27, keeps piano in its
+mix (see "Figures inside a held note" below). How v4 was built (the chain's
+last steps; `chain --dry-run` lists what is done):
 
 ```
 python -m gradusomr.corpus.fetch mozart                                    # the DCML Mozart sonatas (5 movements held out)
@@ -73,6 +76,20 @@ started (it killed v4's first run at step 6800).
 Then `infer --piano` writes a `staves: piano` work file (RH, RH2, LH, ...) for
 Gradus's own check, assemble and compare. Design, the label grammar, the
 figures and what is lost: ARCHITECTURE.md, "Piano".
+
+### Figures inside a held note (Lector v5, 2026-11-27)
+
+A continuo print puts a figure where the harmony changes, often while the
+bass holds. text2music 0.19.0 writes it with `_`, an empty place
+(`f3/2.{5/3 _ 6/4}`: a 6/4 two thirds into the note), and `lector-v5` reads
+it so: on figured SEILS with figures drawn inside held notes it places 354
+of 593 such figures (v3 106), all figures 98.3 % right by text, 89.1 % by
+text and place; plain SEILS 99.60 %, held-out Mozart 93.66 % of the notes
+in the work files that compile (v4 92.98 %; one of the ten engravings does
+not, a misread repeat barline). A read with `_` needs Gradus with text2music
+0.19.0 (dev 5501d03 or later). The chain's v5 steps built it (`build v5`,
+`train lector-v5` from v4, 15000 steps). Design: ARCHITECTURE.md, "Figures
+inside a held note".
 
 A whole print (a mass, a book of madrigals) goes through `collection`:
 

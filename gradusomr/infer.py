@@ -2,7 +2,7 @@
 
     python -m gradusomr.infer SCORE.pdf --out DIR [--pages 5-10] [--staves 5]
         [--voices Canto Alto Tenore Quinto Basso] [--title "..."] [--ckpt best.pt]
-    python -m gradusomr.infer SONATA.pdf --out DIR --piano      # reads with lector-v4
+    python -m gradusomr.infer SONATA.pdf --out DIR --piano      # grand staves (lector-v5 reads both)
 
 1. LAYOUT -- Gradus's own staff and barline detection (the skill's `render`), systems
    fitted to the score's staff pattern (`layout_fit`; `--clean` first for a scan):
@@ -231,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--first-bar", type=int, default=1)
     ap.add_argument("--voices", nargs="*")
     ap.add_argument("--title", default="untitled")
-    ap.add_argument("--ckpt", type=Path, help="default lector-v3; with --piano lector-v4 once it is trained")
+    ap.add_argument("--ckpt", type=Path, help="default lector-v5 (voices, figured bass and piano)")
     ap.add_argument("--skip-layout", action="store_true", help="reuse OUT/layout.json")
     ap.add_argument("--clean", action="store_true",
                     help="a scan: flatten, binarize, deskew and dewarp the pages before layout (gradusomr.scan)")
@@ -239,8 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--piano", action="store_true", help="a piano score: grand staves, a staves: piano work file")
     a = ap.parse_args(argv)
     if a.ckpt is None:
-        v4 = runs_dir() / "lector-v4" / "best.pt"
-        a.ckpt = v4 if a.piano and v4.exists() else runs_dir() / "lector-v3" / "best.pt"
+        a.ckpt = runs_dir() / "lector-v5" / "best.pt"
     if a.piano and a.staves is None:
         a.staves = 2
 
