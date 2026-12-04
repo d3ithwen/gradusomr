@@ -1,0 +1,22 @@
+{
+  "id": "mozart_dcml",
+  "name": "The Annotated Mozart Sonatas (DCML)",
+  "epoch": "Classical",
+  "attribution": "Hentschel, Neuwirth & Rohrmeier (2021), TISMIR 4(1), 67–80, doi:10.5334/tismir.63",
+  "source": {
+    "type": "local",
+    "root": "datasets/files/mozart_dcml",
+    "include": ["*.mxl"]
+  },
+  "rights": {
+    "source_type": "MODERN_EDITION",
+    "license": "CC BY-NC-SA 4.0 (encoding & labels: DCMLab/mozart_piano_sonatas v2.3; music: public domain)"
+  },
+  "collection": {
+    "name": "The Annotated Mozart Sonatas",
+    "kind": "DATASET",
+    "description": "53 of 54 movements of Mozart's 18 piano sonatas (K. 279–576), converted from the DCML corpus v2.3 (K533-3 pending — see datasets/files/mozart_dcml/README.md). The corpus' expert harmony, cadence, and phrase labels are ingested separately as an analysis set."
+  },
+  "title": { "extractor": "filename_slug" },
+  "adapter": "app.datasets.adapters.mozart_dcml"
+}

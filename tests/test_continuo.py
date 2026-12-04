@@ -13,13 +13,11 @@ from gradusomr import collection as col
 from gradusomr import layout_fit as lf
 from gradusomr import review as rv
 from gradusomr import scan
-from gradusomr.paths import use_gradus
 
 
 @pytest.fixture(scope="module")
 def lay() -> Any:
-    use_gradus()
-    from scripts.omr import layout  # noqa: PLC0415
+    from gradusomr.omr import layout  # noqa: PLC0415
 
     return layout
 

@@ -390,10 +390,7 @@ def bar_counts(header: str, blocks: list[Block]) -> list[tuple[dict[str, int], b
     system ends inside a bar when most of its voices do. A text Gradus cannot
     walk (a token it cannot time) is counted by its barlines (`voice_bars`)."""
     try:
-        from gradusomr.paths import use_gradus  # noqa: PLC0415
-
-        use_gradus()
-        from scripts.omr import work as wk  # noqa: PLC0415
+        from gradusomr.omr import work as wk  # noqa: PLC0415
 
         w = wk.parse_work(join(header, [Block(f"## {i}", b.body) for i, b in enumerate(blocks, 1)]))
         if len(w.systems) != len(blocks):
@@ -421,10 +418,7 @@ def midbars(text: str, voices: list[str]) -> dict[int, set[int]]:
     (from 1, as text2music numbers them), their places among that voice's
     barlines `| || :| :|:` (from 0). Nothing when Gradus cannot walk it."""
     try:
-        from gradusomr.paths import use_gradus  # noqa: PLC0415
-
-        use_gradus()
-        from scripts.omr import work as wk  # noqa: PLC0415
+        from gradusomr.omr import work as wk  # noqa: PLC0415
 
         header, blocks = split(text)
         w = wk.parse_work(join(header, [Block(f"## {i}", b.body) for i, b in enumerate(blocks, 1)]))
@@ -677,7 +671,7 @@ def pieces_of(out: Path, plan: dict[str, Any]) -> list[dict[str, Any]]:
 
 def checks(text: str) -> tuple[list[str], list[str]]:
     """Gradus's structure problems and carried accidentals of a work file."""
-    from scripts.omr import work as wk  # noqa: PLC0415
+    from gradusomr.omr import work as wk  # noqa: PLC0415
 
     w = wk.parse_work(text)
     return wk.check_structure(w, []), wk.check_carry(w)
@@ -774,7 +768,7 @@ def mei_of(text: str) -> str:
     import tempfile  # noqa: PLC0415
 
     from gradusomr import ficta  # noqa: PLC0415
-    from scripts.omr import compare as cmp  # noqa: PLC0415
+    from gradusomr.omr import compare as cmp  # noqa: PLC0415
 
     key = hashlib.sha256(text.encode("utf-8")).hexdigest()
     if key not in _MEI:
@@ -837,7 +831,7 @@ def notation(out: Path, plan: dict[str, Any], sid: str, body: str | None = None)
     """System `sid` engraved from its piece as it stands (marks applied), or
     with `body` in its place: {"svg", "bars", "problems"}. A body that does not
     parse or compile raises ValueError with Gradus's reason."""
-    from scripts.omr import work as wk  # noqa: PLC0415
+    from gradusomr.omr import work as wk  # noqa: PLC0415
 
     piece, i = find(out, plan, sid)
     override = {sid: body} if body is not None else None

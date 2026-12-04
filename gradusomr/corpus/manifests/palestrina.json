@@ -1,0 +1,46 @@
+{
+  "id": "palestrina",
+  "name": "Palestrina masses (John Miller)",
+  "epoch": "Renaissance",
+  "attribution": "Encoded by John Miller from Casimiri's Le Opere Complete, converted to Humdrum by Bret Aarden; distributed with the music21 corpus",
+  "visibility": "PRIVATE",
+  "source": {
+    "type": "music21",
+    "corpus": "palestrina",
+    "include": ["*.krn"],
+    "exclude": [
+      "Agnus_II_53.krn",
+      "Agnus_I_54.krn",
+      "Benedictus_63.krn",
+      "Credo_27.krn",
+      "Credo_62_a.krn",
+      "Credo_62_b.krn",
+      "Credo_62_c.krn",
+      "Gloria_15_a.krn",
+      "Gloria_15_b.krn",
+      "Gloria_15_c.krn",
+      "Gloria_15_d.krn",
+      "Gloria_15_e.krn",
+      "Gloria_15_f.krn",
+      "Gloria_15_g.krn",
+      "Gloria_15_h.krn",
+      "Gloria_15_i.krn",
+      "Gloria_64.krn",
+      "Kyrie_68.krn",
+      "Sanctus_63_a.krn",
+      "Sanctus_63_b.krn",
+      "Sanctus_63_c.krn"
+    ]
+  },
+  "rights": {
+    "source_type": "MODERN_EDITION",
+    "license": "Copyright 2000, John Miller — rights to all derivative electronic formats reserved (licensing agreement: music-cog.ohio-state.edu/HumdrumDatabases/Palestrina/license.txt); redistributed in the music21 corpus by permission of the encoders; music: public domain. Imported PRIVATE, for its owner's own research."
+  },
+  "collection": {
+    "name": "Palestrina masses (John Miller)",
+    "kind": "DATASET",
+    "description": "The 101 masses of Palestrina in John Miller's encoding (music21 corpus), divided into sections where Miller divided them, nested under their masses in liturgical order. Original note values (tactus major); no lyrics, no editorial accidentals (ficta sounded, not marked). Twenty-one files the corpus holds twice, byte for byte, are imported once."
+  },
+  "title": { "extractor": "filename_slug" },
+  "adapter": "app.datasets.adapters.palestrina"
+}

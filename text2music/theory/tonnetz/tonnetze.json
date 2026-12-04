@@ -1,0 +1,793 @@
+{
+  "version": "0.1.0",
+  "note": "The generalized Tonnetze T[a,b,c] (a+b+c = 12, and the four diatonic ones over Z7), the three-dimensional ones T[a,b,c,d] built on a four-note chord class (a+b+c+d = 12: 29 of them, and four over Z7), the trajectory and trace of a piece in one, the transformations of a trajectory, and Bigo's compactness. Each two-dimensional complex states the trichord it is built on, its triangles, its components and its topology; each three-dimensional one the tetrachord it is built on (with its Forte name over Z12), its tetrahedra, triangles and components, and the two-dimensional Tonnetze its triangles come from (its skeleton); app.theory.tonnetz checks all of it but the topologies and the Forte names against the computation when it loads the file. A three-dimensional complex is folded only: no lattice is drawn for it. The topologies are Catanzaro's (read in arXiv:1612.03519, the journal pagination not checked). Unfolded, vertex (i, j) of sheet s carries the pitch class s + (a+b)i + bj: the horizontal axis is the interval a+b (the fifth in T[3,4,5]), up-right b, up-left -a. HexaChord (Bigo) is the inspiration; nothing of it is reused (no licence is stated). Every record ships unreviewed.",
+  "complexes": [
+    {
+      "id": "t1_1_10",
+      "tonnetz": "T[1,1,10]",
+      "label": "T[1,1,10] — the chromatic clusters",
+      "trichord": [0, 1, 2],
+      "triangles": 12,
+      "components": 1,
+      "topology": "cylinder",
+      "statement": "Built on the chromatic trichord {0,1,2}: its triangles are the twelve clusters of three adjacent semitones (the trichord is its own inversion, so there are twelve, not twenty-four), its edges the semitones and whole tones. A cylinder.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2"}
+      ]
+    },
+    {
+      "id": "t1_2_9",
+      "tonnetz": "T[1,2,9]",
+      "label": "T[1,2,9]",
+      "trichord": [0, 1, 3],
+      "triangles": 24,
+      "components": 1,
+      "topology": "torus",
+      "statement": "Built on the trichord {0,1,3} and its inversion: 24 triangles; the edges are semitones, whole tones and minor thirds. A torus.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2"}
+      ]
+    },
+    {
+      "id": "t1_3_8",
+      "tonnetz": "T[1,3,8]",
+      "label": "T[1,3,8]",
+      "trichord": [0, 1, 4],
+      "triangles": 24,
+      "components": 1,
+      "topology": "torus",
+      "statement": "Built on the trichord {0,1,4} and its inversion: 24 triangles; the edges are semitones, minor thirds and major thirds. A torus.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2"}
+      ]
+    },
+    {
+      "id": "t1_4_7",
+      "tonnetz": "T[1,4,7]",
+      "label": "T[1,4,7]",
+      "trichord": [0, 1, 5],
+      "triangles": 24,
+      "components": 1,
+      "topology": "torus",
+      "statement": "Built on the trichord {0,1,5} and its inversion: 24 triangles; the edges are semitones, major thirds and fourths (fifths). A torus.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2"}
+      ]
+    },
+    {
+      "id": "t1_5_6",
+      "tonnetz": "T[1,5,6]",
+      "label": "T[1,5,6]",
+      "trichord": [0, 1, 6],
+      "triangles": 24,
+      "components": 1,
+      "topology": "circle of 6 tetrahedra boundaries",
+      "statement": "Built on the trichord {0,1,6} and its inversion: 24 triangles; the edges are semitones, fourths and tritones. Not a surface: a circle of six tetrahedra boundaries, the shape every complex with a tritone edge takes.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2; Figure 1 (n1 + n2 = n3 = N/2)"}
+      ]
+    },
+    {
+      "id": "t2_2_8",
+      "tonnetz": "T[2,2,8]",
+      "label": "T[2,2,8] — the whole-tone clusters",
+      "trichord": [0, 2, 4],
+      "triangles": 12,
+      "components": 2,
+      "topology": "two disjoint cylinders",
+      "statement": "Built on the whole-tone trichord {0,2,4}, its own inversion: twelve triangles; the edges are whole tones and major thirds. Two components, one per whole-tone collection, each a cylinder.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2"}
+      ]
+    },
+    {
+      "id": "t2_3_7",
+      "tonnetz": "T[2,3,7]",
+      "label": "T[2,3,7] — the pentatonic trichords",
+      "trichord": [0, 2, 5],
+      "triangles": 24,
+      "components": 1,
+      "topology": "torus",
+      "statement": "Built on the trichord {0,2,5} and its inversion: 24 triangles; the edges are whole tones, minor thirds and fourths, the intervals of the anhemitonic pentatonic. Its triangles are minor-seventh chords without the fifth and dominant-seventh chords without the third. A torus, of the same shape as T[3,4,5]: a trajectory in one can be embedded in the other.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2"},
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Representation of Musical Structures and Processes in Simplicial Chord Spaces\", Computer Music Journal 39/3 (2015), 9-24", "locus": "p. 17"}
+      ]
+    },
+    {
+      "id": "t2_4_6",
+      "tonnetz": "T[2,4,6]",
+      "label": "T[2,4,6]",
+      "trichord": [0, 2, 6],
+      "triangles": 24,
+      "components": 2,
+      "topology": "two disjoint circles of 3 tetrahedra boundaries",
+      "statement": "Built on the trichord {0,2,6} and its inversion: 24 triangles; the edges are whole tones, major thirds and tritones, the intervals of the whole-tone scale. Two components, one per whole-tone collection, each a circle of three tetrahedra boundaries.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2"}
+      ]
+    },
+    {
+      "id": "t2_5_5",
+      "tonnetz": "T[2,5,5]",
+      "label": "T[2,5,5] — the suspended chords",
+      "trichord": [0, 2, 7],
+      "triangles": 12,
+      "components": 1,
+      "topology": "cylinder",
+      "statement": "Built on the trichord {0,2,7}, its own inversion (the chord of a fifth with the second, or the fourth, beside it): twelve triangles; the edges are whole tones and fourths. A cylinder.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2"}
+      ]
+    },
+    {
+      "id": "t3_3_6",
+      "tonnetz": "T[3,3,6]",
+      "label": "T[3,3,6] — the diminished triads",
+      "trichord": [0, 3, 6],
+      "triangles": 12,
+      "components": 3,
+      "topology": "three disjoint tetrahedra boundaries",
+      "statement": "Built on the diminished triad {0,3,6}, its own inversion: twelve triangles; the edges are minor thirds and tritones. Three components, one per diminished-seventh chord, each the boundary of a tetrahedron holding four diminished triads.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2; p. 2 (the four chords of one component)"}
+      ]
+    },
+    {
+      "id": "t3_4_5",
+      "tonnetz": "T[3,4,5]",
+      "label": "T[3,4,5] — the Tonnetz",
+      "trichord": [0, 3, 7],
+      "triangles": 24,
+      "components": 1,
+      "topology": "torus",
+      "statement": "The Tonnetz of Euler and Riemann: its triangles are the 24 major and minor triads, its edges the fifths, major thirds and minor thirds. Two triangles sharing an edge are a parallel (P, across the fifth), a leading-tone exchange (L, across the minor third) or a relative (R, across the major third). A torus.",
+      "citations": [
+        {"work": "Euler, Tentamen novae theoriae musicae (St Petersburg 1739)", "locus": "p. 147 (ch. IX, §13)", "note": "the speculum musicum"},
+        {"work": "Riemann, \"Ideen zu einer 'Lehre von den Tonvorstellungen'\", Jahrbuch der Musikbibliothek Peters 21/22 (1914/15), 1-26", "locus": "p. 20", "note": "trans. Wason & Marvin, Journal of Music Theory 36/1 (1992), p. 102"},
+        {"work": "Cohn, \"Neo-Riemannian Operations, Parsimonious Trichords, and Their Tonnetz Representations\", Journal of Music Theory 41/1 (1997), 1-66"},
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2"}
+      ]
+    },
+    {
+      "id": "t4_4_4",
+      "tonnetz": "T[4,4,4]",
+      "label": "T[4,4,4] — the augmented triads",
+      "trichord": [0, 4, 8],
+      "triangles": 4,
+      "components": 4,
+      "topology": "four disjoint 2-simplices",
+      "statement": "Built on the augmented triad {0,4,8}: four triangles, the four augmented triads, each its own component with nothing beside it. A random chord is six times less likely to be compact here than in T[3,4,5].",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 2; p. 1"}
+      ]
+    },
+    {
+      "id": "t7_1_1_5",
+      "tonnetz": "T7[1,1,5]",
+      "label": "T7[1,1,5] — the diatonic clusters",
+      "trichord": [0, 1, 2],
+      "triangles": 7,
+      "components": 1,
+      "topology": "Möbius band",
+      "statement": "Over the seven degrees of a diatonic collection: its triangles are the seven clusters of three adjacent degrees, its edges the diatonic seconds and thirds. A Möbius band (an odd number of notes).",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 1 (n1 = n2 < n3, N odd)"},
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Representation of Musical Structures and Processes in Simplicial Chord Spaces\", Computer Music Journal 39/3 (2015), 9-24", "locus": "p. 18", "note": "a translation in a diatonic complex is a modal transposition"}
+      ]
+    },
+    {
+      "id": "t7_1_2_4",
+      "tonnetz": "T7[1,2,4]",
+      "label": "T7[1,2,4]",
+      "trichord": [0, 1, 3],
+      "triangles": 14,
+      "components": 1,
+      "topology": "torus",
+      "statement": "Over the seven degrees of a diatonic collection: its triangles are the fourteen trichords of a second and a third, its edges every diatonic interval class. A torus.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 1 (n1 < n2 < n3)"}
+      ]
+    },
+    {
+      "id": "t7_1_3_3",
+      "tonnetz": "T7[1,3,3]",
+      "label": "T7[1,3,3]",
+      "trichord": [0, 1, 4],
+      "triangles": 7,
+      "components": 1,
+      "topology": "Möbius band",
+      "statement": "Over the seven degrees of a diatonic collection: its triangles are the seven trichords of a second and a fourth (a fifth with the degree beside it), its edges the seconds and the fourths. A Möbius band.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 1 (n1 < n2 = n3, N odd)"}
+      ]
+    },
+    {
+      "id": "t7_2_2_3",
+      "tonnetz": "T7[2,2,3]",
+      "label": "T7[2,2,3] — the diatonic triads",
+      "trichord": [0, 2, 4],
+      "triangles": 7,
+      "components": 1,
+      "topology": "Möbius band",
+      "statement": "Over the seven degrees of a diatonic collection: its triangles are the seven diatonic triads, its edges the thirds and the fifths. The Tonnetz of a mode or a key: a Möbius band.",
+      "citations": [
+        {"work": "Catanzaro, \"Generalized Tonnetze\", Journal of Mathematics and Music 5/2 (2011), 117-139", "locus": "Figure 1 (n1 = n2 < n3, N odd)"},
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Representation of Musical Structures and Processes in Simplicial Chord Spaces\", Computer Music Journal 39/3 (2015), 9-24", "locus": "p. 17", "note": "embedding a trajectory in a diatonic complex gives the sequence that complex's tonality"}
+      ]
+    },
+    {
+      "id": "t1_1_1_9",
+      "tonnetz": "T[1,1,1,9]",
+      "label": "T[1,1,1,9] — the chromatic tetrachords",
+      "tetrachord": [0, 1, 2, 3],
+      "forte": "4-1",
+      "tetrahedra": 12,
+      "triangles": 36,
+      "components": 1,
+      "skeleton": ["T[1,1,10]", "T[1,2,9]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,2,3} (Forte 4-1), its own inversion. Its 12 tetrahedra are the clusters of four adjacent semitones (C C# D D#). Its 36 triangles are those of T[1,1,10] and T[1,2,9] together, its edges the semitones, whole tones and minor thirds.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_1_2_8",
+      "tonnetz": "T[1,1,2,8]",
+      "label": "T[1,1,2,8]",
+      "tetrachord": [0, 1, 2, 4],
+      "forte": "4-2",
+      "tetrahedra": 24,
+      "triangles": 72,
+      "components": 1,
+      "skeleton": ["T[1,1,10]", "T[1,2,9]", "T[1,3,8]", "T[2,2,8]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,2,4} (Forte 4-2) and its inversion. Its 24 tetrahedra are the 24 chords of the class. Its 72 triangles are those of T[1,1,10], T[1,2,9], T[1,3,8] and T[2,2,8] together, its edges the semitones, whole tones, minor thirds and major thirds.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_1_3_7",
+      "tonnetz": "T[1,1,3,7]",
+      "label": "T[1,1,3,7]",
+      "tetrachord": [0, 1, 2, 5],
+      "forte": "4-4",
+      "tetrahedra": 24,
+      "triangles": 84,
+      "components": 1,
+      "skeleton": ["T[1,1,10]", "T[1,3,8]", "T[1,4,7]", "T[2,3,7]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,2,5} (Forte 4-4) and its inversion. Its 24 tetrahedra are the 24 chords of the class. Its 84 triangles are those of T[1,1,10], T[1,3,8], T[1,4,7] and T[2,3,7] together, its edges the semitones, whole tones, minor thirds, major thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_1_4_6",
+      "tonnetz": "T[1,1,4,6]",
+      "label": "T[1,1,4,6]",
+      "tetrachord": [0, 1, 2, 6],
+      "forte": "4-5",
+      "tetrahedra": 24,
+      "triangles": 84,
+      "components": 1,
+      "skeleton": ["T[1,1,10]", "T[1,4,7]", "T[1,5,6]", "T[2,4,6]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,2,6} (Forte 4-5) and its inversion. Its 24 tetrahedra are the 24 chords of the class. Its 84 triangles are those of T[1,1,10], T[1,4,7], T[1,5,6] and T[2,4,6] together, its edges the semitones, whole tones, major thirds, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_1_5_5",
+      "tonnetz": "T[1,1,5,5]",
+      "label": "T[1,1,5,5]",
+      "tetrachord": [0, 1, 2, 7],
+      "forte": "4-6",
+      "tetrahedra": 12,
+      "triangles": 48,
+      "components": 1,
+      "skeleton": ["T[1,1,10]", "T[1,5,6]", "T[2,5,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,2,7} (Forte 4-6), its own inversion. Its 12 tetrahedra are the 12 chords of the class. Its 48 triangles are those of T[1,1,10], T[1,5,6] and T[2,5,5] together, its edges the semitones, whole tones, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_2_1_8",
+      "tonnetz": "T[1,2,1,8]",
+      "label": "T[1,2,1,8]",
+      "tetrachord": [0, 1, 3, 4],
+      "forte": "4-3",
+      "tetrahedra": 12,
+      "triangles": 48,
+      "components": 1,
+      "skeleton": ["T[1,2,9]", "T[1,3,8]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,3,4} (Forte 4-3), its own inversion. Its 12 tetrahedra are the 12 chords of the class. Its 48 triangles are those of T[1,2,9] and T[1,3,8] together, its edges the semitones, whole tones, minor thirds and major thirds.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_2_2_7",
+      "tonnetz": "T[1,2,2,7]",
+      "label": "T[1,2,2,7] — mi fa sol la and ut re mi fa",
+      "tetrachord": [0, 1, 3, 5],
+      "forte": "4-11",
+      "tetrahedra": 24,
+      "triangles": 84,
+      "components": 1,
+      "skeleton": ["T[1,2,9]", "T[1,4,7]", "T[2,2,8]", "T[2,3,7]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,3,5} (Forte 4-11) and its inversion. Its 24 tetrahedra are the fourths filled with a semitone at either end: mi fa sol la (E F G A) and its inversion ut re mi fa (C D E F). Its 84 triangles are those of T[1,2,9], T[1,4,7], T[2,2,8] and T[2,3,7] together, its edges the semitones, whole tones, minor thirds, major thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_2_3_6",
+      "tonnetz": "T[1,2,3,6]",
+      "label": "T[1,2,3,6]",
+      "tetrachord": [0, 1, 3, 6],
+      "forte": "4-13",
+      "tetrahedra": 24,
+      "triangles": 84,
+      "components": 1,
+      "skeleton": ["T[1,2,9]", "T[1,5,6]", "T[2,3,7]", "T[3,3,6]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,3,6} (Forte 4-13) and its inversion. Its 24 tetrahedra are the 24 chords of the class. Its 84 triangles are those of T[1,2,9], T[1,5,6], T[2,3,7] and T[3,3,6] together, its edges the semitones, whole tones, minor thirds, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_2_4_5",
+      "tonnetz": "T[1,2,4,5]",
+      "label": "T[1,2,4,5] — an all-interval tetrachord",
+      "tetrachord": [0, 1, 3, 7],
+      "forte": "4-Z29",
+      "tetrahedra": 24,
+      "triangles": 96,
+      "components": 1,
+      "skeleton": ["T[1,2,9]", "T[1,5,6]", "T[2,4,6]", "T[3,4,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,3,7} (Forte 4-Z29) and its inversion. Its 24 tetrahedra are the chords of the class, each holding every interval class once: an all-interval tetrachord, whose interval vector T[1,3,2,6] (4-Z15) shares. Its 96 triangles are those of T[1,2,9], T[1,5,6], T[2,4,6] and T[3,4,5] together, its edges the semitones, whole tones, minor thirds, major thirds, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_2_5_4",
+      "tonnetz": "T[1,2,5,4]",
+      "label": "T[1,2,5,4]",
+      "tetrachord": [0, 2, 3, 7],
+      "forte": "4-14",
+      "tetrahedra": 24,
+      "triangles": 84,
+      "components": 1,
+      "skeleton": ["T[1,2,9]", "T[1,4,7]", "T[2,5,5]", "T[3,4,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,2,3,7} (Forte 4-14) and its inversion. Its 24 tetrahedra are the 24 chords of the class. Its 84 triangles are those of T[1,2,9], T[1,4,7], T[2,5,5] and T[3,4,5] together, its edges the semitones, whole tones, minor thirds, major thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_2_6_3",
+      "tonnetz": "T[1,2,6,3]",
+      "label": "T[1,2,6,3]",
+      "tetrachord": [0, 2, 3, 6],
+      "forte": "4-12",
+      "tetrahedra": 24,
+      "triangles": 84,
+      "components": 1,
+      "skeleton": ["T[1,2,9]", "T[1,3,8]", "T[2,4,6]", "T[3,3,6]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,2,3,6} (Forte 4-12) and its inversion. Its 24 tetrahedra are the 24 chords of the class. Its 84 triangles are those of T[1,2,9], T[1,3,8], T[2,4,6] and T[3,3,6] together, its edges the semitones, whole tones, minor thirds, major thirds and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_2_7_2",
+      "tonnetz": "T[1,2,7,2]",
+      "label": "T[1,2,7,2] — re mi fa sol",
+      "tetrachord": [0, 2, 3, 5],
+      "forte": "4-10",
+      "tetrahedra": 12,
+      "triangles": 48,
+      "components": 1,
+      "skeleton": ["T[1,2,9]", "T[2,3,7]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,2,3,5} (Forte 4-10), its own inversion. Its 12 tetrahedra are the fourths filled tone, semitone, tone: re mi fa sol (D E F G). Its 48 triangles are those of T[1,2,9] and T[2,3,7] together, its edges the semitones, whole tones, minor thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_3_1_7",
+      "tonnetz": "T[1,3,1,7]",
+      "label": "T[1,3,1,7]",
+      "tetrachord": [0, 1, 4, 5],
+      "forte": "4-7",
+      "tetrahedra": 12,
+      "triangles": 48,
+      "components": 1,
+      "skeleton": ["T[1,3,8]", "T[1,4,7]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,4,5} (Forte 4-7), its own inversion. Its 12 tetrahedra are the 12 chords of the class. Its 48 triangles are those of T[1,3,8] and T[1,4,7] together, its edges the semitones, minor thirds, major thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_3_2_6",
+      "tonnetz": "T[1,3,2,6]",
+      "label": "T[1,3,2,6] — an all-interval tetrachord",
+      "tetrachord": [0, 1, 4, 6],
+      "forte": "4-Z15",
+      "tetrahedra": 24,
+      "triangles": 96,
+      "components": 1,
+      "skeleton": ["T[1,3,8]", "T[1,5,6]", "T[2,3,7]", "T[2,4,6]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,4,6} (Forte 4-Z15) and its inversion. Its 24 tetrahedra are the chords of the class, each holding every interval class once: an all-interval tetrachord, whose interval vector T[1,2,4,5] (4-Z29) shares. Its 96 triangles are those of T[1,3,8], T[1,5,6], T[2,3,7] and T[2,4,6] together, its edges the semitones, whole tones, minor thirds, major thirds, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_3_3_5",
+      "tonnetz": "T[1,3,3,5]",
+      "label": "T[1,3,3,5]",
+      "tetrachord": [0, 1, 4, 7],
+      "forte": "4-18",
+      "tetrahedra": 24,
+      "triangles": 84,
+      "components": 1,
+      "skeleton": ["T[1,3,8]", "T[1,5,6]", "T[3,3,6]", "T[3,4,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,4,7} (Forte 4-18) and its inversion. Its 24 tetrahedra are the 24 chords of the class. Its 84 triangles are those of T[1,3,8], T[1,5,6], T[3,3,6] and T[3,4,5] together, its edges the semitones, minor thirds, major thirds, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_3_4_4",
+      "tonnetz": "T[1,3,4,4]",
+      "label": "T[1,3,4,4] — the minor-major and augmented major-seventh chords",
+      "tetrachord": [0, 1, 4, 8],
+      "forte": "4-19",
+      "tetrahedra": 24,
+      "triangles": 76,
+      "components": 1,
+      "skeleton": ["T[1,3,8]", "T[1,4,7]", "T[3,4,5]", "T[4,4,4]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,4,8} (Forte 4-19) and its inversion. Its 24 tetrahedra are the minor triads with a major seventh (C Eb G B) and their inversions, the augmented triads with a major seventh (C E G# B). Its 76 triangles are those of T[1,3,8], T[1,4,7], T[3,4,5] and T[4,4,4] together, its edges the semitones, minor thirds, major thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_3_5_3",
+      "tonnetz": "T[1,3,5,3]",
+      "label": "T[1,3,5,3] — the major-minor chords",
+      "tetrachord": [0, 3, 4, 7],
+      "forte": "4-17",
+      "tetrahedra": 12,
+      "triangles": 48,
+      "components": 1,
+      "skeleton": ["T[1,3,8]", "T[3,4,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,3,4,7} (Forte 4-17), its own inversion. Its 12 tetrahedra are the triads with both thirds (C Eb E G). Its 48 triangles are those of T[1,3,8] and T[3,4,5] together, its edges the semitones, minor thirds, major thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_4_1_6",
+      "tonnetz": "T[1,4,1,6]",
+      "label": "T[1,4,1,6]",
+      "tetrachord": [0, 1, 5, 6],
+      "forte": "4-8",
+      "tetrahedra": 12,
+      "triangles": 48,
+      "components": 1,
+      "skeleton": ["T[1,4,7]", "T[1,5,6]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,5,6} (Forte 4-8), its own inversion. Its 12 tetrahedra are the 12 chords of the class. Its 48 triangles are those of T[1,4,7] and T[1,5,6] together, its edges the semitones, major thirds, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_4_2_5",
+      "tonnetz": "T[1,4,2,5]",
+      "label": "T[1,4,2,5]",
+      "tetrachord": [0, 1, 5, 7],
+      "forte": "4-16",
+      "tetrahedra": 24,
+      "triangles": 84,
+      "components": 1,
+      "skeleton": ["T[1,4,7]", "T[1,5,6]", "T[2,4,6]", "T[2,5,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,5,7} (Forte 4-16) and its inversion. Its 24 tetrahedra are the 24 chords of the class. Its 84 triangles are those of T[1,4,7], T[1,5,6], T[2,4,6] and T[2,5,5] together, its edges the semitones, whole tones, major thirds, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_4_3_4",
+      "tonnetz": "T[1,4,3,4]",
+      "label": "T[1,4,3,4] — the major-seventh chords",
+      "tetrachord": [0, 1, 5, 8],
+      "forte": "4-20",
+      "tetrahedra": 12,
+      "triangles": 48,
+      "components": 1,
+      "skeleton": ["T[1,4,7]", "T[3,4,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,5,8} (Forte 4-20), its own inversion. Its 12 tetrahedra are the major-seventh chords (C E G B). Its 48 triangles are those of T[1,4,7] and T[3,4,5] together, its edges the semitones, minor thirds, major thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t1_5_1_5",
+      "tonnetz": "T[1,5,1,5]",
+      "label": "T[1,5,1,5]",
+      "tetrachord": [0, 1, 6, 7],
+      "forte": "4-9",
+      "tetrahedra": 6,
+      "triangles": 24,
+      "components": 1,
+      "skeleton": ["T[1,5,6]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,1,6,7} (Forte 4-9), its own inversion. Its 6 tetrahedra are the chords of two tritones a semitone apart (C C# F# G). Its 24 triangles are those of T[1,5,6], its edges the semitones, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t2_2_2_6",
+      "tonnetz": "T[2,2,2,6]",
+      "label": "T[2,2,2,6] — the whole-tone tetrachords",
+      "tetrachord": [0, 2, 4, 6],
+      "forte": "4-21",
+      "tetrahedra": 12,
+      "triangles": 36,
+      "components": 2,
+      "skeleton": ["T[2,2,8]", "T[2,4,6]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,2,4,6} (Forte 4-21), its own inversion. Its 12 tetrahedra are the chords of four adjacent tones of a whole-tone scale (C D E F#). Its 36 triangles are those of T[2,2,8] and T[2,4,6] together, its edges the whole tones, major thirds and tritones. Two components, one per whole-tone collection.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t2_2_3_5",
+      "tonnetz": "T[2,2,3,5]",
+      "label": "T[2,2,3,5] — the triads with an added second",
+      "tetrachord": [0, 2, 4, 7],
+      "forte": "4-22",
+      "tetrahedra": 24,
+      "triangles": 72,
+      "components": 1,
+      "skeleton": ["T[2,2,8]", "T[2,3,7]", "T[2,5,5]", "T[3,4,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,2,4,7} (Forte 4-22) and its inversion. Its 24 tetrahedra are the major triads with an added second (C D E G) and their inversions, the minor triads with an added fourth (C Eb F G). Its 72 triangles are those of T[2,2,8], T[2,3,7], T[2,5,5] and T[3,4,5] together, its edges the whole tones, minor thirds, major thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t2_2_4_4",
+      "tonnetz": "T[2,2,4,4]",
+      "label": "T[2,2,4,4]",
+      "tetrachord": [0, 2, 4, 8],
+      "forte": "4-24",
+      "tetrahedra": 12,
+      "triangles": 40,
+      "components": 2,
+      "skeleton": ["T[2,2,8]", "T[2,4,6]", "T[4,4,4]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,2,4,8} (Forte 4-24), its own inversion. Its 12 tetrahedra are the augmented triads with an added second (C D E G#). Its 40 triangles are those of T[2,2,8], T[2,4,6] and T[4,4,4] together, its edges the whole tones, major thirds and tritones. Two components, one per whole-tone collection.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t2_3_2_5",
+      "tonnetz": "T[2,3,2,5]",
+      "label": "T[2,3,2,5] — the chords of stacked fourths",
+      "tetrachord": [0, 2, 5, 7],
+      "forte": "4-23",
+      "tetrahedra": 12,
+      "triangles": 36,
+      "components": 1,
+      "skeleton": ["T[2,3,7]", "T[2,5,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,2,5,7} (Forte 4-23), its own inversion. Its 12 tetrahedra are the chords of three stacked fourths (D G C F). Its 36 triangles are those of T[2,3,7] and T[2,5,5] together, its edges the whole tones, minor thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t2_3_3_4",
+      "tonnetz": "T[2,3,3,4]",
+      "label": "T[2,3,3,4] — the dominant-seventh and half-diminished chords",
+      "tetrachord": [0, 2, 5, 8],
+      "forte": "4-27",
+      "tetrahedra": 24,
+      "triangles": 84,
+      "components": 1,
+      "skeleton": ["T[2,3,7]", "T[2,4,6]", "T[3,3,6]", "T[3,4,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,2,5,8} (Forte 4-27) and its inversion. Its 24 tetrahedra are the twelve dominant-seventh chords (C E G Bb) and their inversions, the twelve half-diminished sevenths (C Eb Gb Bb): the chords Gollin's three-dimensional Tonnetz draws as tetrahedra, that Tonnetz being this complex's 1-skeleton (Bigo et al. 2014). Its 84 triangles are those of T[2,3,7], T[2,4,6], T[3,3,6] and T[3,4,5] together, its edges the whole tones, minor thirds, major thirds, fourths and tritones.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "p. 1113 (Figure 2), p. 1114 (§3.2, §4.1.1)", "note": "K[2,3,3,4]: its 1-skeleton is Gollin's three-dimensional Tonnetz"},
+        {"work": "Gollin, \"Some Aspects of Three-Dimensional Tonnetze\", Journal of Music Theory 42/2 (1998), 195-206", "note": "cited as Bigo et al. 2014 reproduce it (Figure 2, ref. 8); not checked against the article"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t2_3_4_3",
+      "tonnetz": "T[2,3,4,3]",
+      "label": "T[2,3,4,3] — the minor-seventh chords",
+      "tetrachord": [0, 3, 5, 8],
+      "forte": "4-26",
+      "tetrahedra": 12,
+      "triangles": 48,
+      "components": 1,
+      "skeleton": ["T[2,3,7]", "T[3,4,5]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,3,5,8} (Forte 4-26), its own inversion. Its 12 tetrahedra are the minor-seventh chords (C Eb G Bb), which are also the major triads with an added sixth (Eb G Bb C). Its 48 triangles are those of T[2,3,7] and T[3,4,5] together, its edges the whole tones, minor thirds, major thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t2_4_2_4",
+      "tonnetz": "T[2,4,2,4]",
+      "label": "T[2,4,2,4] — the French-sixth chords",
+      "tetrachord": [0, 2, 6, 8],
+      "forte": "4-25",
+      "tetrahedra": 6,
+      "triangles": 24,
+      "components": 2,
+      "skeleton": ["T[2,4,6]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,2,6,8} (Forte 4-25), its own inversion. Its 6 tetrahedra are the chords of the French augmented sixth (Ab C D F#): two tritones a whole tone apart. Its 24 triangles are those of T[2,4,6], its edges the whole tones, major thirds and tritones. Two components, one per whole-tone collection.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t3_3_3_3",
+      "tonnetz": "T[3,3,3,3]",
+      "label": "T[3,3,3,3] — the diminished-seventh chords",
+      "tetrachord": [0, 3, 6, 9],
+      "forte": "4-28",
+      "tetrahedra": 3,
+      "triangles": 12,
+      "components": 3,
+      "skeleton": ["T[3,3,6]"],
+      "statement": "Three-dimensional: built on the tetrachord {0,3,6,9} (Forte 4-28), its own inversion. Its 3 tetrahedra are the three diminished-seventh chords. Its 12 triangles are those of T[3,3,6], its edges the minor thirds and tritones. Three components, each a single tetrahedron.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"},
+        {"work": "Forte, The Structure of Atonal Music (Yale University Press 1973)", "locus": "Appendix 1", "note": "the set-class name"}
+      ]
+    },
+    {
+      "id": "t7_1_1_1_4",
+      "tonnetz": "T7[1,1,1,4]",
+      "label": "T7[1,1,1,4] — four adjacent degrees",
+      "tetrachord": [0, 1, 2, 3],
+      "tetrahedra": 7,
+      "triangles": 21,
+      "components": 1,
+      "skeleton": ["T7[1,1,5]", "T7[1,2,4]"],
+      "statement": "Three-dimensional, over the seven degrees of a diatonic collection: built on the tetrachord {0,1,2,3}, its own inversion. Its 7 tetrahedra are the seven groups of four adjacent degrees, each filling a fourth (fa sol la si the tritone). Its 21 triangles are those of T7[1,1,5] and T7[1,2,4] together, its edges the seconds, thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"}
+      ]
+    },
+    {
+      "id": "t7_1_1_2_3",
+      "tonnetz": "T7[1,1,2,3]",
+      "label": "T7[1,1,2,3]",
+      "tetrachord": [0, 1, 2, 4],
+      "tetrahedra": 14,
+      "triangles": 35,
+      "components": 1,
+      "skeleton": ["T7[1,1,5]", "T7[1,2,4]", "T7[1,3,3]", "T7[2,2,3]"],
+      "statement": "Three-dimensional, over the seven degrees of a diatonic collection: built on the tetrachord {0,1,2,4} and its inversion. Its 14 tetrahedra are the 14 chords of the class. Its 35 triangles are those of T7[1,1,5], T7[1,2,4], T7[1,3,3] and T7[2,2,3] together, its edges the seconds, thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"}
+      ]
+    },
+    {
+      "id": "t7_1_2_1_3",
+      "tonnetz": "T7[1,2,1,3]",
+      "label": "T7[1,2,1,3]",
+      "tetrachord": [0, 1, 3, 4],
+      "tetrahedra": 7,
+      "triangles": 21,
+      "components": 1,
+      "skeleton": ["T7[1,2,4]", "T7[1,3,3]"],
+      "statement": "Three-dimensional, over the seven degrees of a diatonic collection: built on the tetrachord {0,1,3,4}, its own inversion. Its 7 tetrahedra are the 7 chords of the class. Its 21 triangles are those of T7[1,2,4] and T7[1,3,3] together, its edges the seconds, thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"}
+      ]
+    },
+    {
+      "id": "t7_1_2_2_2",
+      "tonnetz": "T7[1,2,2,2]",
+      "label": "T7[1,2,2,2] — the diatonic seventh chords",
+      "tetrachord": [0, 1, 3, 5],
+      "tetrahedra": 7,
+      "triangles": 21,
+      "components": 1,
+      "skeleton": ["T7[1,2,4]", "T7[2,2,3]"],
+      "statement": "Three-dimensional, over the seven degrees of a diatonic collection: built on the tetrachord {0,1,3,5}, its own inversion. Its 7 tetrahedra are the seven seventh chords of the collection, four degrees a third apart. Its 21 triangles are those of T7[1,2,4] and T7[2,2,3] together, its edges the seconds, thirds and fourths.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "pp. 1113-1114 (§3.2, §4.1)"}
+      ]
+    }
+  ],
+  "compactness": {
+    "label": "Compactness (Bigo)",
+    "statement": "The d-compactness of a chord A in a complex K is the share of the d-simplices on A's tones that K contains: f_{d+1}(K_A) / C(|A|, d+1). d = 1 counts the chord's intervals that are edges, d = 2 its three-note subsets that are triangles, d = 3 — in a three-dimensional Tonnetz T[a,b,c,d], whose tetrahedra are the four-note chords of one class — its four-note subsets that are tetrahedra; {C, E, G, B} has 1-compactness 5/6 in T[3,4,5] and 3/6 in T[2,3,7], 2-compactness 2/4 and 0, 3-compactness 1 in T[1,4,3,4] (it is a major-seventh chord) and 0 in T[2,3,3,4]; {C, E, G, A, B} has 3-compactness 1/5 in T[1,4,3,4]. A piece's compactness is the mean over its chords weighted by duration, a new chord beginning wherever a pitch class enters or leaves, only chords of at least d+1 tones counting; a random chord's is f_{d+1}(K) / C(12, d+1). Before it cuts, Gradus holds an Alberti bass or another broken-chord figure in one line as the chord it spells (C G E G is one C major triad for its quarter, half bar or bar), where Bigo's cut at every onset would read it as one-note chords beside the melody: a figure is a repeated cycle of three to eight notes, aligned to the bar, opening on its lowest note, moving at every note, in quarters or faster, spelling a triad, a dominant or a diminished seventh, or breaking a third, a fourth or a tritone (a trill is no figure). The rule is Gradus's, not Bigo's. Gradus counts in the folded complex (the twelve pitch classes as vertices), where a chord has one subcomplex. A piece compact in a complex is one whose chords that complex represents as tight clusters: a count, not a style label.",
+    "citations": [
+      {"work": "Bigo & Andreatta, \"Topological Structures in Computer-Aided Music Analysis\", in Meredith (ed.), Computational Music Analysis (Springer 2016), 57-80", "locus": "pp. 69-75"},
+      {"work": "Bigo, Andreatta, Giavitto, Michel & Spicher, \"Computation and Visualization of Musical Structures in Chord-Based Simplicial Complexes\", Mathematics and Computation in Music 2013, LNCS 7937, 38-51", "locus": "§4.3, pp. 47-49"},
+      {"work": "Bigo, Représentations symboliques musicales et calcul spatial (PhD, Université Paris-Est 2013)", "locus": "pp. 39-40, 118-123"},
+      {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Spatial Transformations in Simplicial Chord Spaces\", Proceedings ICMC|SMC 2014 (Athens), 1112-1119", "locus": "p. 1114 (§4.1)", "note": "the chord complex K[a1, …, ai] of any chord class: a four-note class gives a complex of dimension 3"}
+    ]
+  },
+  "trace": {
+    "label": "Trajectory and trace (Bigo)",
+    "statement": "A trajectory represents a piece in a complex as a sequence of subcomplexes, one per segment (a stretch over which the same pitch classes sound), each labelled with the segment's duration. Its trace is the union of the cells the trajectory visited. Gradus places each segment with every pitch class at one vertex of the unfolded lattice, choosing, in this order: the most compact placement (most edges and triangles), the one nearest the previous segment, the one reusing most of the trace; the remaining ties go to the smaller coordinates, so a trajectory is a function of its notes. The trace is drawn with the present segment bright and the past by how long each cell sounded. Bigo's construction chooses at random among equal candidates; the order of the criteria is his, the tie-break is Gradus's.",
+    "citations": [
+      {"work": "Bigo, Représentations symboliques musicales et calcul spatial (PhD, Université Paris-Est 2013)", "locus": "ch. 6, §1.2 (pp. 102-103) and §2 (pp. 104-108); ch. 7, §1.3.1 (p. 130)"},
+      {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Representation of Musical Structures and Processes in Simplicial Chord Spaces\", Computer Music Journal 39/3 (2015), 9-24", "locus": "pp. 15-16"}
+    ]
+  },
+  "trace_transformations": [
+    {
+      "id": "translate",
+      "label": "Translation",
+      "statement": "Moving a trajectory along the lattice moves every pitch class by the same interval: a translation is a transposition (chromatic in a chromatic complex, modal in a diatonic one). The durations stay.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Representation of Musical Structures and Processes in Simplicial Chord Spaces\", Computer Music Journal 39/3 (2015), 9-24", "locus": "p. 18 (eq. 4)"}
+      ]
+    },
+    {
+      "id": "reflect",
+      "label": "Point reflection",
+      "statement": "Reflecting a trajectory through a vertex reverses every direction, so every interval from that vertex's pitch class is inverted while the pitch class itself stays: the inversion that keeps the centre, p -> 2m - p. Through the midpoint of an edge the same reflection keeps both of the edge's tones — in T[3,4,5] that is P, L or R.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Representation of Musical Structures and Processes in Simplicial Chord Spaces\", Computer Music Journal 39/3 (2015), 9-24", "locus": "p. 18 (eq. 5, Figure 11)"}
+      ]
+    },
+    {
+      "id": "rotate",
+      "label": "Rotation",
+      "statement": "Turning a trajectory by a multiple of 60° about a vertex keeps its shape, but vertices of one pitch class may land on vertices of different ones: the new chords are read from where the vertices land. No familiar musical operation corresponds.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Representation of Musical Structures and Processes in Simplicial Chord Spaces\", Computer Music Journal 39/3 (2015), 9-24", "locus": "pp. 18-19"}
+      ]
+    },
+    {
+      "id": "embed",
+      "label": "Change of space",
+      "statement": "The same positions read in another complex: a trajectory built in T[3,4,5] embedded in T[2,3,7] keeps its shape and takes the other complex's chords (Bach's triads become incomplete seventh chords of a pentatonic colour). A new operation without a traditional name.",
+      "citations": [
+        {"work": "Bigo, Ghisi, Spicher & Andreatta, \"Representation of Musical Structures and Processes in Simplicial Chord Spaces\", Computer Music Journal 39/3 (2015), 9-24", "locus": "pp. 16-17 (Figure 10)"}
+      ]
+    }
+  ]
+}

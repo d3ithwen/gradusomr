@@ -1,12 +1,81 @@
-# gradusomr — Lector, a trained reader for the Gradus OMR pipeline
+# gradusomr — optical music recognition for early printed polyphony and figured bass
 
-The Gradus `omr` skill turns a printed score into a text2music work file
-with Claude doing the reading. This project trains its own reader, **Lector**,
-on music Gradus already holds, engraved in endless variations, and plugs it
-into the same pipeline (Gradus's layout detection, check, assemble,
-compare). Design and rationale: [ARCHITECTURE.md](ARCHITECTURE.md).
+gradusomr reads printed part music (a mass, a book of madrigals, a continuo
+print, a piano sonata) into **text2music**, a plain-text score notation, and
+compiles that to **MEI**. A trained reader, **Lector** (a 24.7 M-parameter
+CNN + transformer), reads each staff as printed glyphs: clefs, signatures,
+notes and rests, ties, lyrics under the notes, editorial accidentals above
+them, mensuration signs and figured bass, figures inside a held note
+included. Decoding the glyphs into a work file, checking it and compiling
+it is deterministic. A local web GUI splits a whole print into its pieces
+and lets you proofread each system against the page before you build the
+MEI.
 
-## Setup (once)
+| Test | Result |
+|---|---|
+| SEILS (*Il Lauro secco*), held out, engraved | 99.60 % of the notes exact, end to end |
+| Figured SEILS, figures drawn inside held notes | figures 98.3 % right by text, 89.1 % by text and place |
+| Five held-out Mozart sonata movements (grand staff) | 93.66 % of the notes exact |
+
+How Lector is built and trained, and why it reads glyphs rather than
+pitches: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Quick start
+
+Python 3.11 or later. Developed and tested on Windows 11 (a CUDA GPU helps;
+the CPU reads too, slower); other systems are untested.
+
+```
+python -m venv .venv
+.venv\Scripts\activate                 # Linux/macOS: source .venv/bin/activate
+pip install torch                       # or the build for your CUDA, from pytorch.org
+pip install -e ".[dev]"
+python -m gradusomr.model.fetch         # the trained reader, lector-v5 (98 MB)
+```
+
+Then:
+
+```
+python -m gradusomr.infer SCORE.pdf --out out\piece --staves 5      # one piece -> out\piece\work.txt
+python -m gradusomr.omr check out\piece\work.txt --layout out\piece
+python -m gradusomr.omr assemble out\piece\work.txt out\piece\piece.txt   # text2music + piece.mei
+python -m gradusomr.gui                                           # a whole print, with proofreading
+```
+
+The model and data go to `~/gradusomr/data` (`GRADUSOMR_HOME` /
+`GRADUSOMR_DATA` move them). `--clean` cleans a scan first, `--piano` reads
+grand staves; `python -m gradusomr.infer --help` lists the rest.
+
+## What is in the repository
+
+| Path | What |
+|---|---|
+| `gradusomr/` | the reader: layout fitting, Lector, decoding, the whole-print `collection`, review, editor and GUI |
+| `text2music/` | the text2music compiler (0.19.0) with the theory modules its figure lines use |
+| `gradusomr/omr/` | the OMR toolkit: staff and barline detection, the work-file checks and assembly, comparison with a reference MEI |
+| `tools/vendor_gradus.py` | refreshes `text2music/` and `gradusomr/omr/` from Gradus |
+
+text2music and the OMR toolkit are written in **Gradus**, a private music
+analysis platform, and copied here unchanged but for their imports
+(`text2music/VENDORED` names the Gradus commit). gradusomr runs without
+Gradus. Only filing a print in a Gradus catalogue ("Import into Gradus" in
+the GUI) needs a Gradus checkout (`GRADUS_SERVER`) and access to its
+server.
+
+## Licences
+
+- **Code** (gradusomr, text2music, the toolkit): GNU Affero General Public
+  License v3.0 or later, see [LICENSE](LICENSE).
+- **Lector's weights** (the `lector-v5` release): CC BY-NC-SA 4.0. They were
+  trained on JRP and CRIM (CC BY-NC 4.0), SEILS and the music21 Palestrina
+  encodings as published, and the DCML Mozart sonatas (CC BY-NC-SA 4.0,
+  Hentschel, Neuwirth & Rohrmeier 2021).
+- The corpora themselves are not in this repository; `gradusomr.corpus.fetch`
+  downloads them from their pinned sources.
+
+# Development notes
+
+## Setup on Windows with CUDA (once)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup.ps1
@@ -17,9 +86,13 @@ verovio, resvg, PyMuPDF, music21 …). Data lives in
 `~\gradusomr\data` (`GRADUSOMR_HOME` moves both, `GRADUSOMR_DATA` the
 data). Not under `%LOCALAPPDATA%`: the Claude desktop app is an MSIX
 package, and what it writes there lands in its private copy, which a
-double-click or another terminal never sees. The Gradus
-checkout is expected next to this repo (`..\gradus\server`; `GRADUS_SERVER`
-overrides).
+double-click or another terminal never sees.
+
+Background: Gradus's `omr` skill turns a printed score into a text2music
+work file with Claude doing the reading. This project trains its own
+reader, Lector, on music Gradus holds, engraved in endless variations, and
+plugs it into the same pipeline (layout detection, check, assemble,
+compare).
 
 ## Commands (with the venv's python)
 
@@ -43,7 +116,7 @@ python -m pytest tests
 ```
 
 `infer` writes `work.txt` in the skill's format; continue with the skill's
-own steps 4-7 (`scripts.omr check --layout`, `assemble`, `compare`). It reads
+own steps 4-7 (`python -m gradusomr.omr check --layout`, `assemble`, `compare`). It reads
 with `lector-v5` by default, `collection` too: voices, figured bass (figures
 inside a held note too) and, with `--piano`, grand staves; `--ckpt` for
 another run. Give `--staves` (staves per system): systems are
@@ -86,8 +159,8 @@ it so: on figured SEILS with figures drawn inside held notes it places 354
 of 593 such figures (v3 106), all figures 98.3 % right by text, 89.1 % by
 text and place; plain SEILS 99.60 %, held-out Mozart 93.66 % of the notes
 in the work files that compile (v4 92.98 %; one of the ten engravings does
-not, a misread repeat barline). A read with `_` needs Gradus with text2music
-0.19.0 (dev 5501d03 or later). The chain's v5 steps built it (`build v5`,
+not, a misread repeat barline). A read with `_` needs text2music 0.19.0
+(bundled; Gradus dev 5501d03 or later). The chain's v5 steps built it (`build v5`,
 `train lector-v5` from v4, 15000 steps). Design: ARCHITECTURE.md, "Figures
 inside a held note".
 
@@ -131,9 +204,9 @@ A whole print (a mass, a book of madrigals) goes through `collection`:
    its piece's number. `plan` ends with a build, so every read leaves
    its text2music and MEI too. A piece over 8 voices keeps its text2music
    only: text2music compiles at most 8.
-4. Gradus files the folder as one collection (a WORK collection for a mass, a
-   DATASET for a book):
-   `python -m scripts.omr import DIR\import` (cwd `gradus/server`).
+4. Optionally, Gradus files the folder as one collection (a WORK collection for a
+   mass, a DATASET for a book):
+   `python -m scripts.omr import DIR\import` (cwd `gradus/server` of a Gradus checkout).
 
 ### The GUI
 
@@ -210,7 +283,7 @@ http://127.0.0.1:8770 that runs the same steps:
   reference of what a transcription takes (notes, values, holds, chords,
   ficta, lyrics, marks, figures, what stands at a barline, the header), each
   example checked against Gradus; "text2music in full" is text2music's own
-  documentation and the work file's, read from the Gradus checkout. Find
+  documentation and the work file's, read from the bundled text2music. Find
   filters both. Esc closes it before it closes the editor or the review.
 - **Ficta**: an edition's editorial accidental, printed above the staff, is
   written in brackets after the note's letter (and after its own accidental,
@@ -280,7 +353,8 @@ http://127.0.0.1:8770 that runs the same steps:
   and the print. The browser keeps both.
 - **Build** the text2music and MEI. "Outputs on this PC" lists every kept
   build, with each piece's text2music and MEI to open.
-- **Check with Gradus** runs the dry run with the local Gradus checkout.
+- **Check with Gradus** runs the import's dry run with a local Gradus checkout
+  (optional, like the import).
 - **Import into Gradus** copies the MEI of the done pieces to the Gradus
   server over SSH and files them there, in the print's order. Import again as
   more pieces are done or corrected: Gradus knows each piece by the book's
@@ -323,9 +397,6 @@ page answers only on 127.0.0.1 and only to itself.
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` (piano: `notematch`) |
 | `gradusomr/notematch.py` | piano scoring: every note by its offset in the bar and pitch, measures aligned |
 | `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |
-
-## Data licences
-
-The corpora keep their licences (JRP and CRIM CC BY-NC 4.0; SEILS as
-published; the music21 Palestrina encodings). Shards and checkpoints derived
-from them are for research use, like Gradus's own copies.
+| `gradusomr/model/fetch.py` | downloads the released reader (lector-v5) |
+| `gradusomr/omr/` | Gradus's OMR toolkit (layout, work file, plausibility, compare), copied by `tools/vendor_gradus.py` |
+| `text2music/` | Gradus's text2music compiler, copied the same way |

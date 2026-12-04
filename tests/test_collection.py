@@ -230,12 +230,6 @@ def test_recut_refuses_systems_not_of_the_print(tmp_path) -> None:
 def test_every_build_is_kept_with_its_text2music_and_mei(tmp_path) -> None:
     import json
 
-    import pytest
-
-    from gradusomr.paths import gradus_server
-
-    if not (gradus_server() / "app" / "music" / "text2music.py").exists():
-        pytest.skip("needs the Gradus checkout (text2music)")
     from gradusomr import review
     from gradusomr.collection import build, edit
 
@@ -359,17 +353,10 @@ def test_a_lone_system_short_of_staff_is_a_lost_staff_not_new_voices() -> None:
 
 def test_an_incipit_is_left_out_and_marks_the_system_below(tmp_path) -> None:
     import numpy as np
-    import pytest
     from PIL import Image
 
-    from gradusomr.paths import gradus_server
-
-    if not (gradus_server() / "scripts" / "omr" / "layout.py").exists():
-        pytest.skip("needs the Gradus checkout (scripts.omr.layout)")
-    from gradusomr.collection import Print, find_systems, use_gradus
-
-    use_gradus()
-    from scripts.omr import layout as lay
+    from gradusomr.collection import Print, find_systems
+    from gradusomr.omr import layout as lay
 
     sp, x0, x1 = 14, 300, 2200
     ink = np.zeros((3300, 2480), dtype=bool)

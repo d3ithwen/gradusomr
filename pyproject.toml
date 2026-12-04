@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gradusomr"
 version = "0.1.0"
-description = "Lector: a trained staff reader for the Gradus OMR pipeline (printed score -> text2music)"
+description = "Optical music recognition for early printed polyphony and figured bass: printed score -> text2music -> MEI"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Proprietary - research use; see README (data licences)" }
+license = { text = "AGPL-3.0-or-later (code); the lector-v5 weights CC BY-NC-SA 4.0, see README" }
 dependencies = [
     "numpy>=1.26",
     "pillow>=10",
@@ -21,12 +21,12 @@ dependencies = [
     "opencv-python-headless>=4.9",
     "rapidfuzz>=3",
     "pymupdf>=1.24",
-    # what the Gradus modules used for layout/check/compare import
+    # the OMR toolkit's transposition and comparison (gradusomr.omr)
     "music21>=9",
-    "pydantic>=2",
-    "pydantic-settings>=2",
-    "sqlalchemy>=2",
 ]
+
+[project.urls]
+Repository = "https://github.com/d3ithwen/gradusomr"
 
 [project.optional-dependencies]
 # torch comes from the PyTorch index that matches the machine (setup.ps1)
@@ -34,7 +34,12 @@ torch = ["torch>=2.5"]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]
-include = ["gradusomr*"]
+include = ["gradusomr*", "text2music*"]
+
+[tool.setuptools.package-data]
+"text2music.theory" = ["tonnetz/*.json", "functions/*.json"]
+"gradusomr.corpus" = ["manifests/*.json", "manifests/*/*.json"]
+"gradusomr.gui" = ["*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

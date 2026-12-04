@@ -8,7 +8,6 @@ from fractions import Fraction
 import pytest
 
 from gradusomr.decode import SystemRead, figure_grid, figure_places, figure_text, parse_tokens, work_file
-from gradusomr.paths import gradus_server
 from gradusomr.vocab import FIGURES, Vocab, extend, fixed_tokens
 
 
@@ -47,13 +46,8 @@ def test_a_figure_under_a_rest_is_dropped_with_a_warning() -> None:
 
 
 def test_gradus_compiles_the_figures_and_its_checks_find_nothing() -> None:
-    if not (gradus_server() / "scripts" / "omr" / "work.py").exists():
-        pytest.skip("needs the Gradus checkout (scripts.omr.work, text2music)")
-    from gradusomr.paths import use_gradus
-
-    use_gradus()
-    from app.music.text2music import compile_text
-    from scripts.omr import work as wk
+    from text2music import compile_text
+    from gradusomr.omr import work as wk
 
     soprano = "clef.G2 key.0 time.4/4 n.4 d.2 ly c.l c.a ly.| n.3 d.2 ly c.l c.a ly.| bar".split()
     bass = "clef.F4 key.0 time.4/4 n.2 d.2 ly c.l c.o ly.| fb f.7 fb f.6 n.1 d.2 ly c.l c.o ly.| fb f.s bar".split()
@@ -233,22 +227,15 @@ def test_figures_are_scored_by_text_and_by_place() -> None:
 
 
 def test_gradus_compiles_a_figure_inside_a_held_note() -> None:
-    if not (gradus_server() / "scripts" / "omr" / "work.py").exists():
-        pytest.skip("needs the Gradus checkout (scripts.omr.work, text2music)")
-    from gradusomr.paths import use_gradus
+    from gradusomr.omr import work as wk
+    from text2music import compile_text
 
-    use_gradus()
-    from app.music import text2music
-    from scripts.omr import work as wk
-
-    if not hasattr(text2music, "_FIGURE_GAP"):
-        pytest.skip("needs text2music 0.19.0 (Gradus feat/figures-in-time; set GRADUS_SERVER)")
     soprano = "clef.G2 key.1f time.4/2 n.4 d.1 dot n.3 d.2 bar".split()
     bass = "clef.F4 key.1f time.4/2 n.6 d.2 dot fb f.5 f./ f.3 fb._ fb f.6 f./ f.4 n.6 d.4 n.6 d.2 dot fb._ fb._ fb f.5 f./ f.3 n.1 d.4 bar".split()
     text = work_file([SystemRead(1, [soprano, bass])], ["Cantus", "Bassus"])
     w = wk.parse_work(text)
     assert wk.check_structure(w, []) == [] and wk.check_carry(w) == []
-    mei = str(getattr(text2music.compile_text(wk.assemble(wk.parse_work(text))), "mei", ""))
+    mei = compile_text(wk.assemble(wk.parse_work(text))).mei
     assert mei.count("<harm ") == 3
 
 

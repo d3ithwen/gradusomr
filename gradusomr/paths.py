@@ -6,14 +6,14 @@ GRADUSOMR_HOME (default ~/gradusomr: the venv and data/). GRADUSOMR_DATA
 shards, runs and checkpoints. Not under AppData: the Claude desktop app is
 an MSIX package, and what its processes write to %LOCALAPPDATA% lands in the
 app's private copy, which nothing outside the app sees and an uninstall
-deletes (gradusomr's first 18 GB went there). GRADUS_SERVER names the
-Gradus checkout's `server/` folder, whose text2music and `scripts.omr`
-toolkit the pipeline uses for assembly and checking.
+deletes (gradusomr's first 18 GB went there). text2music and the OMR
+toolkit are in this repo (tools/vendor_gradus.py). GRADUS_SERVER names a
+Gradus checkout's `server/` folder, needed only to import a print into Gradus
+and to fetch the Mozart corpus as Gradus keeps it.
 """
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -49,12 +49,3 @@ def gradus_server() -> Path:
         return Path(env)
     return REPO.parent / "gradus" / "server"
 
-
-def use_gradus() -> Path:
-    """Put the Gradus server on sys.path (text2music, scripts.omr)."""
-    server = gradus_server()
-    if not (server / "app" / "music" / "text2music.py").exists():
-        raise RuntimeError(f"Gradus server not found at {server}; set GRADUS_SERVER")
-    if str(server) not in sys.path:
-        sys.path.insert(0, str(server))
-    return server

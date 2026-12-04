@@ -1,0 +1,65 @@
+{
+  "id": "seils",
+  "name": "SEILS — Il Lauro Secco (Ferrara, 1582)",
+  "epoch": "Renaissance",
+  "attribution": "Parada-Cabaleiro et al.",
+  "source": {
+    "type": "github",
+    "repo": "SEILSdataset/SEILSdataset",
+    "ref": "master",
+    "include": [
+      "SEILSdataset/SEILS_with_annotations/Alberti/alberti_dalmio_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Bardi/bardi_lauroohi_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Belli/belli_amorcon_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Bertani/bertani_moviil_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Correggio/correggio_mentreil_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/DaLocca/dalocca_perose_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Eremita/eremita_merpur_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Fiorino/fiorino_delanima_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Fronti/fronti_comehor_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Gabrielli/gabrielli_oinprimavera_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Giovannelli/giovannelli_nelfoco_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Ingegneri/ingegneri_gianon_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Isnardi/isnardi_apiedun_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Luzzaschi/luzzaschi_sellauro_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Macque/macque_goditipur_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Manara/manara_chiama_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Marenzio/marenzio_mentrelaura_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Massaino/massaino_lafiamma_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Mileville/mileville_tramille_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Mosto/mosto_seccoe_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Perue/perue_seitu_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Pigna/pigna_giustodis_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Porta/porta_lopensai_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Spontone/spontone_tamai_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Stabile/stabile_fullauro_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Strigio/strigio_conlaura_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Vecchi/vecchi_fummofelici_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Virchi/virchi_arsimentre_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Wert/wert_horfuggi_mn.mei",
+      "SEILSdataset/SEILS_with_annotations/Zoilo/zoilo_invano_mn.mei"
+    ]
+  },
+  "rights": {
+    "source_type": "MODERN_EDITION",
+    "license": "CC BY-NC-SA 4.0 (encoding: Parada-Cabaleiro et al.; music: public domain)"
+  },
+  "collection": {
+    "name": "Il Lauro Secco (1582)",
+    "kind": "DATASET",
+    "description": "30 five-voice madrigals from the 1582 Ferrara anthology Il Lauro Secco."
+  },
+  "title": { "extractor": "mei_header_title" },
+  "composer": {
+    "extractor": "path_segment",
+    "args": { "after": "SEILS_with_annotations", "transform": "camel_split" }
+  },
+  "tags": {
+    "epoch": "Renaissance",
+    "genre": "madrigal",
+    "instrumentation": "5 parts"
+  },
+  "alternates": [
+    { "replace": ["_mn.mei", "_mn.xml"] }
+  ]
+}

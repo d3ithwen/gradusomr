@@ -1,0 +1,1642 @@
+[
+ {
+  "path": "CRIM_Mass_0001_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0001_1.mei",
+  "sha256": "99e13a871ff736cc09261949191c9fb4ecd9760efb0729cd43778acc100ede08"
+ },
+ {
+  "path": "CRIM_Mass_0001_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0001_2.mei",
+  "sha256": "87da5570137ce2662de4de3ba64dbf4fddc5819ed2a6be776824e80968d3d405"
+ },
+ {
+  "path": "CRIM_Mass_0001_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0001_3.mei",
+  "sha256": "1b93e05e933f21886398b318be1e146272f9faf6159f906fa2327e85e54b3cff"
+ },
+ {
+  "path": "CRIM_Mass_0001_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0001_4.mei",
+  "sha256": "1431655e390ebab78eb94ab1d82b44838c4a98b4171ca583a4f85022906afcaf"
+ },
+ {
+  "path": "CRIM_Mass_0001_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0001_5.mei",
+  "sha256": "3186fd88774a6782583e037a554285138a3694cbef98db57c3b7fcd03743ade6"
+ },
+ {
+  "path": "CRIM_Mass_0002_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0002_1.mei",
+  "sha256": "ed79b9c422c9d5666f91060cfba04f4b1970b9dcdf4e3ee922079aa0e87419dd"
+ },
+ {
+  "path": "CRIM_Mass_0002_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0002_2.mei",
+  "sha256": "a24119fa713c4cab0c898c4f4a4c020829d6183849b1b6376c21c855ba72ca98"
+ },
+ {
+  "path": "CRIM_Mass_0002_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0002_3.mei",
+  "sha256": "83f68234278a99d8e2c8f3936dbdd2dde441390d51cd8eb96fe997b28639991e"
+ },
+ {
+  "path": "CRIM_Mass_0002_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0002_4.mei",
+  "sha256": "b67f87e5525d3cbf48f256177dc21a2274f9dbac5273f05c26161e7d4cda2331"
+ },
+ {
+  "path": "CRIM_Mass_0002_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0002_5.mei",
+  "sha256": "bf9d417b3435aea95224f2df524231584bb788b22e3c7130ebe8488a13251c94"
+ },
+ {
+  "path": "CRIM_Mass_0003_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0003_1.mei",
+  "sha256": "5a64bd3502d27ccc40ccd5a83084b3933b4390b8b6e5b7fc0a6e255b1d7a0bad"
+ },
+ {
+  "path": "CRIM_Mass_0003_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0003_2.mei",
+  "sha256": "480cae75d408501a4dcc7e9f6b4216704b08c9818f76554672e762b9ad06fb39"
+ },
+ {
+  "path": "CRIM_Mass_0003_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0003_3.mei",
+  "sha256": "1a3ac86399d249c4d7b6e08d7be66e31a2b1bf150850010e52a38c1d00e5380c"
+ },
+ {
+  "path": "CRIM_Mass_0003_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0003_4.mei",
+  "sha256": "84c7ba55638406a69496e6d3f6b6bd905cede10d01caa9efc20999be7fec5a7d"
+ },
+ {
+  "path": "CRIM_Mass_0003_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0003_5.mei",
+  "sha256": "902f3071bc3b97063e864278bb8e807892f411e3b98afc5f2b0d7865f8bac714"
+ },
+ {
+  "path": "CRIM_Mass_0004_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0004_1.mei",
+  "sha256": "a5b55d834055ead37b1dc18f9d566c022cc7d0a844c7a110a9f988be0b22924d"
+ },
+ {
+  "path": "CRIM_Mass_0004_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0004_2.mei",
+  "sha256": "3b7ed7615cd767de019482fbdb4de5d2c6f7b6b9f2e78d7a988e3fbed8e12a14"
+ },
+ {
+  "path": "CRIM_Mass_0004_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0004_3.mei",
+  "sha256": "f1204d33fc6479634e63e876e9c570c6f93e278c136c6afb1aaf53b77bbb1c1b"
+ },
+ {
+  "path": "CRIM_Mass_0004_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0004_4.mei",
+  "sha256": "000b91682e5ef17f8d4cf9f217cec37c85ca803fbc65cbdbbfcad6d79fa588e2"
+ },
+ {
+  "path": "CRIM_Mass_0004_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0004_5.mei",
+  "sha256": "58ae13ec7502ab2e46deb0b3216478906aa3319bf32dd652c495912e4d38db25"
+ },
+ {
+  "path": "CRIM_Mass_0005_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0005_1.mei",
+  "sha256": "aeef05537588833ca10c2764b8b055bc0ae009bede86e7722fe589e37c4df903"
+ },
+ {
+  "path": "CRIM_Mass_0005_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0005_2.mei",
+  "sha256": "f8a339670f126fa3ba8161771e103202a6d402a91ceb85ae229526f0662f9a8c"
+ },
+ {
+  "path": "CRIM_Mass_0005_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0005_3.mei",
+  "sha256": "c66acfcaa687f6164536d092e1bbfef0c1298f9b218f1026d25b8bf1c6ddf392"
+ },
+ {
+  "path": "CRIM_Mass_0005_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0005_4.mei",
+  "sha256": "d3ca836d20cb687743b6445ddf0179047e3a1223f88c6c5e9b469b83bc80a751"
+ },
+ {
+  "path": "CRIM_Mass_0005_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0005_5.mei",
+  "sha256": "b3abb5ef80337e35ac935346ee89c31c415fa6a01c73961b6d3ee8897796af06"
+ },
+ {
+  "path": "CRIM_Mass_0006_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0006_1.mei",
+  "sha256": "226a38626bcc6188abffb070b6d3672999e9b83f654267d83e8b7bc9b9fb3b73"
+ },
+ {
+  "path": "CRIM_Mass_0006_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0006_2.mei",
+  "sha256": "dac4f1476c496dc65500a76e76d7629c4761d0866e2de7c2cc572ae68f1a875c"
+ },
+ {
+  "path": "CRIM_Mass_0006_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0006_3.mei",
+  "sha256": "bf0ca9113471eeffa5ec92fe9fb5c31b09dd83cf1d68e01f84114bf4e14c6bb3"
+ },
+ {
+  "path": "CRIM_Mass_0006_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0006_4.mei",
+  "sha256": "cb745371ee297190043b45dbce04a997c40fe32b5de5bdaf1875575c2d12fcd9"
+ },
+ {
+  "path": "CRIM_Mass_0006_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0006_5.mei",
+  "sha256": "d1c540f28b6a92afcaca100a3492e8fc68314780b3a2f7c4b7d38e799757a98e"
+ },
+ {
+  "path": "CRIM_Mass_0007_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0007_1.mei",
+  "sha256": "14a70caaac4b9dd49a9eb68a4900b89419f2a77ea7efff4a31689e6bf1a6dbc5"
+ },
+ {
+  "path": "CRIM_Mass_0007_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0007_2.mei",
+  "sha256": "f1d30c81585f037b4a700cd5a938ef2dd3c187a4a144fbce6fdad2dae9a4696d"
+ },
+ {
+  "path": "CRIM_Mass_0007_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0007_3.mei",
+  "sha256": "774db4047ee743a01108fe19a230e14372a948e08e0765a992de9ee39782db22"
+ },
+ {
+  "path": "CRIM_Mass_0007_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0007_4.mei",
+  "sha256": "64a372b9d3748b00bb2af6158b05b4794db6f709ef1ce3ec87ff34303d008786"
+ },
+ {
+  "path": "CRIM_Mass_0007_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0007_5.mei",
+  "sha256": "d9504c807c50b911fcd3414149f04450bd0e6b813f36f1ccca2fa78c4f545b67"
+ },
+ {
+  "path": "CRIM_Mass_0008_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0008_1.mei",
+  "sha256": "9e295fe0b9c50a2ad79d3ad6b1a6c805cd83c67b22d0d6bb98a8a4ca5f0dea2a"
+ },
+ {
+  "path": "CRIM_Mass_0008_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0008_2.mei",
+  "sha256": "1cc02c4d8459daf96812662a7c6bcc7ec4e1c6b296f7e5806db726aed7628774"
+ },
+ {
+  "path": "CRIM_Mass_0008_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0008_3.mei",
+  "sha256": "f572ec0259b8f8c5394928f890a9abd06c614dff9355abc34553c3fa948e58a9"
+ },
+ {
+  "path": "CRIM_Mass_0008_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0008_4.mei",
+  "sha256": "a457e0fe622730ecf9001ce668226085af81516a7ff46230973149a5f2d748fd"
+ },
+ {
+  "path": "CRIM_Mass_0008_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0008_5.mei",
+  "sha256": "124db500c88caf552a676f83dd99c7dd5b0874584fcb8045d200c6d9e1da9e27"
+ },
+ {
+  "path": "CRIM_Mass_0009_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0009_1.mei",
+  "sha256": "bb9862565a88f743c78b0bcd9c33f960b1cdf010b2b1c4382eaf3f11647682ec"
+ },
+ {
+  "path": "CRIM_Mass_0009_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0009_2.mei",
+  "sha256": "c3ae491712e3761af76ef36a83cbd9ea60b18f2409b99f5b24eb5292975be063"
+ },
+ {
+  "path": "CRIM_Mass_0009_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0009_3.mei",
+  "sha256": "d99dc3d0289f0c59c4d3b245e283e981f6aeab4f2bcd77ffac3945f048df5d7e"
+ },
+ {
+  "path": "CRIM_Mass_0009_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0009_4.mei",
+  "sha256": "e9527737c592be37ccd24a3e6a3fcb020343e7a0bae0a05526f5a5b974d9b6d3"
+ },
+ {
+  "path": "CRIM_Mass_0009_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0009_5.mei",
+  "sha256": "a03340e8dd498b559495c2671a83c07996c90679607d2b10893e6e331971ab6b"
+ },
+ {
+  "path": "CRIM_Mass_0010_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0010_1.mei",
+  "sha256": "94fab0d5a02c9e8aa66c77aad8066da29972eb19c8f7f738eb3d1a58b94df93a"
+ },
+ {
+  "path": "CRIM_Mass_0010_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0010_2.mei",
+  "sha256": "511be954578f4cbec0b5dd8a6857f553bb2fd4d112246ab11b0aa1e6d6eabe78"
+ },
+ {
+  "path": "CRIM_Mass_0010_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0010_3.mei",
+  "sha256": "2b486a5a499a075081e16b0bc6c72b8a9626e9b635f8e1f3d351a61144852024"
+ },
+ {
+  "path": "CRIM_Mass_0010_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0010_4.mei",
+  "sha256": "f535b48273aa1efcd4b6aba06ffb7d2e7f500555347a3bc09608c484aaaf0b25"
+ },
+ {
+  "path": "CRIM_Mass_0010_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0010_5.mei",
+  "sha256": "42ef8d03c2e4439658ca17b0d58a0cc6eacacc6239b35ad42f32fbd3da685dfb"
+ },
+ {
+  "path": "CRIM_Mass_0011_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0011_1.mei",
+  "sha256": "02f47ae92700f65dcc1141116d85a43e0384ff0e449d5a2d995e81fdf4938eb2"
+ },
+ {
+  "path": "CRIM_Mass_0011_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0011_2.mei",
+  "sha256": "e38ad46ad682dbd1ea3ada691df96e4a19fbfe3e795aa732c343dd3c092b5a40"
+ },
+ {
+  "path": "CRIM_Mass_0011_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0011_3.mei",
+  "sha256": "b859245f346d7b7f095a3e90573a38076937464c354ba3a155203fff48b8863c"
+ },
+ {
+  "path": "CRIM_Mass_0011_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0011_4.mei",
+  "sha256": "53052ca66dfeb6b159d28ad372e0cb3be709367854841c1fe32a149b49cfae91"
+ },
+ {
+  "path": "CRIM_Mass_0011_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0011_5.mei",
+  "sha256": "4137c997a71b416d9669b9920d64a007a9c6510f868986cf842388e803d1e44f"
+ },
+ {
+  "path": "CRIM_Mass_0012_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0012_1.mei",
+  "sha256": "7a28ee35a3905ee64a828f47a607ddd5d73e00b3645973a4bac12c098c336ec4"
+ },
+ {
+  "path": "CRIM_Mass_0012_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0012_2.mei",
+  "sha256": "02e78f6c1635f28ee1960a73e2b4ab67bba76153af482aacfea9ce6b3e164d13"
+ },
+ {
+  "path": "CRIM_Mass_0012_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0012_3.mei",
+  "sha256": "a5e68a98d66abf83d24d2e902b4908a3a2478d3a46cf0dd23d4db6c5360142a5"
+ },
+ {
+  "path": "CRIM_Mass_0012_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0012_4.mei",
+  "sha256": "ba06c467b3e60aa70223c4e184319c91ac0130e52e00c39914d1927070ab6b9e"
+ },
+ {
+  "path": "CRIM_Mass_0012_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0012_5.mei",
+  "sha256": "60168ac5a6136929af2fcb717ca777ed8de05fc282d8aed14a299d009a2b603d"
+ },
+ {
+  "path": "CRIM_Mass_0013_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0013_1.mei",
+  "sha256": "a09508eb7f938931a3b7a9976ae3a2e9193df5464fb85fe4235c529523b30479"
+ },
+ {
+  "path": "CRIM_Mass_0013_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0013_2.mei",
+  "sha256": "2f6d9520b0ed78c06e9617f13b413976294f51d8c00033871c79d50ea19cec61"
+ },
+ {
+  "path": "CRIM_Mass_0013_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0013_3.mei",
+  "sha256": "fae90c9666d1d401fb1172bab9e89c23ca43399dcc8460577879f45750635aff"
+ },
+ {
+  "path": "CRIM_Mass_0013_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0013_4.mei",
+  "sha256": "40932cc675710c2431a91a9a7d0864d150a7b1cf751220ee95fe2f88a9d607d6"
+ },
+ {
+  "path": "CRIM_Mass_0013_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0013_5.mei",
+  "sha256": "d098c741391419e59326c18eeda7a969d744fc13f88e1babf577b8a83d5bca0d"
+ },
+ {
+  "path": "CRIM_Mass_0014_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0014_1.mei",
+  "sha256": "7c59b5a7d1166789cf91d5d1427140076efaa69bdf13d3393fd240a31b93131f"
+ },
+ {
+  "path": "CRIM_Mass_0014_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0014_2.mei",
+  "sha256": "2075dcbd355f90c96a5ea65d7806f498e6a28324097b0b2e954a89b82244dea6"
+ },
+ {
+  "path": "CRIM_Mass_0014_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0014_3.mei",
+  "sha256": "4a9324b15d4aea853bf79a1e9ee730ad24ad1557b5fa7d0433351ed869a671ea"
+ },
+ {
+  "path": "CRIM_Mass_0014_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0014_4.mei",
+  "sha256": "50adbce7be8cb66dd9d278ae1835a3ce14ff93470139933270f6a33e63fb63c6"
+ },
+ {
+  "path": "CRIM_Mass_0014_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0014_5.mei",
+  "sha256": "e70afeb7843cd5be191461910bf141f952144b3a4a24efb81f14d8d4eed05298"
+ },
+ {
+  "path": "CRIM_Mass_0015_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0015_1.mei",
+  "sha256": "d646cf6827b837da2593e9491210555890c4eacd4177619b6e410f05eb9d688d"
+ },
+ {
+  "path": "CRIM_Mass_0015_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0015_2.mei",
+  "sha256": "01a3e8dd6b7b0ce6fd8b39ae2e4559bfe2b94b7921f93e9b8456b72d8aea99bc"
+ },
+ {
+  "path": "CRIM_Mass_0015_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0015_3.mei",
+  "sha256": "450f648ec63ad951deb265576e0df8486e6780eb478b38bf1de31f26486868de"
+ },
+ {
+  "path": "CRIM_Mass_0015_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0015_4.mei",
+  "sha256": "4affdd52b4ff33eddd6c1f7f3c9f70980f5bfbee914a5cf95c1c1f51bb27357f"
+ },
+ {
+  "path": "CRIM_Mass_0015_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0015_5.mei",
+  "sha256": "f170545d960535b248d2348415718350bd9ee09b4a6142b45f6fb47e7dcfd1ac"
+ },
+ {
+  "path": "CRIM_Mass_0016_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0016_1.mei",
+  "sha256": "9ed40ce2a61b4285e2751d6b2290085c79220728f9e239c5d4ceb196df31b60d"
+ },
+ {
+  "path": "CRIM_Mass_0016_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0016_2.mei",
+  "sha256": "609ff587707cc83f6de6c14b788637f8bb4a2e6223494963397397a07ab23c06"
+ },
+ {
+  "path": "CRIM_Mass_0016_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0016_3.mei",
+  "sha256": "ccc3d5f07ae38bf98f8231cf40e0c8c91130be283092316cb92d2ed1ed91ee56"
+ },
+ {
+  "path": "CRIM_Mass_0016_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0016_4.mei",
+  "sha256": "1c5f60df7e4ca177d015a9b97349bef73a1c4dabc32f5fd1953c04be9c0ff3f2"
+ },
+ {
+  "path": "CRIM_Mass_0016_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0016_5.mei",
+  "sha256": "cb53d211fec1dec777d14e62d2fe423483b57e602625527b0be34cddf7e945bb"
+ },
+ {
+  "path": "CRIM_Mass_0017_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0017_1.mei",
+  "sha256": "dc4a63ef47cbbb6e2a30b3e036299fb6cd8c3b31f558f87a89fb812565c85f21"
+ },
+ {
+  "path": "CRIM_Mass_0017_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0017_2.mei",
+  "sha256": "8864105925babf0be65e55249bfcf4aa07fe765a3b54b083b199af7183c795bc"
+ },
+ {
+  "path": "CRIM_Mass_0017_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0017_3.mei",
+  "sha256": "5573fe90cb3af2da6098a07a538b3f4e28ef082023c028a3396be19d64cc89fc"
+ },
+ {
+  "path": "CRIM_Mass_0017_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0017_4.mei",
+  "sha256": "ecfad241dbd0c4f7e6f681a7158a10d683274395444b8001c1919ba5ba3d43d1"
+ },
+ {
+  "path": "CRIM_Mass_0017_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0017_5.mei",
+  "sha256": "2c5b02380beca3969719f1be2159e8dc34906d632fe545a9a80b0d505cab92de"
+ },
+ {
+  "path": "CRIM_Mass_0018_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0018_1.mei",
+  "sha256": "3862335fb2e61924a6f85ff70d3bef66c795037844c4c55810666673355fcf76"
+ },
+ {
+  "path": "CRIM_Mass_0018_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0018_2.mei",
+  "sha256": "588721f731556eff2726ef788b655943b922d69f11b0a3da89a07618b31be87e"
+ },
+ {
+  "path": "CRIM_Mass_0018_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0018_3.mei",
+  "sha256": "3c28bb48a85e6e50b4bb52f8eac182bf65a31d3e4607cd26db061b45804f0e83"
+ },
+ {
+  "path": "CRIM_Mass_0018_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0018_4.mei",
+  "sha256": "88f983ce157fbf020733147ba8f321fe21e9d6acc392881f779af3d66a5558a4"
+ },
+ {
+  "path": "CRIM_Mass_0018_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0018_5.mei",
+  "sha256": "a616dec05c10656eb51a282ade0437f4175b3c1a65224a61e54831b24aab17af"
+ },
+ {
+  "path": "CRIM_Mass_0019_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0019_1.mei",
+  "sha256": "3f28472c3db2b5587424cafdaea3332e36ff53c99da71dfa27dd0db1fdf72977"
+ },
+ {
+  "path": "CRIM_Mass_0019_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0019_2.mei",
+  "sha256": "62c81373a0b9807408cc10b3ede8a6a3bc09d50a8c6598c33295b3e37bba9f12"
+ },
+ {
+  "path": "CRIM_Mass_0019_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0019_3.mei",
+  "sha256": "deb6f6f5dca19db81aa656fdb3b1a4fe1f4274d24198a67fe2ae79a7cf4c08ba"
+ },
+ {
+  "path": "CRIM_Mass_0019_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0019_4.mei",
+  "sha256": "f282fbb7e39225edfd67751c9c7791bea53c8236b89deb86c67bac07241f984c"
+ },
+ {
+  "path": "CRIM_Mass_0019_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0019_5.mei",
+  "sha256": "836699b9e4caf4366d1415cdb61c983427c71f04edec769da454a8165041ea14"
+ },
+ {
+  "path": "CRIM_Mass_0020_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0020_1.mei",
+  "sha256": "2cfcbd824b4609ab737e9d94e1e1dd234632ec6905d7dddfd5533b36e5c7dcb9"
+ },
+ {
+  "path": "CRIM_Mass_0020_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0020_2.mei",
+  "sha256": "6bc7a1ac617dcfff35f80e52e63a30cc797b0d5d179192c1bbb47d20e423d995"
+ },
+ {
+  "path": "CRIM_Mass_0020_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0020_3.mei",
+  "sha256": "e7c14ec5bd3d6226230ba4cd19d7f5a6356cd0aad4fde879ccb1d6a8a7aa6ea7"
+ },
+ {
+  "path": "CRIM_Mass_0020_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0020_4.mei",
+  "sha256": "38fbc34466435005a3e66fb0e1de18f3a5aa31947f7c2f67da8b762edb14abfb"
+ },
+ {
+  "path": "CRIM_Mass_0020_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0020_5.mei",
+  "sha256": "a29b91bc6a5b8dbf27a5352422cfbd09b5dddc429980629384a389313bfef340"
+ },
+ {
+  "path": "CRIM_Mass_0021_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0021_1.mei",
+  "sha256": "eaa257fdbb95cc30d0aa19e319d3ed8d8d737ec2c5018c0abb8fc7a94a433dc7"
+ },
+ {
+  "path": "CRIM_Mass_0021_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0021_2.mei",
+  "sha256": "d59c47d69299c809cb1e8e52f2cc435c0b9d4dcafd0df460064ce25afa786054"
+ },
+ {
+  "path": "CRIM_Mass_0021_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0021_3.mei",
+  "sha256": "50e3366957713787bbeca9df8c39d682ba0e85aca6af7421bf8544e4f2597d99"
+ },
+ {
+  "path": "CRIM_Mass_0021_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0021_4.mei",
+  "sha256": "52cbd28918f72c4f208bd9f47f60b2c77a8a1bad292aa222d1e5d90389865721"
+ },
+ {
+  "path": "CRIM_Mass_0021_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0021_5.mei",
+  "sha256": "16a3dd84f18ac29e7df57d61eca6cc5b70df4c86638010f5eda205051e6d57c8"
+ },
+ {
+  "path": "CRIM_Mass_0023_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0023_1.mei",
+  "sha256": "006285d0764d1d6192a2b87c6bfb3b4f6c3fdd5a0b58e5a24025fa7e06bca71b"
+ },
+ {
+  "path": "CRIM_Mass_0023_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0023_2.mei",
+  "sha256": "5107e54717a1a3430d8c5766caeadbd5b6a2a2a362308815d8445cd14e42c39a"
+ },
+ {
+  "path": "CRIM_Mass_0023_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0023_3.mei",
+  "sha256": "ab44c6b2b4e91454d5b386fd9c7b21814ccec3e85e7e3eba50fe69f5f75c3a54"
+ },
+ {
+  "path": "CRIM_Mass_0023_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0023_4.mei",
+  "sha256": "37778c373e8c6e554a202dc8c2115f3a8d6334d87ff833e01919267caae008f9"
+ },
+ {
+  "path": "CRIM_Mass_0023_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0023_5.mei",
+  "sha256": "0d2b41ce4d4d4412bf0a576f851dcf0306e3b76c4686c9445bb1726fc4bf5839"
+ },
+ {
+  "path": "CRIM_Mass_0024_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0024_1.mei",
+  "sha256": "97e37d8485f1caa02615597af9bbcb064468b36dd6bf350f59de03a900364465"
+ },
+ {
+  "path": "CRIM_Mass_0024_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0024_2.mei",
+  "sha256": "af6c90e2f79bb3267274666a6a768f8fb5c94df4cffe3a81f3a1b6413872781f"
+ },
+ {
+  "path": "CRIM_Mass_0024_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0024_3.mei",
+  "sha256": "829353a7b67844cf03c9ca7fe11b3292d85376e1f0cc92ddbbb2a9dc7cea43a1"
+ },
+ {
+  "path": "CRIM_Mass_0024_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0024_4.mei",
+  "sha256": "fda39eb8d50b7e006d8b0865b914aed6c37f186d8d3d8b19006ffdc6e9f47a10"
+ },
+ {
+  "path": "CRIM_Mass_0024_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0024_5.mei",
+  "sha256": "7d67a9b6321ad7691a62bae23645ef537cbc8770f20282dcf4876383eef351b3"
+ },
+ {
+  "path": "CRIM_Mass_0025_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0025_1.mei",
+  "sha256": "c28afa7304d34fa402262760f807effea754da35f3ed8d8cc3eac9501a0433c3"
+ },
+ {
+  "path": "CRIM_Mass_0025_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0025_2.mei",
+  "sha256": "37cf6d960dac73492f834293902a2d9b35ffb2ab45a505d09e98f588e41c68eb"
+ },
+ {
+  "path": "CRIM_Mass_0025_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0025_3.mei",
+  "sha256": "2cb3b7d5a74b162a3c09ad06b38ff174c3694bde2279c153e756b9da45970de3"
+ },
+ {
+  "path": "CRIM_Mass_0025_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0025_4.mei",
+  "sha256": "6a9f7fa07b6f90246031a79cd439fdd3dc36ed3ba4a0c0947157762c6cc73213"
+ },
+ {
+  "path": "CRIM_Mass_0025_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0025_5.mei",
+  "sha256": "b0f928e3f6ef138f3588cfac22de8a9bc683f9574d1855a13b3c62f9ae790918"
+ },
+ {
+  "path": "CRIM_Mass_0026_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0026_1.mei",
+  "sha256": "27fc7f793aef1f3df65ee877f934f3c697b48783742ceff69ffba14754a0660d"
+ },
+ {
+  "path": "CRIM_Mass_0026_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0026_2.mei",
+  "sha256": "d18c6f6d95045ed07dfda519d95a4b715a1ab88f65869de3c820c31b52503b38"
+ },
+ {
+  "path": "CRIM_Mass_0026_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0026_3.mei",
+  "sha256": "cec144f7066f774ba7bccc05f58418800368a70cea35325928ba6e48760b062a"
+ },
+ {
+  "path": "CRIM_Mass_0026_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0026_4.mei",
+  "sha256": "3e6b78153088bca59fe79b0f18a0938a8ce84c4e8728fd513439476c6dcf0a33"
+ },
+ {
+  "path": "CRIM_Mass_0026_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0026_5.mei",
+  "sha256": "07a97ade9ea1907564ca4a950975e8ffbcc585cc229708d373a62d5da9c6a4f7"
+ },
+ {
+  "path": "CRIM_Mass_0027_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0027_1.mei",
+  "sha256": "d7bce19cd8c182cec6f75436cd6f682fd9a4502fdd7e0a906842e5567649694e"
+ },
+ {
+  "path": "CRIM_Mass_0027_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0027_2.mei",
+  "sha256": "5f12891a2a8d7f657ceb30f37d4a071f5497cb76d94ea1f6cbabf8f8e356e564"
+ },
+ {
+  "path": "CRIM_Mass_0027_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0027_3.mei",
+  "sha256": "738a6cb177b0de98da45179787e7391d699d4d9c8480fd11d806341c93d1e857"
+ },
+ {
+  "path": "CRIM_Mass_0027_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0027_4.mei",
+  "sha256": "6f8a12bfdc6c7934b41c2617157952238c676c9cd14d574eda86a5b21309e72b"
+ },
+ {
+  "path": "CRIM_Mass_0027_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0027_5.mei",
+  "sha256": "cce927b4d73a5279405f5325f20e88847eaaca977e40b3fba81f4ac5cbfbadcf"
+ },
+ {
+  "path": "CRIM_Mass_0028_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0028_1.mei",
+  "sha256": "c59d85c9b1b5f091d2a28228abb17867967246ad6508b33119f0b3a53073483d"
+ },
+ {
+  "path": "CRIM_Mass_0028_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0028_2.mei",
+  "sha256": "038aee7a2459aa215cf2ae9003865462eb706b2c71d23b5acca23042d11762e0"
+ },
+ {
+  "path": "CRIM_Mass_0028_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0028_3.mei",
+  "sha256": "93a42c5976d74509ad4f03e66ac87bb44bf60e177a007730975bd5cf1c187678"
+ },
+ {
+  "path": "CRIM_Mass_0028_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0028_4.mei",
+  "sha256": "e3c26f88498902035be1f6f1da641c7e7e2a943ec60e372781684dcfa198147a"
+ },
+ {
+  "path": "CRIM_Mass_0028_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0028_5.mei",
+  "sha256": "5b461c6b28d0e04a35188f93836ea0cb40600803f5720834fc712854eb815c94"
+ },
+ {
+  "path": "CRIM_Mass_0029_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0029_1.mei",
+  "sha256": "20e34d2a9944bda005c2b997a3d3995848eea6a019d1a4f192fc699235aff057"
+ },
+ {
+  "path": "CRIM_Mass_0029_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0029_2.mei",
+  "sha256": "672735ea54281de8d1860793829511a55382efab36f95beade23776eba3ed209"
+ },
+ {
+  "path": "CRIM_Mass_0029_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0029_3.mei",
+  "sha256": "d36437b2e8ca518a27f7697f8606e0eed6d655ec825b1fdb3c68491132905191"
+ },
+ {
+  "path": "CRIM_Mass_0029_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0029_4.mei",
+  "sha256": "843f8f65f7e68e34d32101d4625ed9eef6317fb89a716d356d29dc86d3092283"
+ },
+ {
+  "path": "CRIM_Mass_0029_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0029_5.mei",
+  "sha256": "cf61fdb459630d75c69658316c274bd5ce16ca3eda103d0fab6f1d768df044a5"
+ },
+ {
+  "path": "CRIM_Mass_0030_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0030_1.mei",
+  "sha256": "3087189ac6bbeaa77328ae74cb9c0d2e5d53b147c66ae25dad6decce858372ad"
+ },
+ {
+  "path": "CRIM_Mass_0030_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0030_2.mei",
+  "sha256": "8abcc2f3ae52a731e1c586aefad40894f61e94f94e845d0c113829def5ba6cea"
+ },
+ {
+  "path": "CRIM_Mass_0030_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0030_3.mei",
+  "sha256": "05d32e109a4b38e81ef9986b546f677041bda6de00b8808fa761329b97dce044"
+ },
+ {
+  "path": "CRIM_Mass_0030_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0030_4.mei",
+  "sha256": "e11edbe49e757ef66ef0e9757388923afacc68eb849f8ffe64f1166e41049a2a"
+ },
+ {
+  "path": "CRIM_Mass_0030_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0030_5.mei",
+  "sha256": "53c49c13883514c445ab4383b7906fffc7d1ba4f2102e40130dd65a36bc6633a"
+ },
+ {
+  "path": "CRIM_Mass_0031_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0031_1.mei",
+  "sha256": "c6fdb721f07717f6373998da82e0f0f6de6c88d043e106323ea560068d1f32ac"
+ },
+ {
+  "path": "CRIM_Mass_0031_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0031_2.mei",
+  "sha256": "580dcb14ec44a19c326195fe9ff00d22e9b4399b47e2d79169930f8460cda8f7"
+ },
+ {
+  "path": "CRIM_Mass_0031_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0031_3.mei",
+  "sha256": "8850139a5944f2d096793dc5d73e70e04b74989ba9c297a4a2efd175bb7c731e"
+ },
+ {
+  "path": "CRIM_Mass_0031_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0031_4.mei",
+  "sha256": "e963e345e53313cd212765abf5dfdc49883efd36893af1254f73f6d1a279d199"
+ },
+ {
+  "path": "CRIM_Mass_0031_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0031_5.mei",
+  "sha256": "620e1e060695c6c742d447e160917b95fb3b79d17d0804e7c3a89308f0b511cc"
+ },
+ {
+  "path": "CRIM_Mass_0032_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0032_1.mei",
+  "sha256": "566e5507bd13bb3a90012a8a3a783ae3aca595d1eb1b395a49e5fa64a2e79465"
+ },
+ {
+  "path": "CRIM_Mass_0032_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0032_2.mei",
+  "sha256": "24169c3fb39108c8239eedfd3800486b8c6fd408e433ec2177d799ab882046e0"
+ },
+ {
+  "path": "CRIM_Mass_0032_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0032_3.mei",
+  "sha256": "b5a115a8daaa9061f0ded0d2794b879db2bb7b4f5044242cf0f4b6da1913700a"
+ },
+ {
+  "path": "CRIM_Mass_0032_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0032_4.mei",
+  "sha256": "47e683e9ff22d5604a7b558f8004d810916a467e198dbbcb914059a90ead4719"
+ },
+ {
+  "path": "CRIM_Mass_0032_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0032_5.mei",
+  "sha256": "4ebb70436a1ae88006fdd2dbb08fc30bc5d615258b207762569db6b715db3b69"
+ },
+ {
+  "path": "CRIM_Mass_0033_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0033_1.mei",
+  "sha256": "26d61d33d640b92c24d07fc62d57ddefa5e59033401af921959f7c921c1bcd3a"
+ },
+ {
+  "path": "CRIM_Mass_0033_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0033_2.mei",
+  "sha256": "d6835587065ac519531fc4454090e4b46e13ea1afec2f4af11c34effa85d8aca"
+ },
+ {
+  "path": "CRIM_Mass_0033_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0033_3.mei",
+  "sha256": "18f05bc44c502dbc68c924d0b46a4f3bb34f02cf375964997009830722382b35"
+ },
+ {
+  "path": "CRIM_Mass_0033_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0033_4.mei",
+  "sha256": "de3d18e12b2c45e2bd418270bffdc03af5071b3db7948093cb3568634e91f412"
+ },
+ {
+  "path": "CRIM_Mass_0033_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0033_5.mei",
+  "sha256": "d92c5821fb9384969febc7f61f44724b0c0b0bcc2a243eb2686895d1099663c2"
+ },
+ {
+  "path": "CRIM_Mass_0035_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0035_1.mei",
+  "sha256": "09e1dbfe629da46b814484fe70d199f2fc6b48feb133377e0e33d9bb665ff127"
+ },
+ {
+  "path": "CRIM_Mass_0035_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0035_2.mei",
+  "sha256": "b629807b90e1a482efd80e41be59b642ca964fe28317e3c0aecd24a6f03b125e"
+ },
+ {
+  "path": "CRIM_Mass_0035_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0035_3.mei",
+  "sha256": "de497ee5d12085c6dc775d0fb7963d50dfd6b68e29361cf221bd33a278b75f34"
+ },
+ {
+  "path": "CRIM_Mass_0035_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0035_4.mei",
+  "sha256": "039e92f4fb1b81e74ba945471ac5a3977d3e1f6909bb2ff4a33fa75e7b6f1084"
+ },
+ {
+  "path": "CRIM_Mass_0035_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0035_5.mei",
+  "sha256": "dce86e574b3de3b84d82404987b1b9bd1eaed521068e2223cfd2abd83b462e55"
+ },
+ {
+  "path": "CRIM_Mass_0036_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0036_1.mei",
+  "sha256": "cc110bd01b585378238cd094c093b0ce71992c8e97f781d3d988701cde5ab80f"
+ },
+ {
+  "path": "CRIM_Mass_0036_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0036_2.mei",
+  "sha256": "c7d8e13100cbc71f0c6d39b65dd441fd26161881e2c78e395790e25bfc04014d"
+ },
+ {
+  "path": "CRIM_Mass_0036_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0036_3.mei",
+  "sha256": "f225b48c7f21e0625a5dd8ae861865c463a0982f789690c41697fe7b089b010c"
+ },
+ {
+  "path": "CRIM_Mass_0036_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0036_4.mei",
+  "sha256": "07313c44ec45ded1cbe3fbfaf136926657c8396eb37c178fd190a2e86dc01d6d"
+ },
+ {
+  "path": "CRIM_Mass_0036_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0036_5.mei",
+  "sha256": "28ee8145ecd7d38e6c9d8a95be876bae8749c979b1749898378be2def4da2fc0"
+ },
+ {
+  "path": "CRIM_Mass_0038_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0038_1.mei",
+  "sha256": "d7c8cb333830ada566498f32b232c26c10fac07acf7cc591f84a301bbc824b87"
+ },
+ {
+  "path": "CRIM_Mass_0038_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0038_2.mei",
+  "sha256": "7806856ab43c569078048f60918b28d1717a76849911def3d62c2dc2dfae82e0"
+ },
+ {
+  "path": "CRIM_Mass_0038_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0038_3.mei",
+  "sha256": "6cc19a903a5b2ed4a99529db086fce984104e654809f83ffd9bf1ea08d79fe7b"
+ },
+ {
+  "path": "CRIM_Mass_0038_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0038_4.mei",
+  "sha256": "8938c233bcfaeb26519ccae694bc5f528dc8bec2f4f8653f638d480b798fec31"
+ },
+ {
+  "path": "CRIM_Mass_0038_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0038_5.mei",
+  "sha256": "b19fb96fa1d5310e07cf14f0e1de1b32420ccac66182607f3dd267ac52454668"
+ },
+ {
+  "path": "CRIM_Mass_0039_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0039_1.mei",
+  "sha256": "5e855a8dc1691c383ee9dc6e2c69b1839e0ca7d37df7dc35907383243c2fb7ce"
+ },
+ {
+  "path": "CRIM_Mass_0039_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0039_2.mei",
+  "sha256": "50f419384fc50baa6aaffa712a2ded1bdb35235d0a945f542bf6249a389cd662"
+ },
+ {
+  "path": "CRIM_Mass_0039_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0039_3.mei",
+  "sha256": "50ac96c8810a0c0230576270ec9b4ecb448eeb9155713ed0044d041209a868d6"
+ },
+ {
+  "path": "CRIM_Mass_0039_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0039_4.mei",
+  "sha256": "ac9909295faf61801d608b5300b568fb8f28781bd376b7b1fba45e521c216eec"
+ },
+ {
+  "path": "CRIM_Mass_0039_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0039_5.mei",
+  "sha256": "67ad7416bf713e8480c1a9216aa98496e31bc9d3ae3f072bda29e2b651b63a31"
+ },
+ {
+  "path": "CRIM_Mass_0042_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0042_1.mei",
+  "sha256": "eabc27a7885d93fc6ac5ed2a26eb8af446634f50a67e44f98b8ad17570495dc1"
+ },
+ {
+  "path": "CRIM_Mass_0042_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0042_2.mei",
+  "sha256": "f23886f14b6762af47dab3da0c905cfec0271f8734b1e9507b37fc51f0144f26"
+ },
+ {
+  "path": "CRIM_Mass_0042_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0042_3.mei",
+  "sha256": "8db802a72ed7995187218890a8427ebda68048293c59c41e03e8b96a3f2cdf96"
+ },
+ {
+  "path": "CRIM_Mass_0042_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0042_4.mei",
+  "sha256": "4585a0a72edfb566c30f2a8fef1ceffadfed8addf26d06efdffd1a8e56b16168"
+ },
+ {
+  "path": "CRIM_Mass_0042_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0042_5.mei",
+  "sha256": "834aeb595755e36c94197a83279193da6f68244fce9532e890b6c467da15e7f1"
+ },
+ {
+  "path": "CRIM_Mass_0043_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0043_1.mei",
+  "sha256": "e8820bdb0d5a77c40a6de33fb2dc57b3c7b3452d9dd116f0215a1cf356023d02"
+ },
+ {
+  "path": "CRIM_Mass_0043_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0043_2.mei",
+  "sha256": "dd72eac0dbcde1f5bdc03bf39371a9987ce98eea8b91493aaabfe1d9cb036985"
+ },
+ {
+  "path": "CRIM_Mass_0043_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0043_3.mei",
+  "sha256": "893c99b5dcff5be5576fa20b41b5a1ec18b3d244667b486acda28ecbcf6bc8f0"
+ },
+ {
+  "path": "CRIM_Mass_0043_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0043_4.mei",
+  "sha256": "363f134f1719a8996415855b904f217eb452c530b024432aadebf0a883f9396f"
+ },
+ {
+  "path": "CRIM_Mass_0043_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0043_5.mei",
+  "sha256": "68b8042883d752f17fe9b9e99366aae4e1fd170cd57fc9dfdb1d2243e1449351"
+ },
+ {
+  "path": "CRIM_Mass_0044_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0044_1.mei",
+  "sha256": "0b2893ade44d54dc1e2e76e4a7f72a800eae93db7ddaf8cf887c6835a03a331a"
+ },
+ {
+  "path": "CRIM_Mass_0044_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0044_2.mei",
+  "sha256": "46dbd4c62ad2a680d97a1db98c36f4d5299109283a329db3d93d73b5f82ef965"
+ },
+ {
+  "path": "CRIM_Mass_0044_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0044_3.mei",
+  "sha256": "47e2f7e8d25732c4c02c65ba80f82c584859fe8b0f86f6e8f59d90742d23d475"
+ },
+ {
+  "path": "CRIM_Mass_0044_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0044_4.mei",
+  "sha256": "babaa860a75e35f20b2ae5c01abe0313f13c78e0281235eb83ff5d698444042f"
+ },
+ {
+  "path": "CRIM_Mass_0044_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0044_5.mei",
+  "sha256": "d47f0429e4a71cf86d0bb409ff8ef5a5e71876f53c49f5cf34c7ec6c2655a388"
+ },
+ {
+  "path": "CRIM_Mass_0045_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0045_1.mei",
+  "sha256": "5b8b4e02b4e0e3caa29186d308e85906bb1d5b19aee16d28bff35b7843394e95"
+ },
+ {
+  "path": "CRIM_Mass_0045_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0045_2.mei",
+  "sha256": "bb3521febf91a1a11c22684d8d4da13d5410185a0520d559f4b4596c45067b12"
+ },
+ {
+  "path": "CRIM_Mass_0045_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0045_3.mei",
+  "sha256": "c93ea7d7a7bbe4dd627c1d7b94a32691e033dbaf6aa1aaa23c7ab735d85662e7"
+ },
+ {
+  "path": "CRIM_Mass_0045_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0045_4.mei",
+  "sha256": "d7ed1d97390bb548f46d4a0bb2d02d8929feea530e1b4df812533016cdc5a871"
+ },
+ {
+  "path": "CRIM_Mass_0045_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0045_5.mei",
+  "sha256": "b89c4722d30a0ef3859b0f7e1869ffd2bc86946bbd2e56ca61202545b0875adb"
+ },
+ {
+  "path": "CRIM_Mass_0046_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0046_1.mei",
+  "sha256": "b1a81753253d4f0f2c33b1557693fbe52a62691db84ae5cb8703319c159e58f6"
+ },
+ {
+  "path": "CRIM_Mass_0046_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0046_2.mei",
+  "sha256": "2413802d8d1185e58881a49b7bd15838f438552301d62fad5df512f2856f5e6c"
+ },
+ {
+  "path": "CRIM_Mass_0046_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0046_3.mei",
+  "sha256": "2bc92a38b2b3ad27414f0208e1b188436a18a1309f3c52f052408a437680e2bd"
+ },
+ {
+  "path": "CRIM_Mass_0046_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0046_4.mei",
+  "sha256": "be5e6fd2dcb293e545fd7aab903ec072d8c3ea53a80d75dc91918f89419649f2"
+ },
+ {
+  "path": "CRIM_Mass_0046_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0046_5.mei",
+  "sha256": "b2170f83281b116006c192055b43351e49a46fddcb4365186a382496829cb5ca"
+ },
+ {
+  "path": "CRIM_Mass_0047_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0047_1.mei",
+  "sha256": "38883c0ee9b10122f3b35edd0b534c8eed41c6a2be0c3b7444ffbf75d983412a"
+ },
+ {
+  "path": "CRIM_Mass_0047_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0047_2.mei",
+  "sha256": "69b17ca00d59457e76781b12630d461f3836d9781cca59f79dd55af8331de50f"
+ },
+ {
+  "path": "CRIM_Mass_0047_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0047_3.mei",
+  "sha256": "2c120d02745e3376509fdbace609707e1bc085864cc4784d0713fda872db6149"
+ },
+ {
+  "path": "CRIM_Mass_0047_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0047_4.mei",
+  "sha256": "c03640f6eb732df57040386696d07d782162623dc109ecb86bfbbba5b4ddfe8c"
+ },
+ {
+  "path": "CRIM_Mass_0047_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0047_5.mei",
+  "sha256": "58fb6a12ca5031748e087b548d5069a857352520bf73d0ea9c6794e80a3db088"
+ },
+ {
+  "path": "CRIM_Mass_0048_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0048_1.mei",
+  "sha256": "d61418c4bf3e8f618e45bf8fb2bccfb0b76c96e7ec203de5025b71ff20690e01"
+ },
+ {
+  "path": "CRIM_Mass_0048_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0048_2.mei",
+  "sha256": "5057dd04838cd6a3690325bc94e044a6e0db5df4ee1ff26750075b349bdc99a7"
+ },
+ {
+  "path": "CRIM_Mass_0048_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0048_3.mei",
+  "sha256": "d630861310ddbdce68e17770b364db870c8847443c517e5efcc86a81d476f2a9"
+ },
+ {
+  "path": "CRIM_Mass_0048_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0048_4.mei",
+  "sha256": "471544ba921165a9b3bb1107dc88ef36772cae4bc967d7f679ebfec13c06535c"
+ },
+ {
+  "path": "CRIM_Mass_0048_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0048_5.mei",
+  "sha256": "617938621e13714dfb7745e89113c3e3dfbb69182aac9a8e989f0f95d1c4f47f"
+ },
+ {
+  "path": "CRIM_Mass_0049_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0049_1.mei",
+  "sha256": "d956b50c859757d17e679073ec246ffce01661248c78a6b61835708239707e4f"
+ },
+ {
+  "path": "CRIM_Mass_0049_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0049_2.mei",
+  "sha256": "0c4278bdf4f82205737c193f548149f787acc575e87cc0f26442901ffb9cbe09"
+ },
+ {
+  "path": "CRIM_Mass_0049_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0049_3.mei",
+  "sha256": "54a01ab9b89010d13981b467f7166abc63d3d28066d45336f2345daf6e8fa294"
+ },
+ {
+  "path": "CRIM_Mass_0049_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0049_4.mei",
+  "sha256": "bd02d60b40e90e8496d1ec11a2d713a74ecb19d16c6d752a51dd1bbd8681b13e"
+ },
+ {
+  "path": "CRIM_Mass_0049_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0049_5.mei",
+  "sha256": "bcfef1356733e3724b97397ed3ba7375d1a93915592256bf7343bd94e71d77fb"
+ },
+ {
+  "path": "CRIM_Mass_0050_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0050_1.mei",
+  "sha256": "3ee56cab4529e4cc3f7309acaf934ade7ea86447275f889cf54fad0910fad337"
+ },
+ {
+  "path": "CRIM_Mass_0050_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0050_2.mei",
+  "sha256": "9bd843e6a7008db827f5419fad6d0f549e076d7030abd9bdd729c35b3daea14f"
+ },
+ {
+  "path": "CRIM_Mass_0050_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0050_3.mei",
+  "sha256": "590a3d614d2c7e2b5873f039531133e7046e17215bfedb343654835d5f093495"
+ },
+ {
+  "path": "CRIM_Mass_0050_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0050_4.mei",
+  "sha256": "59df325b671793cbaf956b02fa104df7bd4513f0d205d2c3b46580940ffb3aee"
+ },
+ {
+  "path": "CRIM_Mass_0050_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0050_5.mei",
+  "sha256": "e23fdd55aee455ce34d5094fdd8d6f3031e16c3335993449131dea3374bf9e70"
+ },
+ {
+  "path": "CRIM_Mass_0051_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0051_1.mei",
+  "sha256": "7416c4bb3bab4c35b78a5a7976c870337210787440389dc3eb3330e3814cb865"
+ },
+ {
+  "path": "CRIM_Mass_0051_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0051_2.mei",
+  "sha256": "b8afab7a16e9196777e2618d3aa285ea3ea464cdc766ebb29ec358428768ce5c"
+ },
+ {
+  "path": "CRIM_Mass_0051_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0051_3.mei",
+  "sha256": "b65e13b88ec6a4df698a03a1a81049282a7ae9aeaa51a2b7e9286c47d56eeb99"
+ },
+ {
+  "path": "CRIM_Mass_0051_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0051_4.mei",
+  "sha256": "b232e71303c1466414b970d5f8a2f39377df620d3bdc681fc6ae2a585adb7f63"
+ },
+ {
+  "path": "CRIM_Mass_0051_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0051_5.mei",
+  "sha256": "40bd115b1acf81e3f7845ee2207f9e8c94230c5d20eef8ba25a8292112b53de7"
+ },
+ {
+  "path": "CRIM_Mass_0052_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0052_1.mei",
+  "sha256": "5c8b8d55145a26c83fd64092a31326b6f7dbc3c588f3e7f01d68b1a593123aff"
+ },
+ {
+  "path": "CRIM_Mass_0052_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0052_2.mei",
+  "sha256": "ae51c3757b3384075f4b789ff26287501c954940100b59e4cbfc506e3dfe72f1"
+ },
+ {
+  "path": "CRIM_Mass_0052_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0052_3.mei",
+  "sha256": "0a994bbee493cc5cc5fa361e09f9682bfa3a844adb63612fa69c89ea0c89ca72"
+ },
+ {
+  "path": "CRIM_Mass_0052_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0052_4.mei",
+  "sha256": "4d4c660e1141749fabe26b2b27b9ef591e44ab79caaffd77df2724a7a3e74db9"
+ },
+ {
+  "path": "CRIM_Mass_0052_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0052_5.mei",
+  "sha256": "5bdb63fa72d41a3346882e30afc0c83a9951e6a343cf14b8d452dd91a143109c"
+ },
+ {
+  "path": "CRIM_Mass_0053_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0053_1.mei",
+  "sha256": "cce98ddaf91250cd3c06094388f0c226964cfbc415efdcbbb8b0a6d0dbdc5734"
+ },
+ {
+  "path": "CRIM_Mass_0053_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0053_2.mei",
+  "sha256": "0aeb00207efd914e4ccb346bf4ee6151f9bb9a68fce1ffaae51abca7f7a86e05"
+ },
+ {
+  "path": "CRIM_Mass_0053_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0053_3.mei",
+  "sha256": "174423460b37bfb64822acbfcc2a3bfac6233052ce650720068c8ca084a699d7"
+ },
+ {
+  "path": "CRIM_Mass_0053_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0053_4.mei",
+  "sha256": "8ec04d437b56adf8b3a0f7449ee5a6fba15832a997465acbdad5c5ae36734f17"
+ },
+ {
+  "path": "CRIM_Mass_0053_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0053_5.mei",
+  "sha256": "405a900672f01f76449f8d1b6f58cc413e9cea7419f5096e21e3f2262cc07f6c"
+ },
+ {
+  "path": "CRIM_Mass_0054_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0054_1.mei",
+  "sha256": "0de2210edcc87e955b538d5435da49bef6ff8f700efd289f3192144b46316fa4"
+ },
+ {
+  "path": "CRIM_Mass_0054_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0054_2.mei",
+  "sha256": "7afff13992cc124b5db89787422b49b21034551c236520afc3a6a16bdff15d92"
+ },
+ {
+  "path": "CRIM_Mass_0054_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0054_3.mei",
+  "sha256": "f1f3932bb44cb2a0e2cdb8d9729beec3eefe9ffcd4d9b0ae734b0bde5a26a2be"
+ },
+ {
+  "path": "CRIM_Mass_0054_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0054_4.mei",
+  "sha256": "9d4f73b8bf76dcb2af155c934b66e6b4d239e47392fd77007c31eb58853b134b"
+ },
+ {
+  "path": "CRIM_Mass_0054_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0054_5.mei",
+  "sha256": "ea1edf17c694dbe3036be601595e13b2a4f3cefb520824482283f35317b062c1"
+ },
+ {
+  "path": "CRIM_Mass_0055_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0055_1.mei",
+  "sha256": "b67d7fee2413dbea844179c7d5bc463863ecda5ca3d45e42b954e0ad74660451"
+ },
+ {
+  "path": "CRIM_Mass_0055_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0055_2.mei",
+  "sha256": "81f7c5bf61916f268021eaaa261063041086447227a5655bdf9e74a14887a0e4"
+ },
+ {
+  "path": "CRIM_Mass_0055_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0055_3.mei",
+  "sha256": "c3399a373dad65548524a39d5173c0c717d02fb4596bd37d15043e4e000851aa"
+ },
+ {
+  "path": "CRIM_Mass_0055_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0055_4.mei",
+  "sha256": "f3f15673b45ba4b816bfcce61eb81399a8d0a3db26405002ca354a74192d4e00"
+ },
+ {
+  "path": "CRIM_Mass_0055_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0055_5.mei",
+  "sha256": "e035bd82bc66cda9aa1c28ceca443f201a043bcff236586c70424929f5a20c43"
+ },
+ {
+  "path": "CRIM_Mass_0056_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0056_1.mei",
+  "sha256": "2a70e264afba3b27439c1fddd6a5b89338046e076126045ed15284545857fe3c"
+ },
+ {
+  "path": "CRIM_Mass_0056_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0056_2.mei",
+  "sha256": "077c8cb17adfacb9dd4ac930b2dc237f50f7beb6d83e06b169c9733988ea0a6c"
+ },
+ {
+  "path": "CRIM_Mass_0056_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0056_3.mei",
+  "sha256": "fc2b355ebd521fafbb4988b07b591946a6f704715aaf52ffc1fbb05df3b88076"
+ },
+ {
+  "path": "CRIM_Mass_0056_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0056_4.mei",
+  "sha256": "f3a1cd399c3f2728167ff08e7351eae21f532970fffeb14eb7e344459d93224d"
+ },
+ {
+  "path": "CRIM_Mass_0056_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0056_5.mei",
+  "sha256": "f52b911963e5ec140720b483002ad38687a0724980b6f76642bc502b1b0b2c9d"
+ },
+ {
+  "path": "CRIM_Mass_0057_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0057_1.mei",
+  "sha256": "6b6b09960db2ac94b23b97ccc61bb9c11f86ec9ba34938043d61d879074e2ed2"
+ },
+ {
+  "path": "CRIM_Mass_0057_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0057_2.mei",
+  "sha256": "d6b2d37c22b9dd04c50d3b02d081bd8d41b502243e60ccefc516e05f8f56d87b"
+ },
+ {
+  "path": "CRIM_Mass_0057_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0057_3.mei",
+  "sha256": "4ccac3689f47f2f741fc43c5b5ffc5cff27baa1c143a7048ed01f5a6ed20403b"
+ },
+ {
+  "path": "CRIM_Mass_0057_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0057_4.mei",
+  "sha256": "726cc5ba9295245746ef73ce982a4dec451fe8b251d6d7af42afc30af13cee1d"
+ },
+ {
+  "path": "CRIM_Mass_0057_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0057_5.mei",
+  "sha256": "09cf469e3e66ca907176d16ebd45236d43f1f7a0d87974622c9efe249d55ddea"
+ },
+ {
+  "path": "CRIM_Mass_0058_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0058_1.mei",
+  "sha256": "a1f615a3c3879bd68484d5f785c5377983f1bc041c11fdb1cd4fc230eb1296da"
+ },
+ {
+  "path": "CRIM_Mass_0058_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0058_2.mei",
+  "sha256": "5be1dba55a80d1941a0d9322bb85991604a23db3dce1ae893ccd1832fcc478ee"
+ },
+ {
+  "path": "CRIM_Mass_0058_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0058_3.mei",
+  "sha256": "5e6e919618accbaf461347da3aa0797945d831a610eacdc5c99f6c6b087757c3"
+ },
+ {
+  "path": "CRIM_Mass_0058_4.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0058_4.mei",
+  "sha256": "1231d56d8ed9199306fadd2824259ed6a9fe03a4fb0b21a56f9c60628468bae3"
+ },
+ {
+  "path": "CRIM_Mass_0058_5.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0058_5.mei",
+  "sha256": "8b6257eebd4b5d54a8cacd256b773fad0698917960e9fe7d91e497c61fa91ac9"
+ },
+ {
+  "path": "CRIM_Mass_0059_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0059_1.mei",
+  "sha256": "698f9b2ed7d31c858390971d0e828e4625fc0093b61d400569706257845daaa4"
+ },
+ {
+  "path": "CRIM_Mass_0059_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0059_2.mei",
+  "sha256": "0ffbc251969d425d0ae14053a5c16ac390cad65d9c1eb3669b940da0acf0de02"
+ },
+ {
+  "path": "CRIM_Mass_0059_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0059_3.mei",
+  "sha256": "b5e394f5d52444a3d6ff6851e06c6b18d63df185f5531c340b56002b25951a7e"
+ },
+ {
+  "path": "CRIM_Mass_0060_1.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0060_1.mei",
+  "sha256": "ca74afef709f1192d071883e7ecf24e2cacb71ea50290053da0c133d77d7907b"
+ },
+ {
+  "path": "CRIM_Mass_0060_2.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0060_2.mei",
+  "sha256": "d5d289f3287ddbf3c3efe95b8d8a589a2f8bd1f1c1784f36c71d0811c1503bf9"
+ },
+ {
+  "path": "CRIM_Mass_0060_3.mei",
+  "url": "https://crimproject.org/mei/CRIM_Mass_0060_3.mei",
+  "sha256": "b08345a66b6539ade4d3bf792919ad8f8ca0ca9319eac896397dce5af587c4d9"
+ },
+ {
+  "path": "CRIM_Model_0001.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0001.mei",
+  "sha256": "31e5ec02aece3fe377bf303b839eec7ca39127b9431c5da0358b6ea71cbd97a3"
+ },
+ {
+  "path": "CRIM_Model_0002.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0002.mei",
+  "sha256": "17d2575d5b3e1904649716ea1d82af2dc3c2cc3cc3cf60fd006e0d3a37963b67"
+ },
+ {
+  "path": "CRIM_Model_0003.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0003.mei",
+  "sha256": "06d994f02ec3a0989f2711c15e6e4c3617855d6f635165378c0575badfbf7e1d"
+ },
+ {
+  "path": "CRIM_Model_0004.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0004.mei",
+  "sha256": "14ca3863213105aba66d8256cc5a8b38da11d7e1546dc0793963668e9f00c671"
+ },
+ {
+  "path": "CRIM_Model_0005.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0005.mei",
+  "sha256": "f74200a9ace3b28cb2c2650cbe625f080ce314c885ea9cdd335599943dab7467"
+ },
+ {
+  "path": "CRIM_Model_0006.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0006.mei",
+  "sha256": "1e0c1aa20c7bf0202aa29d73e9cbab71c1ae47f9811b899d52766af304517089"
+ },
+ {
+  "path": "CRIM_Model_0007.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0007.mei",
+  "sha256": "1f06343969f1011289ba8e21c84bb0f1c05c26b2523200f0168a26e45c68444c"
+ },
+ {
+  "path": "CRIM_Model_0008.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0008.mei",
+  "sha256": "17d223005e75213e80df7190802e7f96ff1bf127d83e9fe704c66c2484cd4b5d"
+ },
+ {
+  "path": "CRIM_Model_0009.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0009.mei",
+  "sha256": "60209c490570336cb59379e15fd98233388f4917bf07057ca12195e8d5a40bcb"
+ },
+ {
+  "path": "CRIM_Model_0010.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0010.mei",
+  "sha256": "b29fcf05471965af92bacf6268cfd09ec075de47a1e7691a63449e7287d321bb"
+ },
+ {
+  "path": "CRIM_Model_0011.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0011.mei",
+  "sha256": "b47d4019a442d456c32eff313d50940c97e3f1a7024381c0ab8b964d8b854454"
+ },
+ {
+  "path": "CRIM_Model_0012.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0012.mei",
+  "sha256": "dcc8c0fdaffa6b390e3d9858d91c8d46358ca69b8fa3244d76f44a17caf206df"
+ },
+ {
+  "path": "CRIM_Model_0013.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0013.mei",
+  "sha256": "1c8b5db1f197c72a127f9bac4f476325ba93f14c2227664fca91c76c6e5fa93c"
+ },
+ {
+  "path": "CRIM_Model_0014.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0014.mei",
+  "sha256": "f9acd1ea98988a23b07a95a402f34f7bd2860010cc7a72ac0c3e705fe0fa04dc"
+ },
+ {
+  "path": "CRIM_Model_0015.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0015.mei",
+  "sha256": "8b6fe2d10265efbe7f0b4fb63df119671313a5348a13ca20e91d6d07db9e5fe6"
+ },
+ {
+  "path": "CRIM_Model_0016.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0016.mei",
+  "sha256": "adb98f17d681314136d1435fc58a8e28e7cde8afe678a390f36a7755831f333c"
+ },
+ {
+  "path": "CRIM_Model_0017.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0017.mei",
+  "sha256": "0c7c17fe1051cb12d1293dd8b9140352ab9c04b3fe013601449d8131e543ee69"
+ },
+ {
+  "path": "CRIM_Model_0018.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0018.mei",
+  "sha256": "d99577e36d537e47a428d9ac8bddeafe2a0f7f5246a5515c6a8bbcb80f183924"
+ },
+ {
+  "path": "CRIM_Model_0019.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0019.mei",
+  "sha256": "5b04f1d6538b189d1cb93d9c8cdd0080d4803e5ce42541c3e2c01b59843205f4"
+ },
+ {
+  "path": "CRIM_Model_0020.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0020.mei",
+  "sha256": "3800d98ad443c82c67f77dcc51fbdbbe907d3f051ae520a08d7186ac81f1b9d0"
+ },
+ {
+  "path": "CRIM_Model_0021.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0021.mei",
+  "sha256": "dfb7c0a12f6c0ccb0fd14106202366912e77ac0d2c9d02c9d8c89bd5c10e88bd"
+ },
+ {
+  "path": "CRIM_Model_0022.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0022.mei",
+  "sha256": "c7d647d1b29b49bc24f8ba6ce5f947315191dbafda036d3fa432972cc79d8609"
+ },
+ {
+  "path": "CRIM_Model_0023.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0023.mei",
+  "sha256": "1a58d543d12b98db54dfe42ae90028e70d93683e3fe56304a3d5a7d227e56a37"
+ },
+ {
+  "path": "CRIM_Model_0024.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0024.mei",
+  "sha256": "8f84dfb6b7c3ed931a3cfa25616903c78f2e40c3b562d3c221b72d9b74e669a5"
+ },
+ {
+  "path": "CRIM_Model_0025.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0025.mei",
+  "sha256": "717ebc624f156cd4b9083479310b21aaad409f696e1ecb414c72512f96388a4b"
+ },
+ {
+  "path": "CRIM_Model_0026.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0026.mei",
+  "sha256": "d8517cf950c0153d0d19293fcece2b67e8031de7a060aee1e2ac48590450a6a4"
+ },
+ {
+  "path": "CRIM_Model_0027.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0027.mei",
+  "sha256": "c8e23ee9c699b221ff9809ff016412677a322eed157ca735b71f75d90e5eaacc"
+ },
+ {
+  "path": "CRIM_Model_0028.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0028.mei",
+  "sha256": "ec6bd756ad183fe2128ae158f6d67a803c0e633ae46816c938a07ab7b5dcbea5"
+ },
+ {
+  "path": "CRIM_Model_0029.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0029.mei",
+  "sha256": "e0ee853f14d2419c65c977c3903bca947d76fefa67ae5ce5bf0af9ed352a1ecc"
+ },
+ {
+  "path": "CRIM_Model_0030.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0030.mei",
+  "sha256": "c278ea342fce23ac52bef7f064abe91d2e0dc57cf5116e21c79629f5d3897289"
+ },
+ {
+  "path": "CRIM_Model_0031.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0031.mei",
+  "sha256": "d177d8e7ca22c114e71c38509c2aa24128d5ab6c352f8963f56025e90261ff81"
+ },
+ {
+  "path": "CRIM_Model_0032.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0032.mei",
+  "sha256": "ef8386c48ae1885a456d5f4defd1f2c0af1d50884913652b22809159330aecf0"
+ },
+ {
+  "path": "CRIM_Model_0033.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0033.mei",
+  "sha256": "d46af60c73d5a4a9dee1fe8e9e89d7361a86cebe6ad2927ad60e2dfa1f10640e"
+ },
+ {
+  "path": "CRIM_Model_0034.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0034.mei",
+  "sha256": "758d822ff89b13b71e05487d77ebf47eb59d576a831c1f9d1599cc3d5ff7dfee"
+ },
+ {
+  "path": "CRIM_Model_0036.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0036.mei",
+  "sha256": "a73162f056e8a0a46940af6dab527b52b05aa1b4a5636eeb211a5c78619af391"
+ },
+ {
+  "path": "CRIM_Model_0037.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0037.mei",
+  "sha256": "8da04fd4c08dd826233e871ba61d26696351c76b16f03443d69e9935937e1f5b"
+ },
+ {
+  "path": "CRIM_Model_0038.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0038.mei",
+  "sha256": "aa8cbaf3b1923468aa3722c534e5ee38522999d6657583f191487b7246feb88f"
+ },
+ {
+  "path": "CRIM_Model_0039.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0039.mei",
+  "sha256": "b697cb85a0be98ea395aabf2a35326d4f587441d856da7f1e9d1d0224f953d46"
+ },
+ {
+  "path": "CRIM_Model_0040.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0040.mei",
+  "sha256": "6d70e3f71a84abea6ff48067c79ad7e18534cd8feac6fb8e3437e6c0e780a68b"
+ },
+ {
+  "path": "CRIM_Model_0041.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0041.mei",
+  "sha256": "a5c8cd3e349890ae6e567623d078e0acd483fd70597797615b757792503407dc"
+ },
+ {
+  "path": "CRIM_Model_0042.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0042.mei",
+  "sha256": "0a84b2c81da82fdbfa44139b58a5d4bcd509fdd505a705e66f63cce00c651885"
+ },
+ {
+  "path": "CRIM_Model_0043.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0043.mei",
+  "sha256": "60f04f3fa1620124a284246e00e2edd9be860f93b24cccc22e13b18dc4d7ae0f"
+ },
+ {
+  "path": "CRIM_Model_0044.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0044.mei",
+  "sha256": "27b06dc0b8830f2c49c33387be53747487df17cbaab327b0595227d29f42e402"
+ },
+ {
+  "path": "CRIM_Model_0045.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0045.mei",
+  "sha256": "30775d3eb8a425f4be1ce5e2418caf8d01872e57b9abe83474ac8fbe99c23cb2"
+ },
+ {
+  "path": "CRIM_Model_0046.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0046.mei",
+  "sha256": "0afe727c68921531ce5b4e64af1ed7d388d119f03c5485e43128c4f84e316e1f"
+ },
+ {
+  "path": "CRIM_Model_0047.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0047.mei",
+  "sha256": "d4df32cfff14fd74146b2fd7c6f02a1903d98c1c557d5cb5c0a765806dd64895"
+ },
+ {
+  "path": "CRIM_Model_0048.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0048.mei",
+  "sha256": "9cad33dc3923b13fdae9cab71ee83277892916c037f990da97623e68a6332e9e"
+ },
+ {
+  "path": "CRIM_Model_0049.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0049.mei",
+  "sha256": "da0f0d94f109c8f02217fa0a95e3be6d85c14550ab1c894761365967a989eec5"
+ },
+ {
+  "path": "CRIM_Model_0050.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0050.mei",
+  "sha256": "b19080a7c9a39ee3d8bde3b65bd413720e8de9ab34ca1ba53756b1e6475bc573"
+ },
+ {
+  "path": "CRIM_Model_0051.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0051.mei",
+  "sha256": "b9a6ef32ffad1591a997d539026c3eeb0bb42be8c4cbb00a77a7c522b65b8300"
+ },
+ {
+  "path": "CRIM_Model_0052.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0052.mei",
+  "sha256": "b5cddc9e09cb8967ca105fcd6e3bfc89e1cab1f1bc53f8214160e09ca9c092f6"
+ },
+ {
+  "path": "CRIM_Model_0053.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0053.mei",
+  "sha256": "9712b07137223939f437c860d445f22db3f3b08e824237e82cb209a8f0339eb0"
+ },
+ {
+  "path": "CRIM_Model_0054.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0054.mei",
+  "sha256": "8663f7d3721e904771807e0871e56726cef6751f5b4c62c0e5563cc35e64b1fc"
+ },
+ {
+  "path": "CRIM_Model_0055.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0055.mei",
+  "sha256": "1f50693ce4af77c9f437ab2cd916c158acc1af9990bff6dc30eec75ce0ae168a"
+ },
+ {
+  "path": "CRIM_Model_0056.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0056.mei",
+  "sha256": "7d6d8928ac1d99b5068ffea7b15a97e05ce9f014cc01caadcbb70ba01e95fafe"
+ },
+ {
+  "path": "CRIM_Model_0057.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0057.mei",
+  "sha256": "3aa7551edc7a86ee997087d0b997434058118984a3ff518b7a67918b985c1141"
+ },
+ {
+  "path": "CRIM_Model_0059.mei",
+  "url": "https://crimproject.org/mei/CRIM_Model_0059.mei",
+  "sha256": "b73a21bbc1044a5f079299cedc9a40bebc199425a8857d5e9ccc3eea9783cd08"
+ }
+]

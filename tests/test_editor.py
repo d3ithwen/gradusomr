@@ -11,7 +11,6 @@ import pytest
 
 from gradusomr import editor as ed
 from gradusomr import review as rv
-from gradusomr.paths import gradus_server
 from tests.test_review import _print
 
 TRICKY = """title: x
@@ -124,16 +123,7 @@ def test_a_page_read_in_another_copy_of_the_repo_is_found_in_the_projects_clean_
     assert [(s["id"], s["page"]) for s in found] == [("1.1", 1), ("1.2", 1), ("2.1", 2)]
 
 
-def _gradus() -> None:
-    if not (gradus_server() / "app" / "music" / "text2music.py").exists():
-        pytest.skip("needs the Gradus checkout (text2music)")
-    from gradusomr.paths import use_gradus
-
-    use_gradus()
-
-
 def test_saving_keeps_the_systems_the_text_changes_as_corrections(tmp_path) -> None:
-    _gradus()
     plan = _print(tmp_path)
     text = rv.pieces_of(tmp_path, plan)[0]["text"]
     header, blocks = rv.split(text)
@@ -164,7 +154,6 @@ def test_saving_keeps_the_systems_the_text_changes_as_corrections(tmp_path) -> N
 
 
 def test_a_cut_put_right_by_hand_goes_to_every_voice_and_into_the_text_typed_in(tmp_path) -> None:
-    _gradus()
     plan = _print(tmp_path)
     text = rv.pieces_of(tmp_path, plan)[0]["text"]
     sung = (text.replace("S: b4/1 | b4 |\nB:", "S: b4/1 | b4 |\n> Amar- illi\nB:", 1)
@@ -185,7 +174,6 @@ def test_a_cut_put_right_by_hand_goes_to_every_voice_and_into_the_text_typed_in(
 
 
 def test_the_meter_changed_in_the_header_is_the_pieces_once_saved(tmp_path) -> None:
-    _gradus()
     plan = _print(tmp_path)
     plan["pieces"][0]["meter"] = "4/4"
     text = rv.pieces_of(tmp_path, plan)[0]["text"]
@@ -206,7 +194,6 @@ def test_the_meter_changed_in_the_header_is_the_pieces_once_saved(tmp_path) -> N
 
 
 def test_the_view_links_every_note_of_the_piece_to_its_engraving(tmp_path) -> None:
-    _gradus()
     pytest.importorskip("verovio")
     plan = _print(tmp_path)
     v = ed.view(tmp_path, plan, 1)
@@ -222,7 +209,6 @@ def test_the_view_links_every_note_of_the_piece_to_its_engraving(tmp_path) -> No
 
 
 def test_the_syntax_panel_reads_the_notation_from_the_gradus_checkout() -> None:
-    _gradus()
     s = ed.syntax()
     assert s["text2music"].startswith("The notation") and "MENSURATION SIGNS" in s["text2music"]
     assert "EDITORIAL accidental" in s["work"] and "f(#)4" in s["work"]

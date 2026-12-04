@@ -8,7 +8,6 @@ import pytest
 
 from gradusomr import ficta
 from gradusomr import review as rv
-from tests.test_editor import _gradus
 from tests.test_review import _block, _print
 
 TEXT = """title: x
@@ -31,7 +30,6 @@ def _note(mei: str, xid: str) -> str:
 
 
 def test_each_ficta_is_marked_above_its_note_which_stays_as_printed() -> None:
-    _gradus()
     mei = rv.mei_of(TEXT)
     assert ficta.placed(TEXT, mei) == {"v1-1-n1-c2": "f", "v1-1-n2": "s", "v1-1-n3": "n", "v1-1-n4": "f",
                                        "v1-1-n5": "s", "v1-2-n3": "f"}
@@ -51,13 +49,11 @@ def test_each_ficta_is_marked_above_its_note_which_stays_as_printed() -> None:
 
 
 def test_from_where_a_voice_is_linked_by_bar_only_its_ficta_are_not_marked() -> None:
-    _gradus()
     other = rv.mei_of(TEXT.replace("(f(#)4/4", "(g4/4"))     # S's second note is a g in this MEI
     assert ficta.placed(TEXT, other) == {"v1-1-n1-c2": "f", "v1-2-n3": "f"}
 
 
 def test_the_transcript_engraves_the_ficta_above_its_note() -> None:
-    _gradus()
     pytest.importorskip("verovio")
     svg = rv.svg(rv.mei_of(TEXT), 1, 2)
     at = [m.start() for m in re.finditer('data-class="supplied"', svg)]
@@ -69,7 +65,6 @@ def test_the_transcript_engraves_the_ficta_above_its_note() -> None:
 
 
 def test_the_build_sends_the_ficta_to_gradus(tmp_path) -> None:
-    _gradus()
     from gradusomr.collection import build
 
     plan = _print(tmp_path)

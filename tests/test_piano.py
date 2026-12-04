@@ -6,7 +6,6 @@ import random
 import pytest
 
 from gradusomr.decode import SystemRead, parse_tokens, piano_work_file
-from gradusomr.paths import gradus_server
 
 
 def piano(rh: list[str], lh: list[str], warn: list[str] | None = None) -> dict[str, str]:
@@ -107,18 +106,14 @@ def test_gold_labels_of_a_generated_score_read_back_to_its_notes() -> None:
     """The oracle round trip: what the reader should print -> work file ->
     text2music -> the same notes as the source, scored note by note."""
     pytest.importorskip("verovio")
-    if not (gradus_server() / "scripts" / "omr" / "work.py").exists():
-        pytest.skip("needs the Gradus checkout (scripts.omr.work, text2music)")
     from pathlib import Path
 
     from gradusomr import notematch
     from gradusomr.corpus.piano import piano_mei
-    from gradusomr.paths import use_gradus
     from gradusomr.render.engrave import engrave
 
-    use_gradus()
-    from app.music.text2music import compile_text
-    from scripts.omr import work as wk
+    from text2music import compile_text
+    from gradusomr.omr import work as wk
 
     mei = piano_mei(3)
     pages, _, _ = engrave(Path("piano:3"), random.Random(3), mei, max_pages=50, transpose="", piano=True)
@@ -148,13 +143,8 @@ def test_a_voice_never_sounding_is_left_out_and_clef_changes_can_be() -> None:
 
 def test_a_staff_joined_by_a_beam_is_still_found() -> None:
     np = pytest.importorskip("numpy")
-    if not (gradus_server() / "scripts" / "omr" / "layout.py").exists():
-        pytest.skip("needs the Gradus checkout (scripts.omr.layout)")
     from gradusomr.layout_fit import find_staves
-    from gradusomr.paths import use_gradus
-
-    use_gradus()
-    from scripts.omr import layout as lay
+    from gradusomr.omr import layout as lay
 
     ink = np.zeros((500, 1000), dtype=bool)
     for top in (100, 320):

@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from gradusomr import review as rv
-from gradusomr.paths import gradus_server
 
 STAFF = ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar", "n.4", "d.1", "bar"]
 SHORT = ["clef.G2", "key.0", "time.C", "n.4", "d.1", "bar", "n.4", "d.2", "bar"]     # bar 2 a half short
@@ -96,11 +95,6 @@ def test_every_build_writes_the_corrections_in_and_drops_the_reviewed_warnings(t
 
 
 def test_the_queue_flags_the_decoders_warnings_and_the_layouts_notes(tmp_path) -> None:
-    if not (gradus_server() / "scripts" / "omr" / "work.py").exists():
-        pytest.skip("needs the Gradus checkout (the structure checks)")
-    from gradusomr.paths import use_gradus
-
-    use_gradus()
     plan = _print(tmp_path)
     q = rv.queue(tmp_path, plan)
     flags = {s["id"]: [(f["kind"], f["bar"], f["voice"]) for f in s["flags"]] for s in q["pieces"][0]["systems"]}
@@ -181,11 +175,6 @@ def test_a_piece_marked_done_stays_done_while_it_reads_the_same(tmp_path) -> Non
 
 
 def test_the_queue_says_which_pieces_are_done_and_what_is_open(tmp_path) -> None:
-    if not (gradus_server() / "scripts" / "omr" / "work.py").exists():
-        pytest.skip("needs the Gradus checkout (the structure checks)")
-    from gradusomr.paths import use_gradus
-
-    use_gradus()
     plan = _print(tmp_path)
     assert rv.unreviewed(tmp_path, plan, 1) == ["1.2", "2.1"]
     rv.mark_piece(tmp_path, plan, 1, True)
@@ -193,12 +182,7 @@ def test_the_queue_says_which_pieces_are_done_and_what_is_open(tmp_path) -> None
 
 
 def test_a_correction_is_checked_and_engraved_before_it_is_kept(tmp_path) -> None:
-    if not (gradus_server() / "app" / "music" / "text2music.py").exists():
-        pytest.skip("needs the Gradus checkout (text2music)")
     pytest.importorskip("verovio")
-    from gradusomr.paths import use_gradus
-
-    use_gradus()
     plan = _print(tmp_path)
     read = _block(tmp_path, plan, "1.2")
     # a voice without its line is asked about, and kept when the reviewer says so
@@ -224,12 +208,7 @@ def test_voices_with_different_bars_are_named_and_saved_only_when_confirmed(tmp_
     assert rv.uneven("S: c4/1 | d4 |\nA: e4/1 | f4 |\nB: c3/1 |") == (
         "the voices have different bars: B 1, the others 2 -- every voice needs the bars the print "
         "shows here (count its barlines), or its later bars shift")
-    if not (gradus_server() / "app" / "music" / "text2music.py").exists():
-        pytest.skip("needs the Gradus checkout (text2music)")
     pytest.importorskip("verovio")
-    from gradusomr.paths import use_gradus
-
-    use_gradus()
     plan = _print(tmp_path)
     read = _block(tmp_path, plan, "1.2")
     # S given a third bar: it compiles, and would put S a bar out for the rest of the piece
@@ -245,12 +224,7 @@ def test_voices_with_different_bars_are_named_and_saved_only_when_confirmed(tmp_
 
 
 def test_a_bar_the_print_breaks_over_two_systems_is_counted_in_both() -> None:
-    if not (gradus_server() / "app" / "music" / "text2music.py").exists():
-        pytest.skip("needs the Gradus checkout (scripts.omr.work)")
-    from gradusomr.paths import use_gradus
-
-    use_gradus()
-    from scripts.omr import work as wk
+    from gradusomr.omr import work as wk
 
     from gradusomr import editor as ed
 

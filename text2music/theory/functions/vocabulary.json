@@ -1,0 +1,107 @@
+{
+  "statement": "The function symbols of the modern German Funktionstheorie as Diether de la Motte writes them, and how a Roman numeral read in its key becomes one. app/theory/harmonic_functions.py reads this file: a Roman numeral with no reading here carries no function label (it is never guessed). This is the reformed, monist system of the twentieth-century textbooks; Riemann's own dualist symbols are NOT this system.",
+  "dialect": {
+    "id": "de_la_motte",
+    "label": "de la Motte",
+    "citation": {
+      "work": "Diether de la Motte, Harmonielehre (Kassel: Bärenreiter; München: dtv, 1976)",
+      "edition": null,
+      "locus": null,
+      "note": "Facts only (copyright): the meaning of each symbol, no quotation. Loci to be filled in from the book."
+    }
+  },
+  "review": {
+    "status": "unverified",
+    "note": "Set from the common modern German usage. The scholar checks the symbols for the Neapolitan, the augmented sixths, the sixte ajoutée and the vi/iii readings against de la Motte before the labels are cited as his."
+  },
+  "symbols": [
+    {"id": "T", "label": "Tonika", "statement": "The tonic. Upper case: a major chord; lower case (t): a minor chord."},
+    {"id": "S", "label": "Subdominante", "statement": "The subdominant, a fifth below the tonic. Lower case (s): the minor subdominant, also in a major key."},
+    {"id": "D", "label": "Dominante", "statement": "The dominant, a fifth above the tonic. Lower case (d): the minor dominant."},
+    {"id": "p", "label": "Parallele", "statement": "The relative of a main function: a minor third below a major chord (Tp, Sp, Dp) or a minor third above a minor chord (tP, sP, dP). The case of the p gives the parallel chord's own quality."},
+    {"id": "g", "label": "Gegenklang", "statement": "The chord a third on the other side of a main function: a major third above a major chord (Tg, Sg, Dg) or a major third below a minor chord (tG, sG). The case of the g gives the chord's own quality."},
+    {"id": "stroke", "label": "verkürzt (struck-through D)", "statement": "A dominant whose root is left out: the diminished triad on the leading tone is the shortened D7, the diminished seventh chord the shortened dominant with a minor ninth."},
+    {"id": "v", "label": "kleine None (v)", "statement": "The minor ninth above the dominant's root, written v above the symbol: struck-through D with v is the diminished seventh chord."},
+    {"id": "applied", "label": "Zwischendominante ( )", "statement": "A function in parentheses belongs to the chord that FOLLOWS it, not to the key: (D7) is the dominant seventh of the next chord."},
+    {"id": "elided", "label": "ausgelassene Auflösung [ ]", "statement": "When the chord an applied function points at does not follow, its function is written in square brackets after it: (D7) [Sp]."},
+    {"id": "DD", "label": "Doppeldominante", "statement": "The dominant of the dominant, written DD rather than (D) D."},
+    {"id": "N", "label": "Neapolitaner (sN)", "statement": "The Neapolitan sixth read as the minor subdominant with a minor sixth in place of its fifth."},
+    {"id": "added", "label": "Zusatzton (number above)", "statement": "A number above the symbol is a tone added to the chord or a suspension over it, counted from the function's root: D7, D9, S6 (sixte ajoutée), D64 (the cadential six-four as a suspension over the dominant)."},
+    {"id": "bass", "label": "Basston (number below)", "statement": "A number below the symbol is the chord tone in the bass, counted from the function's root: 3 the third, 5 the fifth, 7 the seventh. No number: the root is in the bass. An altered tone carries < (raised) or > (lowered)."}
+  ],
+  "readings": {
+    "major": [
+      {"roman": "I", "function": "T"},
+      {"roman": "ii", "function": "Sp"},
+      {"roman": "II", "function": "DD", "root": "2", "note": "the major supertonic: the dominant of the dominant written as a degree (DCML's II)"},
+      {"roman": "ii7", "inversion": 1, "function": "S", "added": "6", "root": "4", "note": "ii6/5 as the subdominant with the sixte ajoutée"},
+      {"roman": "iii", "function": "Dp", "alternative": "Tg"},
+      {"roman": "i", "function": "t", "note": "the minor tonic in a major key (the variant)"},
+      {"roman": "iio", "function": "s", "added": "6", "root": "4", "note": "borrowed from the minor key: the minor subdominant with the sixth in place of its fifth"},
+      {"roman": "iiø7", "function": "s", "added": "6", "root": "4", "note": "borrowed from the minor key: the minor subdominant with the sixte ajoutée"},
+      {"roman": "IV", "function": "S"},
+      {"roman": "iv", "function": "s"},
+      {"roman": "V", "function": "D"},
+      {"roman": "v", "function": "d"},
+      {"roman": "vi", "function": "Tp", "alternative": "Sg"},
+      {"roman": "viio", "function": "D", "stroke": true, "added": "7", "root": "5"},
+      {"roman": "viio7", "function": "D", "stroke": true, "added": "v", "root": "5"},
+      {"roman": "viiø7", "function": "D", "stroke": true, "added": "9", "root": "5"},
+      {"roman": "bIII", "function": "tP"},
+      {"roman": "bVI", "function": "tG", "alternative": "sP"},
+      {"roman": "bVII", "function": "dP"},
+      {"roman": "bII", "function": "sN", "root": "4"},
+      {"roman": "It", "function": "DD", "stroke": true, "added": "7", "root": "2"},
+      {"roman": "Fr", "function": "DD", "added": "7", "root": "2"},
+      {"roman": "Ger", "function": "DD", "stroke": true, "added": "v", "root": "2"},
+      {"roman": "Cad64", "function": "D", "added": "64", "root": "5"}
+    ],
+    "minor": [
+      {"roman": "i", "function": "t"},
+      {"roman": "I", "function": "T", "note": "the major tonic in a minor key (the Picardy third)"},
+      {"roman": "ii", "function": "Sp", "note": "the minor supertonic of the melodic minor: the parallel of the major subdominant"},
+      {"roman": "iio", "function": "s", "added": "6", "root": "4", "note": "the minor subdominant with the sixth in place of its fifth"},
+      {"roman": "iiø7", "function": "s", "added": "6", "root": "4", "note": "the minor subdominant with the sixte ajoutée"},
+      {"roman": "iio7", "function": "s", "added": "6", "root": "4", "note": "the analyser's name for the supertonic seventh in minor (its vocabulary has no half-diminished symbol)"},
+      {"roman": "III", "function": "tP"},
+      {"roman": "iv", "function": "s"},
+      {"roman": "IV", "function": "S"},
+      {"roman": "v", "function": "d"},
+      {"roman": "V", "function": "D"},
+      {"roman": "VI", "function": "tG", "alternative": "sP"},
+      {"roman": "VII", "function": "dP"},
+      {"roman": "viio", "function": "D", "stroke": true, "added": "7", "root": "5"},
+      {"roman": "viio7", "function": "D", "stroke": true, "added": "v", "root": "5"},
+      {"roman": "bII", "function": "sN", "root": "4"},
+      {"roman": "It", "function": "DD", "stroke": true, "added": "7", "root": "2"},
+      {"roman": "Fr", "function": "DD", "added": "7", "root": "2"},
+      {"roman": "Ger", "function": "DD", "stroke": true, "added": "v", "root": "2"},
+      {"roman": "Cad64", "function": "D", "added": "64", "root": "5"}
+    ]
+  },
+  "applied": [
+    {"roman": "V", "function": "D"},
+    {"roman": "V7", "function": "D", "added": "7"},
+    {"roman": "V9", "function": "D", "added": "9"},
+    {"roman": "viio", "function": "D", "stroke": true, "added": "7"},
+    {"roman": "viio7", "function": "D", "stroke": true, "added": "v"},
+    {"roman": "viiø7", "function": "D", "stroke": true, "added": "9"}
+  ],
+  "context": [
+    {
+      "id": "cadential_six_four",
+      "label": "Quartsextvorhalt",
+      "statement": "A tonic six-four over the dominant's bass, followed by the dominant on the same bass, is the dominant with the sixth and fourth suspended (D with 6 4 above), not a tonic."
+    },
+    {
+      "id": "double_dominant",
+      "label": "Doppeldominante",
+      "statement": "A dominant applied to the dominant (V/V, V7/V, viio7/V) is written DD, not in parentheses: it is a function of the key."
+    },
+    {
+      "id": "applied_target",
+      "label": "Zwischendominante und Ziel",
+      "statement": "An applied function stands in parentheses; when the next chord is not the one it points at, that chord's function follows in square brackets."
+    }
+  ]
+}

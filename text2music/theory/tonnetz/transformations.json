@@ -1,0 +1,612 @@
+{
+  "version": "0.2.0",
+  "note": "The named transformations of the 24 consonant triads, in Lewin's notation (C+ = C major, c- = c minor), each written as Hook's uniform triadic transformation (`utt`, the record `utt`) and grouped by the system that names it (`systems`). A dualist one — t+ + t- = 0 mod 12, minor moved as the mirror image of major — is a word over P, L and R (`word`, in the order of application, the record `order`); any other (Lewin's DOM and MED, Kopp's mediants) has none and is one step of its own. Every name (the `id` and the `aliases`) can be typed in a word, without regard to case. app.theory.tonnetz checks every UTT, word, name and example when it loads the file. The German names are the trap: the German Parallele is the English RELATIVE (R), the German Variante the English PARALLEL (P); Riemann's Quintwechsel is P, his Terzwechsel R.",
+  "order": {
+    "label": "The order of a word",
+    "statement": "A word over P, L and R is read left to right, in the order of application: LP applied to B+ is L, then P (B+ -> d#- -> D#+). Neo-Riemannian operations are often written so, against the right-to-left habit of transformational theory; group-theoretic treatments write the product as function composition, right to left, in which the same letters would apply P first (B+ -> b- -> G+). Gradus shows every word expanded step by step, so the reading never has to be guessed.",
+    "citations": [
+      {"work": "Satyendra, \"An Informal Introduction to Some Formal Concepts from Lewin's Transformational Theory\", Journal of Music Theory 48/1 (2004), 99-141", "locus": "p. 107", "quote": "often performed from left to right", "note": "citing Cohn 1997, p. 23"},
+      {"work": "Cohn, \"Neo-Riemannian Operations, Parsimonious Trichords, and Their Tonnetz Representations\", Journal of Music Theory 41/1 (1997), 1-66", "locus": "p. 23"},
+      {"work": "Crans, Fiore & Satyendra, \"Musical Actions of Dihedral Groups\", American Mathematical Monthly 116/6 (2009), 479-495", "note": "the PLR group as a group of functions, products composed right to left"}
+    ]
+  },
+  "utt": {
+    "label": "Uniform triadic transformations",
+    "statement": "Hook's notation <s, t+, t->: the root of a major triad moves up t+ semitones, the root of a minor one t-, and the mode flips when s is -. P is <-,0,0>, L <-,4,8>, R <-,9,3>; a transposition T_n is <+,n,n>. Two applied one after the other (left to right): after a + the second adds its own moves, after a - its moves change places (a major triad has become minor). There are 288; the 24 with t+ + t- = 0 mod 12 are the dualist ones, the PLR group, every one a word over P, L and R. Gradus computes every word so; a step that is no such word (Lewin's MED, <-,9,8>) is drawn as a single step, and can be typed as <-,9,8> or as T5 for a transposition.",
+    "citations": [
+      {"work": "Hook, \"Uniform Triadic Transformations\", Journal of Music Theory 46 (2002), 57-126", "note": "not read here: read through Cook 2009 and Fiore & Noll 2016"},
+      {"work": "Cook, \"Moving Through Triadic Space: An Examination of Bryars's Seemingly Haphazard Chord Progressions\", Music Theory Online 15/1 (2009)", "locus": "para. 5, n. 3"},
+      {"work": "Fiore & Noll, \"Voicing Transformations and a Linear Representation of Uniform Triadic Transformations\", arXiv:1603.09636 (2016)", "locus": "sec. 5.2"}
+    ]
+  },
+  "systems": [
+    {"id": "neo-riemannian", "label": "Neo-Riemannian", "note": "P, L, R and the compounds Cohn names (Hyer 1995, Cohn 1998, 2012)."},
+    {"id": "lewin", "label": "Lewin", "note": "The transformations Lewin defines on Riemann's Klänge (GMIT 1987): DOM, SUBD, MED, SUBM, SLIDE and PAR, REL, LT."},
+    {"id": "riemann", "label": "Riemann's Schritte and Wechsel", "note": "Riemann's steps (the mode kept) and changes (the mode changed), dualist, as Klumpenhouwer 1994 tabulates them; the ones he marks as not explicitly Riemann's are marked so."},
+    {"id": "kopp", "label": "Kopp", "note": "Kopp's chromatic transformations (2002) that keep the mode or change it uniformly; read through Bass 2004 and Almada 2018, his chapter 7 not checked here."}
+  ],
+  "transformations": [
+    {
+      "id": "P",
+      "aliases": ["PAR"],
+      "label": "P — parallel (Variante)",
+      "german": "Variante",
+      "system": "neo-riemannian",
+      "utt": "<-,0,0>",
+      "keeps": "root and fifth",
+      "word": "P",
+      "example": {"from": "C+", "to": "c-"},
+      "statement": "The parallel keeps the root and the fifth and moves the third by a semitone: C+ <-> c-. In German the Variante (the English parallel is not the German Parallele). In the Tonnetz the flip across the fifth.",
+      "citations": [
+        {"work": "Cohn, \"Introduction to Neo-Riemannian Theory: A Survey and a Historical Perspective\", Journal of Music Theory 42/2 (1998), 167-180"},
+        {"work": "Hyer, \"Reimag(in)ing Riemann\", Journal of Music Theory 39/1 (1995), 101-138"},
+        {"work": "Lewin, Generalized Musical Intervals and Transformations (Yale University Press 1987)", "locus": "p. 178", "note": "Lewin's PAR, REL, LT; the page not checked here: read through Cohn 1998, p. 171"}
+      ]
+    },
+    {
+      "id": "L",
+      "aliases": ["LT"],
+      "label": "L — leading-tone exchange (Leittonwechsel)",
+      "german": "Leittonwechsel",
+      "system": "neo-riemannian",
+      "utt": "<-,4,8>",
+      "keeps": "the minor third (third and fifth of a major triad, root and third of a minor one)",
+      "word": "L",
+      "example": {"from": "C+", "to": "e-"},
+      "statement": "The leading-tone exchange keeps the minor third: the root of a major triad falls a semitone (C+ -> e-), the fifth of a minor triad rises one (e- -> C+). Riemann's Leittonwechsel. In the Tonnetz the flip across the minor third.",
+      "citations": [
+        {"work": "Cohn, \"Introduction to Neo-Riemannian Theory: A Survey and a Historical Perspective\", Journal of Music Theory 42/2 (1998), 167-180"},
+        {"work": "Hyer, \"Reimag(in)ing Riemann\", Journal of Music Theory 39/1 (1995), 101-138"},
+        {"work": "Lewin, Generalized Musical Intervals and Transformations (Yale University Press 1987)", "locus": "p. 178", "note": "Lewin's PAR, REL, LT; the page not checked here: read through Cohn 1998, p. 171"}
+      ]
+    },
+    {
+      "id": "R",
+      "aliases": ["REL"],
+      "label": "R — relative (Parallele)",
+      "german": "Parallele",
+      "system": "neo-riemannian",
+      "utt": "<-,9,3>",
+      "keeps": "the major third (root and third of a major triad, third and fifth of a minor one)",
+      "word": "R",
+      "example": {"from": "C+", "to": "a-"},
+      "statement": "The relative keeps the major third: the fifth of a major triad rises a whole tone (C+ -> a-), the root of a minor triad falls one (a- -> C+). The German Parallele — the naming trap: the German Parallelklang (Tp, Sp, Dp of the functions) is this, the English relative. In the Tonnetz the flip across the major third.",
+      "citations": [
+        {"work": "Cohn, \"Introduction to Neo-Riemannian Theory: A Survey and a Historical Perspective\", Journal of Music Theory 42/2 (1998), 167-180"},
+        {"work": "Hyer, \"Reimag(in)ing Riemann\", Journal of Music Theory 39/1 (1995), 101-138"},
+        {"work": "Lewin, Generalized Musical Intervals and Transformations (Yale University Press 1987)", "locus": "p. 178", "note": "Lewin's PAR, REL, LT; the page not checked here: read through Cohn 1998, p. 171"}
+      ]
+    },
+    {
+      "id": "N",
+      "label": "N — Nebenverwandt",
+      "german": "Nebenverwandt",
+      "system": "neo-riemannian",
+      "utt": "<-,5,7>",
+      "keeps": "the third of a major triad becomes the fifth: one common tone",
+      "word": "RLP",
+      "example": {"from": "C+", "to": "f-"},
+      "statement": "The Nebenverwandt relation joins a major triad to the minor triad on its subdominant (C+ -> f-) and back: R, then L, then P. One tone in common, the other two moving by semitone.",
+      "citations": [
+        {"work": "Cohn, \"Introduction to Neo-Riemannian Theory: A Survey and a Historical Perspective\", Journal of Music Theory 42/2 (1998), 167-180"},
+        {"work": "Cohn, Audacious Euphony: Chromatic Harmony and the Triad's Second Nature (Oxford University Press 2012)"}
+      ]
+    },
+    {
+      "id": "S",
+      "aliases": ["SLIDE"],
+      "label": "S — Slide",
+      "german": "",
+      "system": "neo-riemannian",
+      "utt": "<-,1,11>",
+      "keeps": "the third",
+      "word": "LPR",
+      "example": {"from": "C+", "to": "c#-"},
+      "statement": "The Slide keeps the third and moves root and fifth by a semitone together: C+ -> c#-, e- -> Eb+. L, then P, then R. Lewin's SLIDE.",
+      "citations": [
+        {"work": "Lewin, Generalized Musical Intervals and Transformations (Yale University Press 1987)"},
+        {"work": "Cohn, Audacious Euphony: Chromatic Harmony and the Triad's Second Nature (Oxford University Press 2012)"},
+        {"work": "Lehman, \"Schubert's SLIDEs: Tonal (Non-)Integration of a Paradoxical Transformation\", Music Theory and Analysis 1 (2014)", "locus": "p. 63, nn. 7, 9", "note": "Lewin's SLIDE, GMIT p. 178; Hook's <-,1,11>, Table 2, p. 71"}
+      ]
+    },
+    {
+      "id": "H",
+      "label": "H — hexatonic pole",
+      "german": "",
+      "system": "neo-riemannian",
+      "utt": "<-,8,4>",
+      "keeps": "nothing: every tone moves by a semitone",
+      "word": "LPL",
+      "example": {"from": "C+", "to": "ab-"},
+      "statement": "The hexatonic pole joins the two triads of a hexatonic system that share no tone, every voice moving by a semitone: C+ -> ab-. L, then P, then L (the same as P, L, P).",
+      "citations": [
+        {"work": "Cohn, Audacious Euphony: Chromatic Harmony and the Triad's Second Nature (Oxford University Press 2012)"}
+      ]
+    },
+    {
+      "id": "DOM",
+      "label": "DOM — Lewin's dominant transformation, to the triad it is the dominant of",
+      "german": "",
+      "system": "lewin",
+      "utt": "<+,5,5>",
+      "example": {"from": "C+", "to": "F+"},
+      "statement": "Lewin's DOM takes a triad to the triad it is the dominant of: C+ -> F+, c- -> f- (the transposition T5). The name says what the input is to the output, so DOM of C+ is F+, not G+ — the reading the everyday sense of the word suggests. Not dualist: it moves a minor triad the way it moves a major one, not as its mirror image, so no word over P, L and R does what it does; Gradus draws it as one step.",
+      "citations": [
+        {"work": "Lewin, Generalized Musical Intervals and Transformations (Yale University Press 1987)", "locus": "pp. 175-178", "note": "the page not checked here: read through Cohn 1998, pp. 170-171"},
+        {"work": "Cohn, \"Introduction to Neo-Riemannian Theory: A Survey and a Historical Perspective\", Journal of Music Theory 42/2 (1998), 167-180", "locus": "p. 171"}
+      ]
+    },
+    {
+      "id": "SUBD",
+      "label": "SUBD — Lewin's subdominant transformation, to the triad it is the subdominant of",
+      "german": "",
+      "system": "lewin",
+      "utt": "<+,7,7>",
+      "example": {"from": "C+", "to": "G+"},
+      "statement": "The inverse of DOM: a triad to the triad it is the subdominant of, C+ -> G+, c- -> g- (T7). The direction is inferred from DOM's here. Not dualist: it moves a minor triad the way it moves a major one, not as its mirror image, so no word over P, L and R does what it does; Gradus draws it as one step.",
+      "citations": [
+        {"work": "Lewin, Generalized Musical Intervals and Transformations (Yale University Press 1987)", "locus": "pp. 175-178", "note": "the page not checked here: read through Cohn 1998, pp. 170-171"},
+        {"work": "Cohn, \"Introduction to Neo-Riemannian Theory: A Survey and a Historical Perspective\", Journal of Music Theory 42/2 (1998), 167-180", "locus": "p. 171"}
+      ]
+    },
+    {
+      "id": "MED",
+      "label": "MED — Lewin's mediant transformation, to the triad it is the mediant of",
+      "german": "",
+      "system": "lewin",
+      "utt": "<-,9,8>",
+      "example": {"from": "C+", "to": "a-"},
+      "statement": "Lewin's MED takes a triad to the triad it is the mediant of: C+ -> a- (C major is III of A minor), c- -> Ab+ (c minor is iii of A-flat major). It acts as R on a major triad and as L on a minor one. MED twice is DOM; MED alone reaches all 24 triads. Not dualist: it moves a minor triad the way it moves a major one, not as its mirror image, so no word over P, L and R does what it does; Gradus draws it as one step.",
+      "citations": [
+        {"work": "Lewin, Generalized Musical Intervals and Transformations (Yale University Press 1987)", "locus": "p. 176", "note": "quoted in Cohn 1998, pp. 170-171; the page not checked here"},
+        {"work": "Cohn, \"Introduction to Neo-Riemannian Theory: A Survey and a Historical Perspective\", Journal of Music Theory 42/2 (1998), 167-180", "locus": "pp. 170-171"}
+      ]
+    },
+    {
+      "id": "SUBM",
+      "label": "SUBM — Lewin's submediant transformation, to the triad it is the submediant of",
+      "german": "",
+      "system": "lewin",
+      "utt": "<-,4,3>",
+      "example": {"from": "C+", "to": "e-"},
+      "statement": "The inverse of MED: a triad to the triad it is the submediant of, C+ -> e- (C major is VI of E minor), c- -> Eb+. L on a major triad, R on a minor one. Not dualist: it moves a minor triad the way it moves a major one, not as its mirror image, so no word over P, L and R does what it does; Gradus draws it as one step.",
+      "citations": [
+        {"work": "Lewin, Generalized Musical Intervals and Transformations (Yale University Press 1987)", "locus": "pp. 175-178", "note": "the page not checked here: read through Cohn 1998, pp. 170-171"},
+        {"work": "Lehman, \"Schubert's SLIDEs: Tonal (Non-)Integration of a Paradoxical Transformation\", Music Theory and Analysis 1 (2014)", "locus": "p. 70, n. 23"}
+      ]
+    },
+    {
+      "id": "Quintschritt",
+      "label": "Quintschritt — fifth step",
+      "german": "Quintschritt",
+      "system": "riemann",
+      "utt": "<+,7,5>",
+      "word": "LR",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "G+"},
+      "statement": "Riemann's Quintschritt (fifth step), the mode kept, C+ -> G+, c- -> f-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: L, then R.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenquintschritt",
+      "label": "Gegenquintschritt — contrary fifth step",
+      "german": "Gegenquintschritt",
+      "system": "riemann",
+      "utt": "<+,5,7>",
+      "word": "RL",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "F+"},
+      "statement": "Riemann's Gegenquintschritt (contrary fifth step), the mode kept, C+ -> F+, c- -> g-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: R, then L.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Terzschritt",
+      "label": "Terzschritt — third step",
+      "german": "Terzschritt",
+      "system": "riemann",
+      "utt": "<+,4,8>",
+      "word": "LP",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "E+"},
+      "statement": "Riemann's Terzschritt (third step), the mode kept, C+ -> E+, c- -> ab-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: L, then P.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenterzschritt",
+      "label": "Gegenterzschritt — contrary third step",
+      "german": "Gegenterzschritt",
+      "system": "riemann",
+      "utt": "<+,8,4>",
+      "word": "PL",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "Ab+"},
+      "statement": "Riemann's Gegenterzschritt (contrary third step), the mode kept, C+ -> Ab+, c- -> e-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: P, then L. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Kleinterzschritt",
+      "label": "Kleinterzschritt — minor-third step",
+      "german": "Kleinterzschritt",
+      "system": "riemann",
+      "utt": "<+,9,3>",
+      "word": "RP",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "A+"},
+      "statement": "Riemann's Kleinterzschritt (minor-third step), the mode kept, C+ -> A+, c- -> eb-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: R, then P.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenkleinterzschritt",
+      "label": "Gegenkleinterzschritt — contrary minor-third step",
+      "german": "Gegenkleinterzschritt",
+      "system": "riemann",
+      "utt": "<+,3,9>",
+      "word": "PR",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "Eb+"},
+      "statement": "Riemann's Gegenkleinterzschritt (contrary minor-third step), the mode kept, C+ -> Eb+, c- -> a-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: P, then R. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Leittonschritt",
+      "label": "Leittonschritt — leading-tone step",
+      "german": "Leittonschritt",
+      "system": "riemann",
+      "utt": "<+,11,1>",
+      "word": "LRLP",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "B+"},
+      "statement": "Riemann's Leittonschritt (leading-tone step), the mode kept, C+ -> B+, c- -> c#-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: L, then R, then L, then P. PLPR acts the same.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenleittonschritt",
+      "label": "Gegenleittonschritt — contrary leading-tone step",
+      "german": "Gegenleittonschritt",
+      "system": "riemann",
+      "utt": "<+,1,11>",
+      "word": "RLPL",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "Db+"},
+      "statement": "Riemann's Gegenleittonschritt (contrary leading-tone step), the mode kept, C+ -> Db+, c- -> b-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: R, then L, then P, then L. PLRL acts the same. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Ganztonschritt",
+      "label": "Ganztonschritt — whole-tone step",
+      "german": "Ganztonschritt",
+      "system": "riemann",
+      "utt": "<+,2,10>",
+      "word": "LRLR",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "D+"},
+      "statement": "Riemann's Ganztonschritt (whole-tone step), the mode kept, C+ -> D+, c- -> bb-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: L, then R, then L, then R.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenganztonschritt",
+      "label": "Gegenganztonschritt — contrary whole-tone step",
+      "german": "Gegenganztonschritt",
+      "system": "riemann",
+      "utt": "<+,10,2>",
+      "word": "RLRL",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "Bb+"},
+      "statement": "Riemann's Gegenganztonschritt (contrary whole-tone step), the mode kept, C+ -> Bb+, c- -> d-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: R, then L, then R, then L. PRLR acts the same. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Tritonusschritt",
+      "label": "Tritonusschritt — tritone step",
+      "german": "Tritonusschritt",
+      "system": "riemann",
+      "utt": "<+,6,6>",
+      "word": "PRPR",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "F#+"},
+      "statement": "Riemann's Tritonusschritt (tritone step), the mode kept, C+ -> F#+, c- -> f#-: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: P, then R, then P, then R. The transposition by a tritone, the one step that is its own inverse. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 15-22, Appendix I"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Seitenwechsel",
+      "label": "Seitenwechsel — side change",
+      "german": "Seitenwechsel",
+      "system": "riemann",
+      "utt": "<-,5,7>",
+      "word": "RLP",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "f-"},
+      "statement": "Riemann's Seitenwechsel (side change), the mode changed, C+ -> f-, c- -> G+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: R, then L, then P. The neo-Riemannian N; PLR acts the same.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Quintwechsel",
+      "label": "Quintwechsel — fifth change",
+      "german": "Quintwechsel",
+      "system": "riemann",
+      "utt": "<-,0,0>",
+      "word": "P",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "c-"},
+      "statement": "Riemann's Quintwechsel (fifth change), the mode changed, C+ -> c-, c- -> C+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: P. The neo-Riemannian P: the two triads share the fifth C-G.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Terzwechsel",
+      "label": "Terzwechsel — third change",
+      "german": "Terzwechsel",
+      "system": "riemann",
+      "utt": "<-,9,3>",
+      "word": "R",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "a-"},
+      "statement": "Riemann's Terzwechsel (third change), the mode changed, C+ -> a-, c- -> Eb+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: R. The neo-Riemannian R: they share the major third.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Leittonwechsel",
+      "label": "Leittonwechsel — leading-tone change",
+      "german": "Leittonwechsel",
+      "system": "riemann",
+      "utt": "<-,4,8>",
+      "word": "L",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "e-"},
+      "statement": "Riemann's Leittonwechsel (leading-tone change), the mode changed, C+ -> e-, c- -> Ab+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: L. The neo-Riemannian L.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Ganztonwechsel",
+      "label": "Ganztonwechsel — whole-tone change",
+      "german": "Ganztonwechsel",
+      "system": "riemann",
+      "utt": "<-,7,5>",
+      "word": "PRL",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "g-"},
+      "statement": "Riemann's Ganztonwechsel (whole-tone change), the mode changed, C+ -> g-, c- -> F+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: P, then R, then L. LRP acts the same.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Tritonuswechsel",
+      "label": "Tritonuswechsel — tritone change",
+      "german": "Tritonuswechsel",
+      "system": "riemann",
+      "utt": "<-,11,1>",
+      "word": "LRL",
+      "riemann_defined": true,
+      "example": {"from": "C+", "to": "b-"},
+      "statement": "Riemann's Tritonuswechsel (tritone change), the mode changed, C+ -> b-, c- -> C#+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: L, then R, then L.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenterzwechsel",
+      "label": "Gegenterzwechsel — contrary third change",
+      "german": "Gegenterzwechsel",
+      "system": "riemann",
+      "utt": "<-,1,11>",
+      "word": "LPR",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "c#-"},
+      "statement": "Riemann's Gegenterzwechsel (contrary third change), the mode changed, C+ -> c#-, c- -> B+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: L, then P, then R. Lewin's SLIDE, the neo-Riemannian S. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenkleinterzwechsel",
+      "label": "Gegenkleinterzwechsel — contrary minor-third change",
+      "german": "Gegenkleinterzwechsel",
+      "system": "riemann",
+      "utt": "<-,8,4>",
+      "word": "LPL",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "ab-"},
+      "statement": "Riemann's Gegenkleinterzwechsel (contrary minor-third change), the mode changed, C+ -> ab-, c- -> E+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: L, then P, then L. The hexatonic pole H; PLP acts the same. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Kleinterzwechsel",
+      "label": "Kleinterzwechsel — minor-third change",
+      "german": "Kleinterzwechsel",
+      "system": "riemann",
+      "utt": "<-,2,10>",
+      "word": "RLR",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "d-"},
+      "statement": "Riemann's Kleinterzwechsel (minor-third change), the mode changed, C+ -> d-, c- -> Bb+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: R, then L, then R. Klumpenhouwer's table prints its label as -KW, a misprint. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenleittonwechsel",
+      "label": "Gegenleittonwechsel — contrary leading-tone change",
+      "german": "Gegenleittonwechsel",
+      "system": "riemann",
+      "utt": "<-,6,6>",
+      "word": "RPR",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "f#-"},
+      "statement": "Riemann's Gegenleittonwechsel (contrary leading-tone change), the mode changed, C+ -> f#-, c- -> F#+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: R, then P, then R. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenganztonwechsel",
+      "label": "Gegenganztonwechsel — contrary whole-tone change",
+      "german": "Gegenganztonwechsel",
+      "system": "riemann",
+      "utt": "<-,3,9>",
+      "word": "PRP",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "eb-"},
+      "statement": "Riemann's Gegenganztonwechsel (contrary whole-tone change), the mode changed, C+ -> eb-, c- -> A+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: P, then R, then P. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "Gegenquintwechsel",
+      "label": "Gegenquintwechsel — contrary fifth change",
+      "german": "Gegenquintwechsel",
+      "system": "riemann",
+      "utt": "<-,10,2>",
+      "word": "PLRLR",
+      "riemann_defined": false,
+      "example": {"from": "C+", "to": "bb-"},
+      "statement": "Riemann's Gegenquintwechsel (contrary fifth change), the mode changed, C+ -> bb-, c- -> D+: the minor triad, Riemann's under-klang, moves as the mirror image of the major one. In P, L and R: P, then L, then R, then L, then R. Klumpenhouwer marks it as not explicitly defined by Riemann; it completes his table.",
+      "citations": [
+        {"work": "Klumpenhouwer, \"Some Remarks on the Use of Riemann Transformations\", Music Theory Online 0/9 (1994)", "locus": "para. 26-29, Appendix II"},
+        {"work": "Riemann, Skizze einer neuen Methode der Harmonielehre (Leipzig: Breitkopf & Härtel 1880)", "note": "not read here: the names and their table are Klumpenhouwer's reading"}
+      ]
+    },
+    {
+      "id": "M4",
+      "label": "M4 — upper sharp mediant (Kopp's M)",
+      "german": "",
+      "system": "kopp",
+      "utt": "<+,4,4>",
+      "example": {"from": "C+", "to": "E+"},
+      "statement": "Kopp's chromatic mediant a major third up, the mode kept: C+ -> E+ (the upper sharp mediant), c- -> e- (T4). Kopp writes the direction with a sign; which sign is which is not checked here, so Gradus names it by the semitones the root moves. Not dualist: no word over P, L and R.",
+      "citations": [
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "pp. 12-14, Table 1.2", "note": "the mediants' names"},
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "ch. 7", "note": "not read here: read through Bass 2004 and Almada 2018"},
+        {"work": "Bass, \"Review of David Kopp, Chromatic Transformations in Nineteenth-Century Music\", Music Theory Online 10/1 (2004)", "locus": "para. 5-6"},
+        {"work": "Almada, \"Vector Representation of Triadic Transformations\", Per Musi (2018), 1-12", "locus": "Fig. 1, p. 3"}
+      ]
+    },
+    {
+      "id": "M8",
+      "label": "M8 — lower flat mediant (Kopp's M)",
+      "german": "",
+      "system": "kopp",
+      "utt": "<+,8,8>",
+      "example": {"from": "C+", "to": "Ab+"},
+      "statement": "Kopp's chromatic mediant a major third down, the mode kept: C+ -> Ab+ (the lower flat mediant), c- -> ab- (T8). Kopp writes the direction with a sign; which sign is which is not checked here, so Gradus names it by the semitones the root moves. Not dualist: no word over P, L and R.",
+      "citations": [
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "pp. 12-14, Table 1.2", "note": "the mediants' names"},
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "ch. 7", "note": "not read here: read through Bass 2004 and Almada 2018"},
+        {"work": "Bass, \"Review of David Kopp, Chromatic Transformations in Nineteenth-Century Music\", Music Theory Online 10/1 (2004)", "locus": "para. 5-6"},
+        {"work": "Almada, \"Vector Representation of Triadic Transformations\", Per Musi (2018), 1-12", "locus": "Fig. 1, p. 3"}
+      ]
+    },
+    {
+      "id": "M3",
+      "label": "M3 — upper flat mediant (Kopp's m)",
+      "german": "",
+      "system": "kopp",
+      "utt": "<+,3,3>",
+      "example": {"from": "C+", "to": "Eb+"},
+      "statement": "Kopp's chromatic mediant a minor third up, the mode kept: C+ -> Eb+ (the upper flat mediant), c- -> eb- (T3). Kopp writes the direction with a sign; which sign is which is not checked here, so Gradus names it by the semitones the root moves. Not dualist: no word over P, L and R.",
+      "citations": [
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "pp. 12-14, Table 1.2", "note": "the mediants' names"},
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "ch. 7", "note": "not read here: read through Bass 2004 and Almada 2018"},
+        {"work": "Bass, \"Review of David Kopp, Chromatic Transformations in Nineteenth-Century Music\", Music Theory Online 10/1 (2004)", "locus": "para. 5-6"},
+        {"work": "Almada, \"Vector Representation of Triadic Transformations\", Per Musi (2018), 1-12", "locus": "Fig. 1, p. 3"}
+      ]
+    },
+    {
+      "id": "M9",
+      "label": "M9 — lower sharp mediant (Kopp's m)",
+      "german": "",
+      "system": "kopp",
+      "utt": "<+,9,9>",
+      "example": {"from": "C+", "to": "A+"},
+      "statement": "Kopp's chromatic mediant a minor third down, the mode kept: C+ -> A+ (the lower sharp mediant), c- -> a- (T9). Kopp writes the direction with a sign; which sign is which is not checked here, so Gradus names it by the semitones the root moves. Not dualist: no word over P, L and R.",
+      "citations": [
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "pp. 12-14, Table 1.2", "note": "the mediants' names"},
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "ch. 7", "note": "not read here: read through Bass 2004 and Almada 2018"},
+        {"work": "Bass, \"Review of David Kopp, Chromatic Transformations in Nineteenth-Century Music\", Music Theory Online 10/1 (2004)", "locus": "para. 5-6"},
+        {"work": "Almada, \"Vector Representation of Triadic Transformations\", Per Musi (2018), 1-12", "locus": "Fig. 1, p. 3"}
+      ]
+    },
+    {
+      "id": "F7",
+      "label": "F7 — fifth change up (Kopp's F)",
+      "german": "",
+      "system": "kopp",
+      "utt": "<-,7,7>",
+      "example": {"from": "C+", "to": "g-"},
+      "statement": "Kopp's fifth change, the root up a fifth and the mode changed: C+ -> g-, c- -> G+. Its inverse is F5; neither undoes itself. Kopp writes the direction with a sign; which sign is which is not checked here, so Gradus names it by the semitones the root moves. Not dualist: no word over P, L and R.",
+      "citations": [
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "ch. 7", "note": "not read here: read through Bass 2004 and Almada 2018"},
+        {"work": "Bass, \"Review of David Kopp, Chromatic Transformations in Nineteenth-Century Music\", Music Theory Online 10/1 (2004)", "locus": "para. 5-6"},
+        {"work": "Almada, \"Vector Representation of Triadic Transformations\", Per Musi (2018), 1-12", "locus": "Fig. 1, p. 3"}
+      ]
+    },
+    {
+      "id": "F5",
+      "label": "F5 — fifth change down (Kopp's F)",
+      "german": "",
+      "system": "kopp",
+      "utt": "<-,5,5>",
+      "example": {"from": "C+", "to": "f-"},
+      "statement": "Kopp's fifth change, the root down a fifth and the mode changed: C+ -> f-, c- -> F+. Its inverse is F7. On a major triad it does what N does; on a minor one N goes to G+. Kopp writes the direction with a sign; which sign is which is not checked here, so Gradus names it by the semitones the root moves. Not dualist: no word over P, L and R.",
+      "citations": [
+        {"work": "Kopp, Chromatic Transformations in Nineteenth-Century Music (Cambridge University Press 2002)", "locus": "ch. 7", "note": "not read here: read through Bass 2004 and Almada 2018"},
+        {"work": "Bass, \"Review of David Kopp, Chromatic Transformations in Nineteenth-Century Music\", Music Theory Online 10/1 (2004)", "locus": "para. 5-6"},
+        {"work": "Almada, \"Vector Representation of Triadic Transformations\", Per Musi (2018), 1-12", "locus": "Fig. 1, p. 3"}
+      ]
+    }
+  ]
+}

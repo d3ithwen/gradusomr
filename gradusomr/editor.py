@@ -332,7 +332,7 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
     comes back with its `error` (a parse error names the work file's line)
     and without MEI or engraving; one with another number of systems than the
     print raises ValueError."""
-    from scripts.omr import work as wk  # noqa: PLC0415
+    from gradusomr.omr import work as wk  # noqa: PLC0415
 
     piece = _piece(out, plan, n)
     p, ids = piece["p"], piece["ids"]
@@ -522,8 +522,8 @@ def syntax() -> dict[str, str]:
     """The notation as the Gradus checkout documents it, for the editor's and
     the review's syntax panel: text2music's own ("The notation" on) and the
     work file's additions (its blocks, the ficta)."""
-    from app.music import text2music  # noqa: PLC0415
-    from scripts.omr import work as wk  # noqa: PLC0415
+    import text2music  # noqa: PLC0415
+    from gradusomr.omr import work as wk  # noqa: PLC0415
 
     doc = text2music.__doc__ or ""
     at = doc.find("The notation")

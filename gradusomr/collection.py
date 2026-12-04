@@ -61,7 +61,7 @@ import numpy as np
 
 from gradusomr.decode import DEFAULT_VOICES, SystemRead, bar_count, parse_tokens, work_file
 from gradusomr.layout_fit import empty_slots, join_fragments, lines_at, pattern, systems_of, trimmed
-from gradusomr.paths import runs_dir, use_gradus
+from gradusomr.paths import runs_dir
 
 MAX_VOICES = 8          # text2music's voice staves (`staves: voices`)
 SECTION_INDENT = 3.0    # spaces: a system starting this far right of the others is indented
@@ -1388,8 +1388,7 @@ def _slug(text: str) -> str:
 
 
 def plan_main(a: argparse.Namespace) -> int:
-    use_gradus()
-    from scripts.omr import layout as lay  # noqa: PLC0415
+    from gradusomr.omr import layout as lay  # noqa: PLC0415
 
     import shutil  # noqa: PLC0415
 
@@ -1465,8 +1464,7 @@ def auto_clean(lay: Any, pdf: Path, pages: list[int], log: list[str]) -> bool:
 def views_main(a: argparse.Namespace) -> int:
     """Page views and system boxes for a plan made before they were stored:
     the systems are found again (no reading) and must be the plan's."""
-    use_gradus()
-    from scripts.omr import layout as lay  # noqa: PLC0415
+    from gradusomr.omr import layout as lay  # noqa: PLC0415
 
     out: Path = a.dir
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
@@ -1651,10 +1649,9 @@ def build(out: Path, epoch: str = "Renaissance", license: str = LICENSE, visibil
     stems, named = import_names(out, plan, {p["n"] for p in plan["pieces"] if p["include"] and p["n"] in finished})
     if named:        # before collection.json, so the build is not older than its plan
         (out / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
-    use_gradus()
     from gradusomr.evaluate import tolerate_tuplet_rests  # noqa: PLC0415
-    from scripts.omr import compare as cmp  # noqa: PLC0415
-    from scripts.omr import work as wk  # noqa: PLC0415
+    from gradusomr.omr import compare as cmp  # noqa: PLC0415
+    from gradusomr.omr import work as wk  # noqa: PLC0415
 
     tolerate_tuplet_rests()
     run = _new_build(out)

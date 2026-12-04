@@ -46,7 +46,7 @@ import torch
 from gradusomr import layout_fit, notematch
 from gradusomr.decode import Event, SystemRead, figure_places, parse_tokens, work_file
 from gradusomr.infer import PIANO_READ_WIDTH, READ_WIDTH, load_model, piano_text, transcribe
-from gradusomr.paths import corpus_dir, use_gradus
+from gradusomr.paths import corpus_dir
 from gradusomr.render.engrave import engrave, load_mei
 
 TOTAL_RE = re.compile(r"TOTAL: reference (\d+) notes; exact (\d+)")
@@ -158,10 +158,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--piano", action="store_true", help="piano scores: grand staves, scored note by note")
     a = ap.parse_args(argv)
 
-    use_gradus()
-    from scripts.omr import compare as cmp  # noqa: PLC0415
-    from scripts.omr import layout as lay  # noqa: PLC0415
-    from scripts.omr import work as wk  # noqa: PLC0415
+    from gradusomr.omr import compare as cmp  # noqa: PLC0415
+    from gradusomr.omr import layout as lay  # noqa: PLC0415
+    from gradusomr.omr import work as wk  # noqa: PLC0415
 
     tolerate_tuplet_rests()
     device = torch.device(a.device)

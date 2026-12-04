@@ -35,7 +35,7 @@ import torch
 from gradusomr.data.dataset import ABOVE, MAX_WIDTH, SPACE, below_for, collate, cut
 from gradusomr.decode import SystemRead, piano_work_file, work_file
 from gradusomr.model.lector import Lector, LectorConfig
-from gradusomr.paths import runs_dir, use_gradus
+from gradusomr.paths import runs_dir
 from gradusomr.vocab import Vocab
 
 READ_WIDTH = 1500          # px of normalized window the reader is given at most
@@ -53,6 +53,8 @@ class Job:
 
 
 def load_model(ckpt: Path, device: torch.device) -> tuple[Lector, Vocab]:
+    if not Path(ckpt).exists():
+        raise SystemExit(f"no reader at {ckpt}: `python -m gradusomr.model.fetch` downloads lector-v5 there")
     ck = torch.load(ckpt, map_location=device, weights_only=False)
     vocab = Vocab(ck["vocab"])
     model = Lector(LectorConfig(**ck["config"]), len(ck["ctc_ids"])).to(device)
@@ -142,9 +144,8 @@ def piano_text(blocks: list[SystemRead], title: str, warn: list[str]) -> str:
     drawn: such a file is written again without clef changes."""
     text = piano_work_file(blocks, title, warn)
     try:
-        use_gradus()
-        from app.music.text2music import Text2MusicError, compile_text  # noqa: PLC0415
-        from scripts.omr import work as wk  # noqa: PLC0415
+        from text2music import Text2MusicError, compile_text  # noqa: PLC0415
+        from gradusomr.omr import work as wk  # noqa: PLC0415
     except (ImportError, OSError):
         return text
     try:
@@ -243,8 +244,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.piano and a.staves is None:
         a.staves = 2
 
-    use_gradus()
-    from scripts.omr import layout as lay  # noqa: PLC0415 - Gradus's own layout detection
+    from gradusomr.omr import layout as lay  # noqa: PLC0415 - Gradus's own layout detection
 
     a.out.mkdir(parents=True, exist_ok=True)
     log: list[str] = []

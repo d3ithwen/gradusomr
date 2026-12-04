@@ -1,0 +1,27 @@
+{
+  "id": "jrp",
+  "name": "Josquin Research Project",
+  "epoch": "Renaissance",
+  "attribution": "The Josquin Research Project, https://josquin.stanford.edu",
+  "source": {
+    "type": "github",
+    "repo": "josquin-research-project/jrp-scores",
+    "ref": "1058443b31b0404da08e928033581d30772def31",
+    "include": ["*/*.krn"],
+    "exclude": [
+      "Agr/Agr3028-Jay_beau_heur.krn",
+      "Jos/Jos9923-Verbum_bonum.krn"
+    ]
+  },
+  "rights": {
+    "source_type": "MODERN_EDITION",
+    "license": "CC BY-NC 4.0 (Josquin Research Project, jrp-scores; music: public domain)"
+  },
+  "collection": {
+    "name": "Josquin Research Project",
+    "kind": "DATASET",
+    "description": "The Josquin Research Project's digital scores: masses, motets and songs of the Franco-Flemish composers, ca. 1420–1540 — Josquin, La Rue, Okeghem, Martini, Weerbeke, Busnoys, Obrecht, Du Fay and others. Editorial accidentals as the JRP realizes them; mass movements nested under their masses."
+  },
+  "title": { "extractor": "filename_slug" },
+  "adapter": "app.datasets.adapters.jrp"
+}

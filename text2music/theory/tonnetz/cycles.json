@@ -1,0 +1,46 @@
+{
+  "version": "0.1.0",
+  "note": "The cycles two alternating transformations walk through the 24 triads. Each record names a start triad, the word repeated and how often until the start returns; app.theory.tonnetz walks it when it loads the file and checks that the cycle closes and visits `length` triads. Written in the order of application (tonnetz/transformations.json, `order`).",
+  "cycles": [
+    {
+      "id": "hexatonic",
+      "label": "Hexatonic cycle (PL)",
+      "start": "C+",
+      "word": "PL",
+      "period": 3,
+      "length": 6,
+      "statement": "P and L in alternation walk six triads and return: C+ c- Ab+ ab- E+ e- C+. The six share the hexatonic collection C Eb E G Ab B; the 24 triads fall into four such systems, one around each augmented triad (Weitzmann's regions). Every step keeps two tones and moves one by a semitone.",
+      "citations": [
+        {"work": "Weitzmann, Der übermässige Dreiklang (Berlin 1853)"},
+        {"work": "Cohn, \"Weitzmann's Regions, My Cycles, and Douthett's Dancing Cubes\", Music Theory Spectrum 22/1 (2000), 89-103"},
+        {"work": "Cohn, Audacious Euphony: Chromatic Harmony and the Triad's Second Nature (Oxford University Press 2012)"}
+      ]
+    },
+    {
+      "id": "octatonic",
+      "label": "Octatonic cycle (PR)",
+      "start": "C+",
+      "word": "PR",
+      "period": 4,
+      "length": 8,
+      "statement": "P and R in alternation walk eight triads and return: C+ c- Eb+ eb- Gb+ gb- A+ a- C+, the triads of one octatonic collection; the 24 triads fall into three such systems. The minor-third relations of the nineteenth century move along it.",
+      "citations": [
+        {"work": "Douthett & Steinbach, \"Parsimonious Graphs: A Study in Parsimony, Contextual Transformations, and Modes of Limited Transposition\", Journal of Music Theory 42/2 (1998), 241-263"},
+        {"work": "Cohn, Audacious Euphony: Chromatic Harmony and the Triad's Second Nature (Oxford University Press 2012)"}
+      ]
+    },
+    {
+      "id": "lr_chain",
+      "label": "LR chain",
+      "start": "C+",
+      "word": "LR",
+      "period": 12,
+      "length": 24,
+      "statement": "L and R in alternation walk all 24 triads before returning: C+ e- G+ b- D+ …, a chain of rising thirds that is also a chain of fifths, two steps to the fifth. Read the other way, R then L, it falls by thirds (C+ a- F+ d- Bb+ …), the sequence of the second movement of Beethoven's Ninth Symphony.",
+      "citations": [
+        {"work": "Cohn, \"Neo-Riemannian Operations, Parsimonious Trichords, and Their Tonnetz Representations\", Journal of Music Theory 41/1 (1997), 1-66"},
+        {"work": "Crans, Fiore & Satyendra, \"Musical Actions of Dihedral Groups\", American Mathematical Monthly 116/6 (2009), 479-495", "note": "Beethoven's Ninth Symphony as a regular path on the torus"}
+      ]
+    }
+  ]
+}

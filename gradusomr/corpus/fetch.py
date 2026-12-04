@@ -1,9 +1,9 @@
 """Fetch the Gradus corpora as their sources publish them.
 
 Gradus ingests its Renaissance corpora from pinned public sources, declared
-in `server/datasets/*.json`. This reads the SAME manifests (so the training
-data is the music Gradus holds) and stores the raw files under
-`<data>/corpus/<id>/`:
+in its `server/datasets/*.json`. This reads the same manifests, copied into
+`manifests/` (tools/vendor_gradus.py), so the training data is the music
+Gradus holds, and stores the raw files under `<data>/corpus/<id>/`:
 
 - jrp        Josquin Research Project, **kern, GitHub at the pinned ref
 - crim       CRIM, MEI from crimproject.org, sha256-pinned file list
@@ -11,7 +11,9 @@ data is the music Gradus holds) and stores the raw files under
              it holds Marenzio's *Mentre l'aura spiro*, the omr skill's blind test
 - palestrina the music21 corpus (John Miller / Bret Aarden), **kern, local
 - mozart     the Annotated Mozart Sonatas (DCML), MusicXML as Gradus keeps them
-             (`server/datasets/files/mozart_dcml`): the piano corpus. Five
+             (`server/datasets/files/mozart_dcml` of a Gradus checkout, GRADUS_SERVER,
+             or any folder of the movements as K279-1.mxl …, `--mozart DIR`):
+             the piano corpus. Five
              movements are held out as `mozart_test` (MOZART_TEST), the piano
              reader's end-to-end test
 
@@ -35,11 +37,13 @@ from pathlib import Path
 
 from gradusomr.paths import corpus_dir, gradus_server
 
+MANIFESTS = Path(__file__).resolve().parent / "manifests"
+
 UA = "gradusomr-corpus-fetch/0.1 (research; Gradus OMR training)"
 
 
 def _manifest(name: str) -> dict:
-    path = gradus_server() / "datasets" / f"{name}.json"
+    path = MANIFESTS / f"{name}.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -91,7 +95,7 @@ def fetch_seils(out: Path) -> int:
 
 
 def fetch_crim(out: Path) -> int:
-    files = json.loads((gradus_server() / "datasets" / "crim" / "files.json").read_text(encoding="utf-8"))
+    files = json.loads((MANIFESTS / "crim" / "files.json").read_text(encoding="utf-8"))
     n = 0
     for f in files:
         dest = out / f["path"]
@@ -129,11 +133,16 @@ def fetch_palestrina(out: Path) -> int:
 MOZART_TEST = ("K282-1", "K331-3", "K457-1", "K545-1", "K570-2")
 
 
+MOZART_ROOT: Path | None = None        # --mozart DIR
+
+
 def fetch_mozart(out: Path) -> int:
-    """Gradus's own copy (the dataset's local source); the held-out movements
-    go to a sibling folder, `mozart_test`."""
+    """Gradus's own copy (the dataset's local source), or the folder given by
+    --mozart; the held-out movements go to a sibling folder, `mozart_test`."""
     m = _manifest("mozart_dcml")
-    src = gradus_server() / m["source"]["root"]
+    src = MOZART_ROOT or gradus_server() / m["source"]["root"]
+    if not src.is_dir():
+        raise SystemExit(f"no Mozart movements at {src}: give --mozart DIR (MusicXML, K279-1.mxl …) or set GRADUS_SERVER")
     test = out.parent / "mozart_test"
     test.mkdir(parents=True, exist_ok=True)
     n = 0
@@ -153,7 +162,10 @@ FETCHERS = {"jrp": fetch_jrp, "crim": fetch_crim, "seils": fetch_seils, "palestr
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("which", nargs="*", default=list(FETCHERS))
+    ap.add_argument("--mozart", type=Path, help="a folder of the Mozart movements as MusicXML (default: Gradus's copy)")
     a = ap.parse_args(argv)
+    global MOZART_ROOT
+    MOZART_ROOT = a.mozart
     for cid in a.which:
         out = corpus_dir() / cid
         out.mkdir(parents=True, exist_ok=True)

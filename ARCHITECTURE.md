@@ -2,7 +2,7 @@
 
 A self-trained model that does what the Gradus `omr` skill does: a printed
 score (PDF or page images) becomes a text2music **work file**, one
-`## n (bars a-b)` block per system, ready for `scripts.omr check / assemble /
+`## n (bars a-b)` block per system, ready for `gradusomr.omr check / assemble /
 compare`. The skill has Claude read the systems; here a trained network
 (**Lector**) reads them, and everything that is not reading stays
 deterministic code — most of it Gradus's own.
@@ -11,13 +11,13 @@ deterministic code — most of it Gradus's own.
 
 | Skill step | Here | Learned? |
 |---|---|---|
-| 1. Render: pages → systems → staves → barlines | Gradus's own staff and barline detection (`scripts.omr.layout`); systems fitted to the score's staff pattern (`layout_fit.py`); a scan cleaned first (`scan.py`; `collection` decides from sample pages, `--clean` forces it) | no |
+| 1. Render: pages → systems → staves → barlines | Gradus's own staff and barline detection (`gradusomr.omr.layout`); systems fitted to the score's staff pattern (`layout_fit.py`); a scan cleaned first (`scan.py`; `collection` decides from sample pages, `--clean` forces it) | no |
 | 2. Header: clefs, signature, meter | read by Lector at each system's start (`clef.*`, `key.*`, `time.*`), written by `decode.work_file` | reading yes, writing no |
 | 3. Read, system by system | **Lector**, per staff, in windows of whole bars | **yes** |
 | 3. check after every system | bar count per window held against the layout; a disagreeing window is re-read bar by bar | no |
-| 4. Second look | `scripts.omr check` (structure, carried accidentals, LOOK AGAIN) on the work file | no |
-| 5. Write | `decode.work_file` → `scripts.omr assemble` | no |
-| 6. Verify against a reference | `scripts.omr compare` (`gradusomr.evaluate` does this for held-out pieces) | no |
+| 4. Second look | `gradusomr.omr check` (structure, carried accidentals, LOOK AGAIN) on the work file | no |
+| 5. Write | `decode.work_file` → `gradusomr.omr assemble` | no |
+| 6. Verify against a reference | `gradusomr.omr compare` (`gradusomr.evaluate` does this for held-out pieces) | no |
 
 ## Why read GLYPHS, not pitches
 

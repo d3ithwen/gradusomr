@@ -34,7 +34,7 @@ def placed(text: str, mei: str) -> dict[str, str]:
     """{MEI note id: MEI accid} of each ficta the work file `text` writes that
     is found in `mei` (compiled from it); a chord's by its member's letter."""
     from gradusomr import editor as ed  # noqa: PLC0415
-    from scripts.omr import work as wk  # noqa: PLC0415
+    from gradusomr.omr import work as wk  # noqa: PLC0415
 
     if not wk.EDITORIAL_RE.search(text):
         return {}

@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from gradusomr import collection as col
 from gradusomr import editor as ed
 from gradusomr import review as rv
-from gradusomr.paths import REPO, gradus_server, home, use_gradus
+from gradusomr.paths import REPO, gradus_server, home
 
 HERE = Path(__file__).resolve().parent
 PRINTS = REPO / "scans"                 # the prints (git-ignored)
@@ -384,7 +384,6 @@ def do_open(a: dict[str, Any]) -> dict[str, Any]:
 def review_args(a: dict[str, Any]) -> tuple[Path, dict[str, Any], str]:
     name = str(a.get("name") or "")
     d = folder(name)
-    use_gradus()                     # text2music and the checks, in this process
     sid = str(a.get("system") or "")
     if sid and not re.fullmatch(r"\d+\.\d+", sid):
         raise Refused(f"not a system: {sid!r}")
@@ -617,7 +616,6 @@ class App(BaseHTTPRequestHandler):
             if u.path == "/api/piece":
                 return self._json(get_piece(q))
             if u.path == "/api/syntax":
-                use_gradus()
                 return self._json(ed.syntax())
             if u.path == "/api/page":
                 return self._send(200, get_page(q), "image/jpeg", "max-age=3600")

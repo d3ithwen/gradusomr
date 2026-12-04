@@ -1,0 +1,23 @@
+{
+  "id": "crim",
+  "name": "CRIM — Citations: The Renaissance Imitation Mass",
+  "epoch": "Renaissance",
+  "attribution": "Citations: The Renaissance Imitation Mass (CRIM), crimproject.org — Centre d'études supérieures de la Renaissance (Tours), Haverford College, Heidelberg University",
+  "source": {
+    "type": "pinned",
+    "site": "crimproject.org",
+    "files": "crim/files.json",
+    "include": ["*.mei"]
+  },
+  "rights": {
+    "source_type": "MODERN_EDITION",
+    "license": "CC BY-NC 4.0 (CRIM — Citations: The Renaissance Imitation Mass, crimproject.org; music: public domain)"
+  },
+  "collection": {
+    "name": "CRIM — The Renaissance Imitation Mass",
+    "kind": "DATASET",
+    "description": "Sixty imitation masses of ca. 1530–1600 — Palestrina, Victoria, Lassus, Guerrero, Sermisy, Padovano, Morales, Rore and others — movement by movement under their masses, with the motets, chansons, madrigals and chants they are made from. Original values, full text, the editors' accidentals. The pieces the Josquin Research Project already holds (Févin's Missa Ave Maria and five Josquin models) are not imported twice: the masses made from them name the JRP piece."
+  },
+  "title": { "extractor": "filename_slug" },
+  "adapter": "app.datasets.adapters.crim"
+}
