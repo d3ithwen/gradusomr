@@ -265,8 +265,9 @@ class ChordContext:
     lowest at its onset (None when unknown). `trust_figure`: the numeral's
     own figure names the bass (an expert's label — a V65 means the third is
     the bass, whatever note happens to sound lowest at the label's onset);
-    otherwise the sounding bass decides (the analyser writes root-position
-    numerals for every position)."""
+    otherwise the sounding bass decides (the analyser names the position its
+    beat's lowest note sounds since harmony_hmm 1.2.0 — root position for
+    every position before — and the bass at the onset is what is heard)."""
     roman: str
     tonic: int
     mode: str
@@ -337,8 +338,9 @@ def _has_sixth(function: str, added: str) -> bool:
 
 def _sounding_inversion(n: Numeral, bass_pc: int | None) -> Numeral:
     """The inversion the BASS sounds, where it sounds a tone of the chord:
-    the analyser names root-position numerals (V7) for chords it hears in any
-    position, so the label's own figure is only the fallback."""
+    rows derived before harmony_hmm 1.2.0 name root-position numerals (V7) for
+    chords heard in any position, so the label's own figure is only the
+    fallback."""
     if bass_pc is None or bass_pc not in n.pcs or n.base in _SPECIAL_PCS or n.base == "Cad64":
         return n
     iv = (bass_pc - n.root_pc) % 12

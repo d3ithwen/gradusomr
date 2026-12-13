@@ -865,7 +865,7 @@ def parse_word(text: str, vocab: Vocabulary | None = None) -> tuple[str, ...]:
     expanded into its letters; a named transformation that is none (Lewin's
     MED), `T5` (a transposition) and `<-,9,8>` (Hook's notation) kept as one
     step. Names are read without regard to case (`Quintschritt`, `med`), the
-    longest first. Spaces, dots, dashes and commas separate; `(LP)^3` and
+    longest first. Spaces, middle dots (`·`), dashes and commas separate; `(LP)^3` and
     `L^2` repeat; `~` (the label-line prefix) is dropped."""
     v = vocabulary() if vocab is None else vocab
     s = text.strip().lstrip("~").upper()

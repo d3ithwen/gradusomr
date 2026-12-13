@@ -34,7 +34,11 @@ The notation
   of a voice defaults to octave 4.
 * Accidentals read like the score itself: an unmarked letter sounds as the key
   signature says; ``#`` ``b`` ``n`` override for that one note (no carry
-  through the bar — every token stands alone).
+  through the bar — every token stands alone). The MEI prints them as a
+  modern edition does: a sign holds to the barline for its letter and
+  octave, and a note held over the barline with an accidental makes the
+  next note on its letter and octave there show its own, a natural too
+  (0.19.1).
 * ``r`` rests (duration rules as for notes). ``-`` holds: the previous note or
   rest of that voice continues for one more duration unit (written as a tie)
   — the building block of suspensions and pedal points.
@@ -311,11 +315,6 @@ _MENSURATIONS: dict[str, tuple[int, int, str, bool, bool]] = {
     "C.": (6, 2, "C", True, False),
     "O|": (3, 1, "O", False, True),
     "C|": (2, 1, "C", False, True),
-}
-_MENSUR_WORDS = {
-    "O": "tempus perfectum, prolatio minor", "C": "tempus imperfectum, prolatio minor",
-    "O.": "tempus perfectum, prolatio maior", "C.": "tempus imperfectum, prolatio maior",
-    "O|": "tempus perfectum diminutum", "C|": "tempus imperfectum diminutum",
 }
 _DEFAULT_OCTAVE = 4
 _DEFAULT_LABELS = {
@@ -846,7 +845,9 @@ def _parse_meter(text: str, line_no: int) -> tuple[int, int, str | None]:
 
 def _mensuration_of(text: str) -> str | None:
     """A sign as typed ('O.', 'c|', 'cut') or in words ('tempus perfectum
-    prolatio maior') -> its key in `_MENSURATIONS`, else None."""
+    prolatio maior') -> its key in `_MENSURATIONS`, else None. Words that
+    spell a sign the table does not hold (prolatio maior AND diminutum) are
+    None too: the caller refuses them like any other unreadable meter."""
     raw = text.strip()
     if raw.upper() in _MENSURATIONS:
         return raw.upper()
@@ -858,7 +859,8 @@ def _mensuration_of(text: str) -> str | None:
     sign = "C" if "imperfect" in words else "O"
     dot = "." if ("maior" in words or "major" in words) else ""
     slash = "|" if "diminut" in words else ""
-    return sign + dot + slash
+    spelled = sign + dot + slash
+    return spelled if spelled in _MENSURATIONS else None
 
 
 def _parse_pickup(text: str, line_no: int) -> Fraction:
@@ -2231,10 +2233,23 @@ def _part_labels(
 
 
 def _bar_index(bars: list[_Bar], pos: Fraction) -> int:
-    for i, b in enumerate(bars):
-        if pos < b.end_q:
-            return i
-    return len(bars) - 1
+    """The bar `pos` falls in: the first whose end lies after it, the last
+    bar for a position at or past the end of the piece.
+
+    Bars follow one another in time, so their ends ascend and the first one
+    past `pos` is found by halving. It was a scan from bar 1 for every note,
+    which made the whole compile quadratic in the length of the text (four
+    voices of 800 quarters: 0.8 s, now 0.2 s; twice that: 3x, now 2x)."""
+    if not bars:
+        return -1
+    lo, hi = 0, len(bars) - 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if pos < bars[mid].end_q:
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
 
 
 def _tstamp(offset_q: Fraction, meter: tuple[int, int]) -> str:
@@ -2369,10 +2384,26 @@ def _write_voice(
     # voice, and not a voice without text, whose flags stay as they were.
     texted = bottom is None and any(e is not None for syls in syls_by_verse for e in syls)
     beamable: dict[int, bool] = {}
-    # Written-accidental state per (letter, octave), reset each measure —
+    # Written-accidental state per (letter, octave), one per measure — and
     # per staff, so a split voice's bass staff shows its own accidentals.
-    states: dict[str, dict[tuple[str, int], int]] = {"top": {}, "bottom": {}}
-    state_measure = -1
+    # None (0.19.1): the next note on that letter and octave shows its
+    # accidental whatever it is — a tie carried one over the barline.
+    states: dict[tuple[int, str], dict[tuple[str, int], int | None]] = {}
+
+    def bar_state(m: int, stream: str) -> dict[tuple[str, int], int | None]:
+        return states.setdefault((m, stream), {})
+
+    def tied_over(pitch: _Pitch, m: int, offset: Fraction, stream: str = "top") -> None:
+        """A tie continues `pitch` into bar `m` at `offset`. Over a barline
+        (offset 0), a held note that carries an accidental — written on it
+        or in force before it in its bar, or one bar `m`'s key does not
+        have — makes the next note on its letter and octave in bar `m` show
+        its own, a natural too (0.19.1)."""
+        if offset or m == 0:
+            return
+        key = (pitch.letter, pitch.octave)
+        if key in bar_state(m - 1, stream) or pitch.accid != bars[m].sig[pitch.letter]:
+            bar_state(m, stream)[key] = None
 
     def split(at: Fraction, length: Fraction, base_id: str) -> list[tuple[int, str, int, int, bool, Fraction]]:
         """(measure, id, dur, dots, triplet, quarters after the barline) of
@@ -2394,10 +2425,7 @@ def _write_voice(
     def written_accid(pitch: _Pitch, m: int, stream: str = "top") -> str:
         """The written accidental where the bar needs one (and the state
         moved on), the gestural alteration on every altered note."""
-        nonlocal states, state_measure
-        if m != state_measure:
-            states, state_measure = {"top": {}, "bottom": {}}, m
-        state = states[stream]
+        state = bar_state(m, stream)
         key = (pitch.letter, pitch.octave)
         out = ""
         if pitch.accid != state.get(key, bars[m].sig[pitch.letter]):
@@ -2406,6 +2434,13 @@ def _write_voice(
         if pitch.accid != 0:
             out += f' accid.ges="{_ACCID_MEI[pitch.accid]}"'
         return out
+
+    def continued_accid(pitch: _Pitch, m: int, offset: Fraction, stream: str = "top") -> str:
+        """A tie's continuation: no written accidental, the gestural
+        alteration on an altered note — and over a barline the bar told
+        what the held note carries (`tied_over`)."""
+        tied_over(pitch, m, offset, stream)
+        return f' accid.ges="{_ACCID_MEI[pitch.accid]}"' if pitch.accid else ""
 
     def syllables(number: int) -> str:
         out = ""
@@ -2452,9 +2487,7 @@ def _write_voice(
             body = syllables(note_no) if k == 0 else ""
             if bass is not None and bottom is not None:
                 j, pitch = bass
-                accid = written_accid(pitch, m, "bottom") if k == 0 else (
-                    f' accid.ges="{_ACCID_MEI[pitch.accid]}"' if pitch.accid else ""
-                )
+                accid = written_accid(pitch, m, "bottom") if k == 0 else continued_accid(pitch, m, offset, "bottom")
                 bottom[m].append(_Piece(
                     offset, _quarters(dur, dots, triplet),
                     f'<note xml:id="{pid}-c{j}" pname="{pitch.letter}" oct="{pitch.octave}"{value}{accid}{marks}/>',
@@ -2462,9 +2495,7 @@ def _write_voice(
                 ))
             notes = []
             for n, (j, pitch) in enumerate(held):
-                accid = written_accid(pitch, m) if k == 0 else (
-                    f' accid.ges="{_ACCID_MEI[pitch.accid]}"' if pitch.accid else ""
-                )
+                accid = written_accid(pitch, m) if k == 0 else continued_accid(pitch, m, offset)
                 inside = body if n == 0 else ""
                 nid = f"{pid}-c{j}"
                 head = f'<note xml:id="{nid}" pname="{pitch.letter}" oct="{pitch.octave}"{accid}'
@@ -2484,9 +2515,7 @@ def _write_voice(
                     tie_in = k > 0 or pitch.midi in e.held_midis
                     tie_out = k < len(pieces) - 1 or pitch.midi in e.holds_on_midis
                     tie = "m" if tie_in and tie_out else "i" if tie_out else "t" if tie_in else ""
-                    accid = written_accid(pitch, m) if not tie_in else (
-                        f' accid.ges="{_ACCID_MEI[pitch.accid]}"' if pitch.accid else ""
-                    )
+                    accid = continued_accid(pitch, m, offset) if tie_in else written_accid(pitch, m)
                     # The first piece's notes carry the ids their events name.
                     nid = f"{slice_id}-c{j}" if k == 0 else (f"{pid}-c{j}" if len(mv) > 1 else pid)
                     tie_attr = f' tie="{tie}"' if tie else ""
@@ -2635,8 +2664,6 @@ def _write_voice(
         note_ties = bool(elem.held_midis or elem.holds_on_midis)
         for k, (m, pid, dur, dots, triplet, offset) in enumerate(pieces):
             dots_attr = f' dots="{dots}"' if dots else ""
-            if m != state_measure:
-                states, state_measure = {"top": {}, "bottom": {}}, m
             tie_attr = ""
             if len(pieces) > 1 and not note_ties:
                 tie = "i" if k == 0 else ("t" if k == len(pieces) - 1 else "m")
@@ -2664,21 +2691,18 @@ def _write_voice(
             def note_xml(pitch: _Pitch, j: int, stream: str, standalone: bool) -> str:
                 """One <note>: `standalone` carries the value and the tie
                 itself (a chord's live on the <chord>)."""
-                state = states[stream]
-                key = (pitch.letter, pitch.octave)
-                shown = state.get(key, bars[m].sig[pitch.letter])
                 nid = f"{pid}-c{j}" if chord else pid
                 attrs = f'pname="{pitch.letter}" oct="{pitch.octave}"'
                 if standalone:
                     attrs += f' dur="{_dur_attr(dur)}"{dots_attr}'
-                # The written symbol only where the bar needs one (a held
-                # member is a tie's continuation); the gestural alteration on
-                # every altered note so any reader sounds it right.
-                if k == 0 and pitch.midi not in elem.held_midis and pitch.accid != shown:
-                    attrs += f' accid="{_ACCID_MEI[pitch.accid]}"'
-                    state[key] = pitch.accid
-                if pitch.accid != 0:
-                    attrs += f' accid.ges="{_ACCID_MEI[pitch.accid]}"'
+                # The written symbol only where the bar needs one; a tie's
+                # continuation (a later piece, a held member) shows none. The
+                # gestural alteration on every altered note so any reader
+                # sounds it right.
+                if k > 0 or pitch.midi in elem.held_midis:
+                    attrs += continued_accid(pitch, m, offset, stream)
+                else:
+                    attrs += written_accid(pitch, m, stream)
                 attrs += own_tie(pitch)
                 if standalone:
                     attrs += tie_attr
