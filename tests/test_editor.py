@@ -212,3 +212,44 @@ def test_the_syntax_panel_reads_the_notation_from_the_gradus_checkout() -> None:
     s = ed.syntax()
     assert s["text2music"].startswith("The notation") and "MENSURATION SIGNS" in s["text2music"]
     assert "EDITORIAL accidental" in s["work"] and "f(#)4" in s["work"]
+
+
+SPLIT = ("meter: 4/4\nstaves: voices\nclefs: G2 F4\n\n"
+         "## 1 (bars 1-2)\nS: c5/2 d5 | e5/4 f5\nB: c3/1 | e3/2\n\n"
+         "## 2 (bars 2-4)\nS: g5/4 a5 | b5/2 c6 | d6/1 ||\nB: f3/2 | g3/1 | b3/1 ||\n\n"
+         "## 3 (bars 5-5)\nS: e6/1 ||\nB: c3/1 ||\n")
+
+
+def _lines(svg: str) -> list[list[str]]:
+    """The measures' ids on each line of an engraving, in order."""
+    import re
+    parts = re.split(r'<g [^>]*class="system"', svg)[1:]
+    return [re.findall(r'data-id="(m-?\d+[a-z]?)"', p) for p in parts]
+
+
+def test_the_engraving_breaks_its_lines_where_the_print_breaks_its_systems() -> None:
+    pytest.importorskip("verovio")
+    text, _, _ = rv.apply(SPLIT, ["a", "b", "c"], [], {})
+    mei = rv.mei_of(text)
+    shown = ed.with_breaks(text, mei)
+    # the bar broken over systems 1 and 2 is cut for the engraving alone, its barline unseen
+    assert '<measure n="2"' in shown and 'right="invis"' in shown and 'right="invis"' not in mei
+    lines = _lines("".join(ed.engrave(shown)))
+    assert lines == [["m1", "m2"], ["m2b", "m3", "m4"], ["m5"]]
+    # the same notes as the MEI the map is made from and Gradus is given
+    import re
+    ids = lambda m: re.findall(r'<(?:note|chord|rest)\b[^>]*xml:id="([^"]+)"', m)  # noqa: E731
+    assert sorted(ids(shown)) == sorted(ids(mei))   # in another order: a cut bar is two measures
+
+
+def test_a_piece_ends_with_a_single_barline_not_the_double_lector_reads() -> None:
+    text, _, _ = rv.apply(SPLIT, ["a", "b", "c"], [], {})
+    assert text.rstrip().endswith("S: e6/1 |\nB: c3/1 |")
+    assert "d6/1 ||" in text                       # a double bar inside the piece stays
+    assert 'right="end"' in rv.mei_of(text)
+    rpt = SPLIT.replace("e6/1 ||", "e6/1 :|").replace("c3/1 ||\n", "c3/1 :|\n")
+    assert rv.apply(rpt, ["a", "b", "c"], [], {})[0] == rpt   # a repeat at the end stays
+    # a mark on the last system is made on the read text (with its ||) and still applies
+    marks = {"c": {"status": "corrected", "read": "S: e6/1 ||\nB: c3/1 ||", "text": "S: f6/1 ||\nB: c3/1 ||"}}
+    done, _, info = rv.apply(SPLIT, ["a", "b", "c"], [], marks)
+    assert info["corrected"] == 1 and done.rstrip().endswith("S: f6/1 |\nB: c3/1 |")

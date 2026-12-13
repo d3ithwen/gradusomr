@@ -11,10 +11,11 @@ and its facsimile through the notes' xml:ids.
   note. Rests and holds take no number: they are found by bar. Each mapped
   note is checked against the MEI (the same letter); from the first that
   differs, a voice is mapped by bar only.
-- THE ENGRAVING. The whole piece, its lines broken where Verovio finds room,
-  not where the print breaks its systems: a print may break a bar over two
-  systems, an edition does not. A printed system chosen is outlined on each
-  line of the engraving it runs over.
+- THE ENGRAVING. The whole piece, a line for each system of the print,
+  broken exactly where the print breaks it, so each line is its ## block in
+  the text (`with_breaks`). A bar the print breaks over two systems is cut
+  there for the engraving alone, its barline unseen as on the print; the MEI
+  built for Gradus keeps the bar whole and its lines free.
 - THE PRINT. The pages the piece is on, as Lector read them (cleaned), with
   each system's bars and staves where the layout found them, as fractions of
   the page: what a click is outlined with, and what a click on the page finds.
@@ -175,12 +176,12 @@ _TK: list[Any] = []
 
 
 def engrave(mei: str) -> list[str]:
-    """The whole piece as Verovio engraves it, its lines broken where it
-    finds room (the print's system breaks are not kept): one SVG per page.
-    ValueError if Verovio engraves nothing."""
+    """The whole piece as Verovio engraves it, its lines broken only at the
+    system breaks (`<sb/>`) `mei` has (`with_breaks` puts the print's in):
+    one SVG per page. ValueError if Verovio engraves nothing."""
     with rv._RENDER:
         if not _TK:       # made as the review's is: with the fonts' path set in this thread
-            _TK.append(rv.toolkit({"breaks": "auto", "adjustPageHeight": True, "pageHeight": 60000,
+            _TK.append(rv.toolkit({"breaks": "encoded", "adjustPageHeight": True, "pageHeight": 60000,
                                    "pageWidth": 2400, "scale": 40, "header": "none", "footer": "none",
                                    "svgViewBox": True, "svgHtml5": True, "pageMarginLeft": 30, "pageMarginRight": 30,
                                    "pageMarginTop": 30, "pageMarginBottom": 30, "spacingSystem": 12}))
@@ -190,6 +191,71 @@ def engrave(mei: str) -> list[str]:
     if not pages:
         raise ValueError("Verovio engraved no page (its log in the GUI's window says why)")
     return pages
+
+
+def _measure_tags(mei: str, bar: int) -> list[re.Match[str]]:
+    """The <measure> start tags of bar `bar`, in order: one, or the pieces of
+    a bar cut inside (text2music 0.18.0: m4, m4b …, all n="4")."""
+    return list(re.finditer(rf'<measure\b[^>]*?\sn="{bar}"[^>]*>', mei))
+
+
+def with_breaks(text: str, mei: str) -> str:
+    """The MEI the editor engraves for the work file `text` (`mei` compiled
+    from it): a line for each system of the print, a system break (`<sb/>`)
+    before the bar each ## block begins with.
+
+    A bar the print breaks over two systems -- a block whose voices end
+    inside a bar (`review.bar_counts`) -- cannot be broken by Verovio, which
+    breaks lines between measures only. For it the text is compiled again
+    with a double bar where the block ends: text2music cuts the bar there
+    (0.18.0) into two measures of one number. That barline is made invisible,
+    as the print has none, and the line breaks before the rest of the bar. A
+    double bar or repeat sign of the print's inside that bar is counted, so
+    the cut found is the one made. When the text does not compile so, the
+    line breaks before that bar instead (the bar then begins the next line)."""
+    from gradusomr.omr import work as wk  # noqa: PLC0415
+
+    header, blocks = rv.split(text)
+    if len(blocks) < 2:
+        return mei
+    ranges = rv.bar_ranges(blocks)
+    inside = [ends for _, ends in rv.bar_counts(header, blocks)]
+    torn = [k for k in range(len(blocks) - 1) if inside[k] and ranges[k + 1][0] == ranges[k][1]]
+    if torn:
+        cut = [rv.Block(b.head, b.body) for b in blocks]
+        for k in torn:
+            lines = cut[k].body.split("\n")
+            for i in rv.voice_ends(lines).values():
+                lines[i] = re.sub(r"(\s*(?://.*)?)$", r" ||\1", lines[i], count=1)
+            cut[k].body = "\n".join(lines)
+        try:
+            cut_mei = rv.mei_of(rv.join(header, cut))
+            w = wk.parse_work(rv.join(header, [rv.Block(f"## {i}", b.body) for i, b in enumerate(blocks, 1)]))
+            items, _ = wk.walk(w)
+        except Exception:  # noqa: BLE001 -- the bar not cut: the line breaks before it
+            torn = []
+        else:
+            for k in torn:
+                bar = ranges[k][1]
+                label = next(iter(w.systems[k].voices))
+                before = sum(1 for it in items.get(label, []) if it.system == k and it.kind == "midbar" and it.bar == bar)
+                tags = _measure_tags(cut_mei, bar)
+                if len(tags) < before + 2:
+                    torn = []
+                    break
+                end, rest = tags[before], tags[before + 1]
+                cut_mei = (cut_mei[:end.start()] + end.group(0).replace('right="dbl"', 'right="invis"')
+                           + cut_mei[end.end():rest.start()] + "<sb/>" + cut_mei[rest.start():])
+            else:
+                mei = cut_mei
+    for k in range(1, len(blocks)):
+        if (k - 1) in torn:
+            continue
+        tags = _measure_tags(mei, ranges[k][0])
+        if tags:
+            at = tags[0].start()
+            mei = mei[:at] + "<sb/>" + mei[at:]
+    return mei
 
 
 # --- the print -------------------------------------------------------------------------
@@ -357,7 +423,7 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
     pages: list[str] = []
     if mei:
         try:
-            pages = engrave(mei)
+            pages = engrave(with_breaks(shown, mei))
         except ValueError as exc:
             error, mei = str(exc), ""
     mapping = code_map(text, p["voices"], rv.midbars(text, p["voices"]))

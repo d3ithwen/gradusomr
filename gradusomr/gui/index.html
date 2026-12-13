@@ -1585,10 +1585,14 @@ function edLightScore(move) {
   const range = sel.bar == null ? null : sel.sys && ED.v.ranges[sel.sys - 1] ? ED.v.ranges[sel.sys - 1] : [sel.bar, sel.bar];
   const ms = range ? edMeasures(box, range[0], range[1]) : [];
   if (sel.sys) {
-    // The engraving breaks its lines where Verovio finds room, not where the
-    // print does: a printed system is outlined on each line it runs over.
-    const lines = new Map();
-    ms.forEach(m => { const g = m.closest('g.system') || m.parentNode; if (!lines.has(g)) lines.set(g, []); lines.get(g).push(m.getBBox()); });
+    // The engraving has a line for each system of the print (editor.with_breaks),
+    // so a printed system is its line's bars: a bar the print breaks over two
+    // systems is outlined on each line by its own half. Should the lines not
+    // be the print's, it is outlined on each line its bars run over.
+    const lines = new Map(), sys = [...box.querySelectorAll('g.system')];
+    const own = sys.length === ED.v.ranges.length ? sys[sel.sys - 1] : null;
+    const bars = own ? [...own.querySelectorAll('g.measure')] : ms;
+    bars.forEach(m => { const g = m.closest('g.system') || m.parentNode; if (!lines.has(g)) lines.set(g, []); lines.get(g).push(m.getBBox()); });
     lines.forEach((bs, g) => {
       const x = Math.min(...bs.map(b => b.x)), y = Math.min(...bs.map(b => b.y));
       const r = edOutline(g, { x, y, width: Math.max(...bs.map(b => b.x + b.width)) - x, height: Math.max(...bs.map(b => b.y + b.height)) - y }, 0);

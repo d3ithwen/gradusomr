@@ -58,6 +58,7 @@ CHORD_RE = re.compile(rf"^(\(?)\[([^\]]*)\]{_DUR}{_FIG}([\^'>_~]*)(\)?)$")
 MEMBER_RE = re.compile(rf"(?<![a-z])([a-g])({ACC})?(?:\(({ACC})\))?(-?\d)?(?=$|[\s/()])")
 EDITORIAL_RE = re.compile(rf"(?<![a-z])([a-g])({ACC})?\(({ACC})\)")
 BAR_END = {"|", "||", ":|", ":|:"}
+_SETTLE = 8          # walks at most to learn the inline meter and key changes (`timeline`)
 ZERO_RE = re.compile(r'^(!\S+|"[^"]*"|(?:meter|key|signature|sig|clef):\S+|\d+/\d+|O|O\.|O\||C\.|C\||\|:|[1-9]\.|fine)$', re.IGNORECASE)
 # A voice line's tokens, split as text2music splits them (its `_TOKEN_RE`): a
 # quoted text, a chord or a note whose figures in succession hold a space
@@ -298,7 +299,14 @@ def _walk_block(work: WorkFile, tl: Timeline, label: str, si: int, first: int, r
         if kind == "unknown":
             if learn is not None:
                 if (m_len := _bar_meter(tok)) is not None:
-                    learn[0][bar] = m_len
+                    # A meter change begins a bar (text2music refuses one
+                    # inside a bar). Met inside one, it stands after a double
+                    # bar or repeat sign that the bar's length under the
+                    # meter before took for a barline inside the bar — the
+                    # header's meter on a first walk — and begins the next
+                    # bar. Learned at this one, it made the bar that long,
+                    # so the barline stayed inside it on every walk after.
+                    learn[0][bar if pos == bar_start else bar + 1] = m_len
                 elif (km := re.match(r"^(key|signature|sig):(\S+)$", tok, re.IGNORECASE)):
                     learn[1][bar] = (_key_signature(km.group(2)) if km.group(1).lower() == "key"
                                           else _signature_of(km.group(2)))
@@ -370,9 +378,13 @@ def timeline(work: WorkFile) -> Timeline:
     tl.signature = _signature_of(sig) if sig else _key_signature(key) if key else _signature_of("0")
     # Inline meter and key changes, by the bar they begin (they hold for all
     # voices). Which bar a token stands in depends on the bars' lengths — a
-    # double bar inside a bar does not end it — so the voices are walked twice:
-    # learning the changes as they come, then again with all of them known.
-    for again in (False, True):
+    # double bar inside a bar does not end it — so the voices are walked again
+    # and again: learning the changes as they come, then with all of them
+    # known, until a walk learns what the walk before it did. A change learned
+    # at the wrong bar moves the bars after it, so one more walk was not
+    # always enough: a meter change after each of several double bars (three
+    # in a madrigal) settled one at a time.
+    for again in range(_SETTLE):
         firsts = _first_bars(work, tl)
         learn: tuple[dict[int, Fraction], dict[int, dict[str, int]]] = (
             ({}, {}) if again else (tl.changes, tl.signatures))
@@ -384,7 +396,10 @@ def timeline(work: WorkFile) -> Timeline:
                     run = None
                     continue
                 run, cur = _walk_block(work, tl, label, si, first, run, cur, learn=learn)
+        settled = again > 0 and learn == (tl.changes, tl.signatures)
         tl.changes, tl.signatures = learn
+        if settled:
+            break
     return tl
 
 

@@ -487,12 +487,56 @@ def system_no(warning: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+_LAST_DOUBLE = re.compile(r"(?<!\S)\|\|(?=\s*(?://.*)?$)")
+
+
+def voice_ends(lines: list[str]) -> dict[str, int]:
+    """{voice: the index of its line in `lines` (a block's) that ends its
+    notes}: the voice line, or the last indented line continuing it."""
+    last: dict[str, int] = {}
+    cur, lyrics = None, False
+    for i, raw in enumerate(lines):
+        line = re.sub(r"\s//.*$|^//.*$", "", raw.rstrip())
+        if not line.strip():
+            continue
+        if line[:1].isspace() and cur is not None:
+            if not lyrics:
+                last[cur] = i
+            continue
+        if line.lstrip().startswith(">"):
+            lyrics = True
+            continue
+        m = VOICE.match(line)
+        if m:
+            cur, lyrics = m.group(1).strip(), False
+            last[cur] = i
+    return last
+
+
+def end_single(block: Block) -> bool:
+    """The piece's last block (`block`) with each voice's last barline a
+    plain `|` where it is a `||`: Lector reads the print's final barline as
+    `||`, right where it ends a part inside a piece, but at the very end
+    text2music writes the final barline itself and engraves a `||` there as
+    a double bar. A repeat sign at the end stays. Whether it changed any."""
+    lines = block.body.split("\n")
+    changed = False
+    for i in voice_ends(lines).values():
+        ended = _LAST_DOUBLE.sub("|", lines[i])
+        changed |= ended != lines[i]
+        lines[i] = ended
+    if changed:
+        block.body = "\n".join(lines)
+    return changed
+
+
 def apply(text: str, ids: list[str], warn: list[str], marks: dict[str, dict[str, Any]],
           override: dict[str, str] | None = None) -> tuple[str, list[str], dict[str, Any]]:
     """A piece's work file with its marks applied: (text, the warnings left,
     {"systems", "accepted", "corrected", "stale"}). `override` = {system id:
     block body} written in place of whatever is marked (a correction checked
-    before it is saved)."""
+    before it is saved). Its last bar ends with a plain barline (`end_single`):
+    marks are kept against the block as read, so the read is not changed."""
     header, blocks = split(text)
     info: dict[str, Any] = {"systems": len(blocks), "accepted": 0, "corrected": 0, "stale": []}
     done: set[int] = set()
@@ -513,8 +557,10 @@ def apply(text: str, ids: list[str], warn: list[str], marks: dict[str, dict[str,
             info["corrected"] += 1
         else:
             info["accepted"] += 1
+    ended = bool(blocks) and end_single(blocks[-1])
     if changed:
         renumber(blocks, header)
+    if changed or ended:
         text = join(header, blocks)
     left = [w for w in warn if system_no(w) not in done]
     left += [f"system {ids.index(s) + 1}: its review mark ({s}) was made on another read -- not applied, "
