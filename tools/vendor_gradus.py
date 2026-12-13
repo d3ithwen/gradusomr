@@ -1,8 +1,10 @@
 """Copy text2music and the OMR toolkit in from a Gradus checkout.
 
 gradusomr stands on its own: the text2music compiler (with the four theory
-modules it imports) and the OMR toolkit's layout, work-file, plausibility and
-compare modules are kept in this repo, copied from Gradus, where they are written.
+modules it imports) and the OMR toolkit's layout (with its system fitting),
+work-file, plausibility and compare modules are kept in this repo, copied from
+Gradus, where they are written. (Its `scan`, behind `render --clean`, is not:
+gradusomr cleans a scan its own way.)
 This refreshes the copies after text2music or the toolkit changes there:
 
     python tools/vendor_gradus.py [GRADUS_SERVER]    # default ../gradus/server
@@ -33,6 +35,7 @@ MODULES = {
     "app/theory/tonnetz.py": "text2music/theory/tonnetz.py",
     "app/theory/harmonic_functions.py": "text2music/theory/harmonic_functions.py",
     "scripts/omr/layout.py": "gradusomr/omr/layout.py",
+    "scripts/omr/systems.py": "gradusomr/omr/systems.py",
     "scripts/omr/work.py": "gradusomr/omr/work.py",
     "scripts/omr/compare.py": "gradusomr/omr/compare.py",
     "scripts/omr/plausibility.py": "gradusomr/omr/plausibility.py",

@@ -1,6 +1,6 @@
 # Copied from Gradus (server/scripts/omr/layout.py) by tools/vendor_gradus.py -- change it there, then copy again.
 """Pages -> systems: render a PDF (or read page images), find the staves,
-group them into systems, find the barlines, and cut the images a reader
+fit them into systems, find the barlines, and cut the images a reader
 transcribes from.
 
 Everything here is geometry on a binarized page; nothing reads music. What
@@ -9,8 +9,15 @@ the top and bottom line, the line spacing, x extent) and its barlines (x), so
 `zoom` can cut "bar 19, staves 2-3" and `check --layout` can hold the
 transcription's bar count against the print's.
 
-PDF rendering needs PyMuPDF (`requirements-omr.txt`); page images (PNG, JPG,
-a scan) need only Pillow.
+A staff is five pixel rows each inked over `LINE_FILL` of the page width,
+ink being darker than `INK`. A digital print meets that; a grey or bowed scan
+may not, so `render --clean` cleans each page first (`scan.py`). Systems are
+the score's staff pattern fitted to each page's staves (`systems.py`), so a
+staff the finder cannot see (lines broken under a watermark) is put back in
+its place instead of shifting every later voice by one.
+
+PDF rendering needs PyMuPDF and `--clean` needs OpenCV
+(`requirements-omr.txt`); page images (PNG, JPG, a scan) need only Pillow.
 """
 from __future__ import annotations
 
@@ -22,6 +29,8 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 from PIL import Image
+
+from . import systems as fit
 
 DPI = 300
 INK = 128            # grey level below which a pixel is ink
@@ -57,6 +66,7 @@ class System:
     barlines: list[int] = field(default_factory=list)   # x of each bar's END
     first_bar: int = 1
     open_end: bool = False              # the system does not end at a barline
+    restored: list[int] = field(default_factory=list)   # staves (1-based) put back by the staff pattern
 
     @property
     def bars(self) -> int:
@@ -156,7 +166,12 @@ def _connected(ink: Ink, a: Staff, b: Staff) -> bool:
     return bool((region.mean(axis=0) >= BARLINE_FILL).any()) if region.size else False
 
 
-def group_systems(ink: Ink, staves: list[Staff], per_system: int | None) -> list[list[Staff]]:
+def group_systems(ink: Ink, staves: list[Staff], per_system: int | None = None) -> list[list[Staff]]:
+    """The page's staves grouped by what joins them: the candidates the staff
+    pattern is taken from (`systems.pattern`), and the systems themselves
+    when there is no pattern to fit. `per_system` groups by count instead,
+    for callers that ask (gradusomr's `layout_fit`); `render` never does, as
+    one staff dropped shifts every later system of the page."""
     if per_system:
         return [staves[i:i + per_system] for i in range(0, len(staves), per_system)]
     systems: list[list[Staff]] = []
@@ -224,14 +239,50 @@ def find_barlines(ink: Ink, staves: list[Staff]) -> tuple[list[int], bool]:
 
 
 # --- the whole document ---------------------------------------------------------------
+def _cut(out: Path, img: Image.Image, ink: Ink, n: int, page_no: int, found: list[Staff],
+         staves: list[Staff], restored: list[int], first_bar: int) -> System:
+    """Cut system `n` (all its `staves`, top to bottom) out of the page; its
+    barlines are read from the staves `found` on the page only."""
+    space = float(np.median([s.space for s in staves]))
+    y0 = max(0, int(staves[0].top - CROP_ABOVE * space))
+    y1 = min(img.height, int(staves[-1].bottom + CROP_BELOW * space))
+    crop = img.crop((0, y0, img.width, y1))
+    barlines, open_end = find_barlines(ink, found)
+    local = [Staff(s.top - y0, s.bottom - y0, s.space, s.x0, s.x1) for s in staves]
+    name = f"sys{n:02d}"
+    crop.save(out / f"{name}.png")
+    # two overlapping halves, cut at the barline nearest the middle
+    mid = img.width // 2
+    if barlines[:-1]:
+        cut_i = min(range(len(barlines) - 1), key=lambda i: abs(barlines[i] - mid))
+        cut, split_bar = barlines[cut_i], cut_i + 1
+    else:
+        cut, split_bar = mid, 0
+    pad = int(2 * space)
+    crop.crop((0, 0, min(img.width, cut + pad), crop.height)).save(out / f"{name}a.png")
+    crop.crop((max(0, cut - pad), 0, img.width, crop.height)).save(out / f"{name}b.png")
+    return System(n=n, page=page_no, image=f"{name}.png",
+                  halves=[f"{name}a.png", f"{name}b.png"], split_bar=split_bar,
+                  crop=(0, y0, img.width, y1), staves=local, barlines=barlines,
+                  first_bar=first_bar, open_end=open_end, restored=restored)
+
+
 def render(sources: list[Path], out: Path, pages: list[int] | None = None,
-           per_system: int | None = None, dpi: int = DPI, first_bar: int = 1) -> dict[str, Any]:
+           per_system: int | None = None, dpi: int = DPI, first_bar: int = 1,
+           clean: bool = False) -> dict[str, Any]:
+    """Every page's systems, cut and described in `out/layout.json`.
+    `per_system` = staves per system (default: the commonest number the
+    system lines join); `clean` = clean each page as a scan first."""
     out.mkdir(parents=True, exist_ok=True)
-    systems: list[System] = []
     notes: list[str] = []
     overviews: list[str] = []
-    bar = first_bar
+    pages_read: list[tuple[int, Image.Image, Ink, fit.Sheet]] = []
     for page_no, img in load_pages(sources, pages, dpi):
+        if clean:
+            from . import scan  # noqa: PLC0415 — OpenCV, requirements-omr.txt
+
+            img, done = scan.clean(img)
+            notes.append(f"page {page_no}: {done}")
         ov = img.resize((int(img.width * OVERVIEW_SCALE), int(img.height * OVERVIEW_SCALE)), Image.Resampling.LANCZOS)
         ov_name = f"page{page_no:02d}.png"
         ov.save(out / ov_name)
@@ -241,31 +292,30 @@ def render(sources: list[Path], out: Path, pages: list[int] | None = None,
         notes += [f"page {page_no}: {n}" for n in page_notes]
         if not staves:
             notes.append(f"page {page_no}: no staves")
-            continue
-        for group in group_systems(ink, staves, per_system):
-            n = len(systems) + 1
-            space = float(np.median([s.space for s in group]))
-            y0 = max(0, int(group[0].top - CROP_ABOVE * space))
-            y1 = min(img.height, int(group[-1].bottom + CROP_BELOW * space))
-            crop = img.crop((0, y0, img.width, y1))
-            barlines, open_end = find_barlines(ink, group)
-            local = [Staff(s.top - y0, s.bottom - y0, s.space, s.x0, s.x1) for s in group]
-            name = f"sys{n:02d}"
-            crop.save(out / f"{name}.png")
-            # two overlapping halves, cut at the barline nearest the middle
-            mid = img.width // 2
-            if barlines[:-1]:
-                cut_i = min(range(len(barlines) - 1), key=lambda i: abs(barlines[i] - mid))
-                cut, split_bar = barlines[cut_i], cut_i + 1
-            else:
-                cut, split_bar = mid, 0
-            pad = int(2 * space)
-            crop.crop((0, 0, min(img.width, cut + pad), crop.height)).save(out / f"{name}a.png")
-            crop.crop((max(0, cut - pad), 0, img.width, crop.height)).save(out / f"{name}b.png")
-            system = System(n=n, page=page_no, image=f"{name}.png",
-                            halves=[f"{name}a.png", f"{name}b.png"], split_bar=split_bar,
-                            crop=(0, y0, img.width, y1), staves=local, barlines=barlines,
-                            first_bar=bar, open_end=open_end)
+        pages_read.append((page_no, img, ink, fit.Sheet.of(ink, staves)))
+    joined = [group_systems(ink, sheet.staves) for _, _, ink, sheet in pages_read]
+    offs = fit.pattern([sheet for *_, sheet in pages_read], [g for gs in joined for g in gs], per_system)
+    if offs is None:
+        notes.append("no system to take the staff pattern from: systems are the staves their system lines join")
+    systems: list[System] = []
+    bar = first_bar
+    for (page_no, img, ink, sheet), page_joined in zip(pages_read, joined):
+        placed: list[tuple[list[Staff], list[Staff], list[int]]] = []
+        if offs is None:
+            placed = [(g, g, []) for g in page_joined]
+        else:
+            for fitted in fit.fit_systems(sheet, page_joined, offs):
+                found = fit.hold_to_system(fitted.staves)
+                full, restored = fit.complete(fitted, found, sheet, offs)
+                if not fitted.slots:
+                    notes.append(f"page {page_no}: the staff at y={found[0].top:.0f} fits no system "
+                                 f"of the staff pattern: a system of its own")
+                if restored:
+                    notes.append(f"page {page_no}: a system with {len(found)} of {len(offs)} staves found; "
+                                 f"staff {', '.join(map(str, restored))} put back by the staff pattern")
+                placed.append((found, full, restored))
+        for found, full, restored in placed:
+            system = _cut(out, img, ink, len(systems) + 1, page_no, found, full, restored, bar)
             bar += system.bars
             systems.append(system)
     layout = {
@@ -289,8 +339,10 @@ def summary(layout: dict[str, Any]) -> str:
     for s in layout["systems"]:
         last = s["first_bar"] + s["bars"] - 1
         end = " (ends mid-bar)" if s["open_end"] else ""
+        back = s.get("restored") or []
+        put = f"  (staff {', '.join(map(str, back))} put back)" if back else ""
         lines.append(f"system {s['n']:2d}  page {s['page']:3d}  {len(s['staves'])} staves  "
-                     f"bars {s['first_bar']}-{last} ({s['bars']}){end}  {s['image']}")
+                     f"bars {s['first_bar']}-{last} ({s['bars']}){end}  {s['image']}{put}")
     lines += [f"note: {n}" for n in layout["notes"]]
     total = sum(s["bars"] for s in layout["systems"])
     lines.append(f"{len(layout['systems'])} systems, {total} bars detected; "
