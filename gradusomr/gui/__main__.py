@@ -529,7 +529,10 @@ def do_voices(a: dict[str, Any]) -> dict[str, Any]:
     left = a.get("left_out")
     if left is not None and not (isinstance(left, list) and all(isinstance(k, int) for k in left)):
         raise Refused("the staves left out, by number (1 = top)")
-    changed = rv.name_voices(d, load_plan(d), n, [str(x) for x in names], also, left)
+    piano = a.get("piano")
+    if piano is not None and not isinstance(piano, bool):
+        raise Refused("whether the lowest two staves are a piano")
+    changed = rv.name_voices(d, load_plan(d), n, [str(x) for x in names], also, left, piano)
     return {"changed": changed, "project": project(d.name)}
 
 

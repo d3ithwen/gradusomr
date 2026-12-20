@@ -215,6 +215,84 @@ def test_a_system_of_fewer_staves_is_given_to_the_voices_its_clefs_name(tmp_path
         set_staff_map(tmp_path, one, "1.1", [1, 2, 3])
 
 
+def test_a_songs_piano_prelude_is_given_to_the_piano_not_the_voice() -> None:
+    from gradusomr.collection import guess_staff_map
+
+    # Tosti, Malìa: the voice (G2) over the piano (G2 F4, barred together); the
+    # prelude prints the piano alone. By clefs alone it is the voice and the left hand.
+    full, short = ["clef.G2", "clef.G2", "clef.F4"], ["clef.G2", "clef.F4"]
+    assert guess_staff_map(short, full) == [1, 3]
+    assert guess_staff_map(short, full, [1], [2]) == [2, 3]
+    # barlines not seen through either gap: as before
+    assert guess_staff_map(short, full, [], []) == [1, 3]
+    # a madrigal print's staves are never barred together: Knüpfer's map stands
+    knuepfer = ["clef.G2", "clef.G2", "clef.G2", "clef.G2", "clef.G2v", "clef.F4", "clef.F4"]
+    assert guess_staff_map(["clef.G2", "clef.G2", "clef.F4"], knuepfer, [], []) == [1, 2, 7]
+
+
+def test_a_lone_staff_as_wide_as_the_systems_gets_its_system_back_an_incipit_does_not() -> None:
+    import numpy as np
+
+    from gradusomr.collection import missed_beside
+    from gradusomr.omr import layout as lay
+
+    sp = 14
+    ink = np.zeros((1400, 2000), dtype=bool)
+    full = [100, 260, 380]                            # a system: voice, right hand, left hand
+    for t in [*full, 700, 860, 980]:
+        _staff(ink, t, sp, 100, 1900)
+    _staff(ink, 1200, sp, 400, 1900)                  # an incipit: set in from the systems
+    _staff(ink, 1320, sp, 400, 1900)                  # and one more below it, unseen
+    staff = {t: lay.Staff(t, t + 4 * sp, sp, 100, 1900) for t in [*full, 980]}
+    incipit = lay.Staff(1200, 1200 + 4 * sp, sp, 400, 1900)
+    groups = [[staff[t] for t in full], [staff[980]], [incipit]]
+    # the second system's voice and right hand went unseen: its left hand stands alone and
+    # gets its right hand back (the voice follows from the system's staff count, `_put_back`);
+    # the incipit gets nothing, though five lines are printed below it too
+    more = missed_beside(lay, ink, [*staff.values(), incipit], groups)
+    assert len(more) == 1 and abs(more[0].top - 860) <= 2
+
+
+def test_two_systems_whose_bars_happen_to_line_up_stay_two() -> None:
+    import numpy as np
+
+    from gradusomr.layout_fit import find_staves, systems_of
+    from gradusomr.omr import layout as lay
+
+    sp, x0, x1 = 14, 100, 1900
+    ink = np.zeros((2200, 2000), dtype=bool)
+    # Malìa p. 4: four systems of three staves; the first two have their barlines at the same x
+    bars = [[500, 900, 1300], [500, 900, 1300], [450, 870, 1350], [530, 940, 1280]]
+    for k, xs in enumerate(bars):
+        tops = [100 + 520 * k + 150 * j for j in range(3)]
+        for t in tops:
+            _staff(ink, t, sp, x0, x1)
+            for x in xs:
+                ink[t:t + 4 * sp + 2, x:x + 3] = True
+        ink[tops[0]:tops[-1] + 4 * sp + 2, x0:x0 + 3] = True     # the system line joins its staves
+    staves, _ = find_staves(lay, ink)
+    assert [len(g) for g in systems_of(lay, ink, staves)] == [3, 3, 3, 3]
+
+
+def test_barred_finds_the_staves_a_barline_runs_through() -> None:
+    import numpy as np
+
+    from gradusomr.collection import barred
+    from gradusomr.omr import layout as lay
+
+    sp, x0, x1 = 14, 100, 1900
+    ink = np.zeros((700, 2000), dtype=bool)
+    tops = [100, 300, 420]                            # a voice; the piano's right and left hand
+    for t in tops:
+        _staff(ink, t, sp, x0, x1)
+    staves = [lay.Staff(t, t + 4 * sp, sp, x0, x1) for t in tops]
+    for x in (500, 900, 1300, 1700):
+        ink[100:100 + 4 * sp + 2, x:x + 3] = True     # the voice's barline: its own lines only
+        ink[300:420 + 4 * sp + 2, x:x + 3] = True     # the piano's: through the gap between its staves
+    ink[100:420 + 4 * sp + 2, x1 - 3:x1] = True       # the closing line, drawn through all: not counted
+    assert barred(lay, ink, staves) == [2]
+
+
 def test_recut_refuses_systems_not_of_the_print(tmp_path) -> None:
     import pytest
 
@@ -515,3 +593,89 @@ def test_a_piece_keeps_the_name_it_went_to_gradus_under(tmp_path) -> None:
     plan["pieces"][1]["n"] = 3
     names, _ = import_names(tmp_path, plan, set())
     assert names == {1: "01-old-alpha", 3: "02-beta", 2: "02-beta-2"}
+
+
+# --- SONG: a voice over a piano --------------------------------------------------------
+def _song_dir(tmp_path):
+    """A song of 3 systems: the piano alone (2 staves, barred together), then
+    the voice over it (3 staves, the piano barred apart from the voice)."""
+    import json
+
+    voice = ["clef.G2", "key.0", "time.C", "n.4", "d.1", "ly", "c.Ah", "ly.|", "bar"]
+    rh = ["clef.G2", "key.0", "time.C", "n.9", "d.2", "lay", "sp", "d.4", "n.4", "d.4", "n.4", "d.2", "bar"]
+    lh = ["clef.F4", "key.0", "time.C", "n.2", "d.1", "bar"]
+    reads = {"1.1": [rh, lh], "1.2": [voice, rh, lh], "1.3": [voice, rh, lh]}
+    systems = [{"id": "1.1", "staves": 2, "found": 2, "groups": [2], "barred": [1], "indent": 0.0, "box": [0, 0, 1, 0.1]}]
+    systems += [{"id": f"1.{k}", "staves": 3, "found": 3, "groups": [3], "barred": [2], "indent": 0.0,
+                 "box": [0, 0, 1, 0.1]} for k in (2, 3)]
+    piece = {"include": True, "why": "", "incipit": "", "bars": 0, "meter": "", "clefs": "", "notes": [], "pages": "",
+             "sections": []}
+    plan = {"source": "x.pdf", "clean": False, "pages": None, "title": "Songs", "composer": None, "kind": "collection",
+            "front_matter": [], "systems": systems,
+            "pieces": [{**piece, "n": 1, "title": "Prelude", "first": "1.1", "last": "1.1", "staves": 2,
+                        "voices": ["Cantus", "Bassus"]},
+                       {**piece, "n": 2, "title": "Malìa", "first": "1.2", "last": "1.3", "staves": 3,
+                        "voices": ["Cantus", "Tenor", "Bassus"]}]}
+    (tmp_path / "reads.json").write_text(json.dumps(reads), encoding="utf-8")
+    return plan
+
+
+def test_a_piece_whose_lowest_two_staves_are_barred_apart_is_a_song() -> None:
+    from gradusomr.collection import is_song, piano_below
+
+    def sys_(count: int, barred: list[int], small: list[int] | None = None) -> Sys:
+        s = _sys(1, 1, count)
+        s.barred, s.small = barred, small or []
+        return s
+
+    assert piano_below(sys_(3, [2])) and piano_below(sys_(2, [1]))
+    assert not piano_below(sys_(4, [1, 2, 3]))              # a modern choral edition, barred through
+    assert not piano_below(sys_(7, [6], small=[6]))         # Schein: a continuo's realization over its bass
+    assert is_song([sys_(3, [2]), sys_(3, [2]), sys_(3, [])])
+    assert not is_song([sys_(3, [2]), sys_(3, []), sys_(3, [])])
+    assert not is_song([sys_(3, [2])], left_out=[2])        # the pair is a realization left out
+    # two staves barred: a piano alone, unless they carry lyrics (a duet barred through)
+    reads = {"1.1": [["n.4", "d.1", "ly", "c.Ah", "ly.|", "n.4", "ly", "c.men", "ly.|", "bar"], []]}
+    assert is_song([sys_(2, [1])], reads={}) and not is_song([sys_(2, [1])], reads=reads)
+
+
+def test_a_song_s_lowest_two_staves_are_its_piano_written_as_its_hands(tmp_path) -> None:
+    from gradusomr.collection import piece_works, recut, staff_clef_list, work_voices
+
+    plan = recut(tmp_path, _song_dir(tmp_path), ["1.1", "1.2"])
+    prelude, song = plan["pieces"]
+    assert (prelude["piano"], prelude["voices"]) == (True, ["RH", "LH"])
+    assert (song["piano"], song["voices"]) == (True, ["Cantus", "RH", "LH"])
+    assert song["clefs"] == "G2 G2 F4" and "a song" in song["notes"][0]
+    _, _, text, _ = piece_works(tmp_path, plan)[1]
+    assert "clefs: G2 G2 G2 F4" in text and "Cantus: b4/1 |" in text and "> Ah" in text
+    assert "RH: g5/2 r/2 |" in text and "RH2: r/4 b4 b4/2 |" in text and "LH: b2/1 |" in text
+    assert work_voices(song, text) == ["Cantus", "RH", "RH2", "LH"]
+    assert staff_clef_list(song, text) == ["G2", "G2", "F4"]
+    # joined, the prelude is the piano's (FEWER STAVES) and the piece is still a song
+    one = recut(tmp_path, plan, ["1.1"])["pieces"][0]
+    assert (one["piano"], one["voices"], one["staff_map"]) == (True, ["Cantus", "RH", "LH"], {"1.1": [2, 3]})
+
+
+def test_a_piece_is_made_a_song_or_not_with_its_voices(tmp_path) -> None:
+    import json
+
+    import pytest
+
+    from gradusomr import review
+    from gradusomr.collection import recut, save_plan
+
+    plan = recut(tmp_path, _song_dir(tmp_path), ["1.1", "1.2"])
+    save_plan(tmp_path, plan)
+    with pytest.raises(ValueError, match="RH… and LH… name the piano's hands"):
+        review.name_voices(tmp_path, plan, 2, ["Canto", "RH", "LH"], piano=False)
+    assert review.name_voices(tmp_path, plan, 2, ["Canto", "Tenor", "Bassus"], piano=False) == [2]
+    plan = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert (plan["pieces"][1]["piano"], plan["pieces"][1]["voices"]) == (False, ["Canto", "Tenor", "Bassus"])
+    assert plan["pieces"][1]["clefs"] == "G2 G2 F4" and not plan["pieces"][1]["notes"][0].startswith("a song")
+    # made a song again, whatever the piano's staves were called
+    assert review.name_voices(tmp_path, plan, 2, ["Canto", "x", "y"], piano=True) == [2]
+    plan = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert (plan["pieces"][1]["piano"], plan["pieces"][1]["voices"]) == (True, ["Canto", "RH", "LH"])
+    with pytest.raises(ValueError, match="RH is a hand of the piano"):
+        review.set_octave(tmp_path, plan, [2], "RH", -1)

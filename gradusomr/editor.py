@@ -426,13 +426,14 @@ def view(out: Path, plan: dict[str, Any], n: int, text: str | None = None) -> di
             pages = engrave(with_breaks(shown, mei))
         except ValueError as exc:
             error, mei = str(exc), ""
-    mapping = code_map(text, p["voices"], rv.midbars(text, p["voices"]))
+    written = col.work_voices(p, piece["text"])       # as text2music numbers them (a song: every hand's voice)
+    mapping = code_map(text, written, rv.midbars(text, written))
     dropped = check_map(mapping, mei) if mei else []
     systems = print_systems(out, plan, ids, p.get("left_out"), p.get("staff_map"), p["staves"])
     for s in systems:
         a, z = ranges[ids.index(s["id"])]
         s["k"], s["first"], s["last"] = ids.index(s["id"]) + 1, a, z
-    return {"n": n, "title": p["title"], "voices": p["voices"], "lyrics": p.get("lyrics") or "",
+    return {"n": n, "title": p["title"], "voices": written, "lyrics": p.get("lyrics") or "",
             "ids": ids, "text": text, "current": current, "mei": mei, "svg": pages, "map": mapping,
             "approximate": dropped, "ranges": ranges, "systems": systems,
             "pages": sorted({s["page"] for s in systems}), "problems": problems, "error": error}
@@ -482,7 +483,7 @@ def save(out: Path, plan: dict[str, Any], n: int, text: str, force: bool = False
     for k, sid in enumerate(ids, 1):
         if sid in changed:
             try:
-                rv._check_voices(changed[sid], p["voices"])
+                rv._check_voices(changed[sid], col.work_voices(p, piece["text"]))
             except ValueError as exc:
                 found.append(f"system {k}: {exc}")
     whole, _, _ = rv.apply(piece["text"], ids, [], marks, changed)

@@ -11,15 +11,20 @@ plan:
 0. CLEAN -- a scan whose staff lines tilt or bow is cleaned first
    (`gradusomr.scan`); by default when sample pages show the layout clearly
    more staves cleaned (`auto_clean`).
-1. SYSTEMS -- every system of every page: Gradus's staves, grouped by what
-   connects them and joined again where only aligned barlines show two
-   groups are one system (a double choir is bracketed choir by choir).
-   An incipit in the original notation (a lone staff above the systems) is
-   left out and marks a start; a system short of staves gets them back
-   where their lines are printed or its neighbours show it must have them.
-   A page without staves is front or back matter.
+1. SYSTEMS -- every system of every page: Gradus's staves (and those it
+   refuses where a beam or a hairpin lies along a line, `layout_fit`),
+   grouped by what connects them and joined again where only aligned
+   barlines show two groups are one system (a double choir is bracketed
+   choir by choir). A lone staff as wide as the page's systems gets the
+   staves printed beside it (`missed_beside`); an incipit in the original
+   notation (a lone staff above the systems) is left out and marks a start;
+   a system short of staves gets them back where their lines are printed
+   or its neighbours show it must have them. Staves barred together (a
+   piano's) are noted (`barred`). A page without staves is front or back
+   matter.
 2. READ -- the print is cut where the number of staves changes (segments);
-   each segment is laid out by `layout_fit` and read by Lector.
+   each segment is laid out by `layout_fit` and read by Lector, a piano's
+   in narrower windows (SONG).
 3. PROPOSE -- a new piece starts below an incipit, where a system is deeply
    indented (a piece's first system carries the voice names in full) or
    where the number of staves changes. A start under a heading much smaller
@@ -28,7 +33,8 @@ plan:
    inside a piece where a system is indented less (short names), or where a
    final barline is followed by a new time signature. Every boundary says why.
 4. NAME -- from the text: the first words the top voice sings; the movements
-   of a mass by the incipits of the Ordinary.
+   of a mass by the incipits of the Ordinary. A piece whose lowest two staves
+   are barred apart from the rest is a song: they are its piano (SONG).
 5. WRITE -- `plan.json` (the proposal: edit titles, move or drop boundaries,
    exclude pieces), `pagemap.md` (the table) and `pagemap.png` (every page,
    each system outlined in its piece's colour), one work file per piece.
@@ -59,8 +65,8 @@ from typing import Any
 
 import numpy as np
 
-from gradusomr.decode import DEFAULT_VOICES, SystemRead, bar_count, parse_tokens, work_file
-from gradusomr.layout_fit import empty_slots, join_fragments, lines_at, pattern, systems_of, trimmed
+from gradusomr.decode import DEFAULT_VOICES, SystemRead, bar_count, parse_tokens, song_work_file, work_file
+from gradusomr.layout_fit import empty_slots, find_staves, join_fragments, lines_at, pattern, systems_of, trimmed
 from gradusomr.paths import checkpoint
 
 MAX_VOICES = 8          # text2music's voice staves (`staves: voices`)
@@ -123,6 +129,7 @@ class Sys:
     extra: list[float] = field(default_factory=list)   # tops of the staves put back where their lines are seen
     small: list[int] = field(default_factory=list)     # its staves printed small (1 = top): see REALIZATION
     x1: float = 0.0             # where its staves end; 0: not known (a system from the plan)
+    barred: list[int] = field(default_factory=list)    # gaps its barlines run through (1 = below staff 1): `barred`
 
     @property
     def id(self) -> str:
@@ -177,12 +184,21 @@ def find_systems(lay: Any, pr: Print, log: list[str] | None = None
         page_no = to_print[loaded]
         images[page_no] = img
         ink = np.asarray(img) < lay.INK
-        staves, _ = lay.find_staves(ink)
+        # layout_fit's staves: Gradus's, and those it refuses where a beam, a
+        # ledger line or a hairpin lies along the lines (Tosti, Malìa p. 3:
+        # 8 of 12 staves found by Gradus, all 12 so)
+        staves, _ = find_staves(lay, ink)
         if not staves:
             empty.append(page_no)
             continue
-        raw[page_no] = {s.top: s for s in staves}
-        found.append((page_no, ink, systems_of(lay, ink, trimmed(lay, ink, staves))))
+        raw[page_no] = {s.top: s for s in lay.find_staves(ink)[0]}
+        groups = systems_of(lay, ink, staves)
+        more = missed_beside(lay, ink, staves, groups)
+        if more:
+            log.append(f"page {page_no}: {len(more)} staves found beside a staff standing alone, where their "
+                       "five lines are printed (the rest of its system)")
+            groups = systems_of(lay, ink, sorted([*staves, *more], key=lambda t: t.top))
+        found.append((page_no, ink, groups))
     sizes = [len(g) for _, _, gs in found for g in gs]
     usual = max(set(sizes), key=sizes.count) if sizes else 0
     offs: list[float] = []
@@ -212,7 +228,7 @@ def find_systems(lay: Any, pr: Print, log: list[str] | None = None
             choirs = lay.group_systems(ink, [raw[page_no].get(t.top, t) for t in g], None)
             s = Sys(page_no, k, g, [len(x) for x in choirs],
                     float(np.median([t.x0 for t in g])), float(np.median([t.space for t in g])), len(g),
-                    x1=float(np.median([t.x1 for t in g])))
+                    x1=float(np.median([t.x1 for t in g])), barred=barred(lay, ink, g))
             s.incipit, above = above, False
             systems.append(s)
     if pr.drop:
@@ -226,7 +242,87 @@ def find_systems(lay: Any, pr: Print, log: list[str] | None = None
         y1 = min([s.top] + [t for t in pr.drop.get(s.page, []) if y0 <= t < s.top])
         s.heading = heading(inks[s.page], y0, y1 - HEAD_GAP * s.sp, s.sp)
         s.small = small_staves(s)
+        if len(s.staves) != s.count:
+            s.barred = staves_barred(lay, inks[s.page], s)
     return systems, empty, images
+
+
+ALIGNED = 1.5           # spaces: a staff starting and ending this near a system's staves is as wide as they are
+
+
+def missed_beside(lay: Any, ink: np.ndarray, staves: list[Any], groups: list[list[Any]]) -> list[Any]:
+    """Staves the layout missed beside a staff standing alone on a page whose
+    other systems have several: five lines printed one of the page's
+    staff-distances above or below it, where no staff was found. Such a
+    staff is one of a system whose others went unseen -- a hairpin or a beam
+    along a line hides it from Gradus's line test -- not an incipit or a
+    system of its own (Tosti, Malìa p. 3: the third system's left hand, its
+    voice and right hand unseen, was dropped as an incipit and the system
+    lost; p. 7: a postlude's left hand, its right hand unseen, was joined to
+    the next system by the staff pattern). Only a staff that starts and ends
+    where a system of the page does: an incipit is set apart from them
+    (Expert's Le Jeune: its stacked incipit staves start 5 spaces right of
+    every system, and two of them would make a system of their own)."""
+    steps = sorted({round(b.top - a.top) for g in groups for a, b in itertools.pairwise(g)})
+    if not steps:
+        return []
+    spans = [(float(np.median([t.x0 for t in g])), float(np.median([t.x1 for t in g]))) for g in groups if len(g) > 1]
+    taken = [t.top for t in staves]
+    out: list[Any] = []
+    for g in groups:
+        if len(g) != 1:
+            continue
+        st = g[0]
+        if not any(abs(st.x0 - x0) <= ALIGNED * st.space and abs(st.x1 - x1) <= ALIGNED * st.space for x0, x1 in spans):
+            continue
+        best: tuple[float, float] | None = None
+        for c in (st.top + sign * d for d in steps for sign in (-1, 1)):
+            score, y = lines_at(ink, c, st.space, int(st.x0), int(st.x1), PUT_REACH)
+            if score >= LINES_SEEN and all(abs(y - t) > 2.5 * st.space for t in [*taken, *(s.top for s in out)]):
+                if best is None or score > best[0]:
+                    best = (score, y)
+        if best is not None:
+            y = best[1]
+            out += trimmed(lay, ink, [lay.Staff(y, y + 4 * st.space, st.space, st.x0, st.x1)])
+    return out
+
+
+THROUGH = 0.8           # of a gap: a barline inked this far through it bars the two staves together
+
+
+def barred(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[int]:
+    """The gaps (k: below the system's staff k) most of its barlines run
+    through: the staves of a piano (or organ, harp) are barred together, a
+    voice's staff above them is not -- its barlines stop at its own lines.
+    A system's closing line does not count (some prints draw it through)."""
+    out = []
+    for k, (a, b) in enumerate(itertools.pairwise(staves), 1):
+        y0, y1 = int(round(a.bottom)) + 2, int(round(b.top)) - 2
+        if y1 - y0 < 4:
+            continue
+        end = min(a.x1, b.x1) - 2 * a.space
+        xs = [x for x in lay.find_barlines(ink, [a, b])[0] if x < end]
+        if not xs:
+            continue
+        gap = ink[y0:y1]
+        through = 0
+        for x in xs:
+            cols = gap[:, max(0, x - 3):x + 4]
+            if cols.size and cols.any(axis=1).mean() >= THROUGH:       # a scan's barline leans a pixel or two
+                through += 1
+        if 2 * through > len(xs):
+            out.append(k)
+    return out
+
+
+def staves_barred(lay: Any, ink: np.ndarray, s: Sys) -> list[int]:
+    """`barred` for a system that got staves back (`_put_back`): its staves,
+    found and put back, in order. None while one is missing still: its
+    numbers would not be the system's."""
+    if len(s.staves) + len(s.extra) != s.count:
+        return []
+    back = [lay.Staff(y, y + 4 * s.sp, s.sp, int(s.x0), int(s.x1 or max(t.x1 for t in s.staves))) for y in s.extra]
+    return barred(lay, ink, sorted([*s.staves, *back], key=lambda t: t.top))
 
 
 def small_staves(s: Sys) -> list[int]:
@@ -277,7 +373,12 @@ def _put_back(systems: list[Sys], inks: dict[int, np.ndarray], drop: dict[int, l
             continue
         own = [b.top - a.top for a, b in itertools.pairwise(s.staves)]
         step = float(np.median(own)) if own else usual_gap
-        steps = sorted({step, *(g for g in own if g < 1.6 * step)})
+        # and the distances of the whole systems around it: a voice's staff lies
+        # further from the piano below it (its lyrics between) than the piano's
+        # staves from each other (Tosti, Malìa 3.4: 250 px against 216)
+        like = {round(b.top - a.top) for o in systems[max(0, i - 4): i + 5]
+                if o.count == want and len(o.staves) == want for a, b in itertools.pairwise(o.staves)}
+        steps = sorted({step, *(g for g in own if g < 1.6 * step), *like})
         x0, x1 = int(np.median([t.x0 for t in s.staves])), int(np.median([t.x1 for t in s.staves]))
         taken = [t.top for o in systems if o.page == s.page and o is not s for t in o.staves]
         taken += [y for o in systems if o.page == s.page and o is not s for y in o.extra] + drop.get(s.page, [])
@@ -423,7 +524,7 @@ def read_segments(lay: Any, segs: list[Segment], pr: Print, out: Path, ckpt: Pat
     gets each system's image as read ("segNN/sysNN.png", for the review)."""
     import torch  # noqa: PLC0415
 
-    from gradusomr.infer import load_model, transcribe  # noqa: PLC0415
+    from gradusomr.infer import PIANO_READ_WIDTH, READ_WIDTH, load_model, transcribe  # noqa: PLC0415
     from gradusomr.layout_fit import render  # noqa: PLC0415
 
     device = torch.device(device_name or ("cuda" if torch.cuda.is_available() else "cpu"))
@@ -454,7 +555,11 @@ def read_segments(lay: Any, segs: list[Segment], pr: Print, out: Path, ckpt: Pat
         seg_dir = out / "segments" / f"seg{n:02d}"
         seg_log: list[str] = []
         layout = render(lay, sources, seg_dir, load_pages, seg.count, 1, seg_log, keep, plan)
-        blocks = transcribe(seg_dir, model, vocab, device, seg_log)
+        # a piano's bars are dense: its systems read in narrower windows (SONG)
+        piano = 2 * sum(1 for s in seg.systems if piano_below(s)) > len(seg.systems)
+        if piano:
+            seg_log.append(f"its lowest two staves barred apart in most systems: a piano, read {PIANO_READ_WIDTH} px a window")
+        blocks = transcribe(seg_dir, model, vocab, device, seg_log, PIANO_READ_WIDTH if piano else READ_WIDTH)
         log += [f"segment {n}: {x}" for x in seg_log]
         laid = layout["systems"]
         if len(laid) != len(seg.systems):
@@ -646,6 +751,7 @@ class Piece:
     left_out: list[int] = field(default_factory=list)   # staves (1 = top) not transcribed -- see REALIZATION
     lyrics: str = ""                    # its text, typed in by hand to put the read lyrics right -- see lyrics.py
     staff_map: dict[str, list[int]] = field(default_factory=dict)   # system -> the staves it prints -- see FEWER STAVES
+    piano: bool = False                 # its lowest two staves written are a piano (RH, LH) -- see SONG
 
 
 # REALIZATION. A modern edition of continuo music prints the editor's realization on
@@ -676,6 +782,86 @@ def piece_voices(groups: list[int], count: int, left_out: list[int]) -> list[str
     return [v for k, v in enumerate(voice_names(groups, count), 1) if k not in left_out]
 
 
+# SONG. A song prints its voice over a piano (Tosti, Malìa, Ricordi): the piano's two
+# staves barred together, the voice's barlines standing apart from them (its lyrics
+# lie between). Lector reads the voices a piano staff prints at once (`lay`), and a
+# piano's bars are dense: a segment of such systems is read in the piano's narrower
+# windows (`infer.PIANO_READ_WIDTH`), the voice's staves with them. A piece is a
+# song (`piano`) when most of its widest systems are barred so -- not where the
+# pair is a continuo's realization over its bass (REALIZATION: printed small, left
+# out). A piece of two staves barred so and without lyrics is a piano alone (a
+# song's prelude cut apart). The piano's staves are named by its hands, RH and LH,
+# the names text2music engraves a braced piano under the voices by (0.20.0), and
+# the work file writes a voice for each one a hand plays at once (RH, RH2, RH3,
+# LH, ...), as `decode.piano_work_file` does; a hand's octave stays as printed.
+HANDS = ["RH", "LH"]
+HAND = re.compile(r"^(RH|LH)(?![A-Za-z])", re.IGNORECASE)   # text2music's `_HAND_RE`: a voice a hand plays
+
+
+def piano_below(s: Sys) -> bool:
+    """Whether a system's lowest two staves are barred together and the staff
+    above them not barred to them, nor the two printed small."""
+    n = s.count
+    return n >= 2 and n - 1 in s.barred and n - 2 not in s.barred and not {n - 1, n} & set(s.small)
+
+
+def is_song(run: list[Sys], left_out: list[int] | None = None,
+            reads: dict[str, list[list[str]]] | None = None) -> bool:
+    """Whether a piece's lowest two staves are a piano (SONG): in most of its
+    widest systems (`piano_below`), neither left out; with no staff above
+    them, only where they carry no lyrics."""
+    n = max((s.count for s in run), default=0)
+    if n < 2 or {n - 1, n} & set(left_out or []):
+        return False
+    wide = [s for s in run if s.count == n]
+    if 2 * sum(1 for s in wide if piano_below(s)) <= len(wide):
+        return False
+    if n == 2:
+        sung = sum(t == "ly" for s in run for staff in (reads or {}).get(s.id, []) for t in staff)
+        return sung <= len(run)            # a stray syllable a system, misread
+    return True
+
+
+def song_voices(groups: list[int], count: int) -> list[str]:
+    """Default names of a song's staves: its singers', then the piano's hands."""
+    return [*voice_names([count - 2], count - 2), *HANDS] if count > 2 else list(HANDS)
+
+
+def text_voices(text: str) -> list[str]:
+    """The voices a work file writes, in order (text2music numbers them so)."""
+    out: list[str] = []
+    body = False
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            body = True
+            continue
+        if not body or not line.strip() or line[:1].isspace() or line.lstrip().startswith((">", "//", "#")):
+            continue
+        label = line.split(":", 1)[0].strip()
+        if ":" in line and label and label not in out:
+            out.append(label)
+    return out
+
+
+def work_voices(p: dict[str, Any] | Piece, text: str) -> list[str]:
+    """The voices piece `p`'s work file writes: its staves' names, but in a
+    song every voice of the piano's hands for its two (RH, RH2, ..., LH, ...)."""
+    voices, piano = (p["voices"], p.get("piano")) if isinstance(p, dict) else (p.voices, p.piano)
+    if not piano:
+        return list(voices)
+    sung = list(voices[:-2])
+    return [*sung, *(v for v in text_voices(text) if v not in sung and HAND.match(v))]
+
+
+def staff_clef_list(p: dict[str, Any] | Piece, text: str) -> list[str]:
+    """Each written staff's clef as the work file's header says it (a song's
+    piano staves: their hands' first voices')."""
+    voices = p["voices"] if isinstance(p, dict) else p.voices
+    clefs = _header(text, "clefs").split()
+    of = dict(zip(text_voices(text), clefs))
+    return [of.get(v, "") for v in voices] if of else clefs
+
+
 def kept(staves: list[list[str]], left_out: list[int]) -> list[list[str]]:
     """A system's staves as read, without those left out."""
     return [t for k, t in enumerate(staves, 1) if k not in left_out] if left_out else staves
@@ -698,20 +884,27 @@ def staff_clefs(staves: list[list[str]]) -> list[str]:
     return [next((t for t in toks if t.startswith("clef.")), "") for toks in staves]
 
 
-def guess_staff_map(short: list[str], full: list[str]) -> list[int]:
+def guess_staff_map(short: list[str], full: list[str], short_barred: list[int] | None = None,
+                    full_barred: list[int] | None = None) -> list[int]:
     """The staves (1 = top) of a system with clefs `full` that a system with
-    clefs `short` prints: as many clefs alike as can be, then its top staff on
-    the top one and its lowest on the lowest, then the highest staves."""
+    clefs `short` prints: as many clefs alike as can be, then staves barred
+    together (`barred`: a piano's) on staves barred together, then its top
+    staff on the top one and its lowest on the lowest, then the highest
+    staves. A song's piano prelude (Tosti, Malìa: G2 F4 under the voice's G2
+    G2 F4) is the piano's, not the voice's and the left hand's."""
     from itertools import combinations  # noqa: PLC0415
 
     n, m = len(full), len(short)
     if m >= n:
         return list(range(1, n + 1))[:m]
     picks = combinations(range(n), m) if comb_count(n, m) <= 20000 else [tuple(range(m - 1)) + (n - 1,)]
+    joined, joins = set(short_barred or []), set(full_barred or [])
 
-    def score(pick: tuple[int, ...]) -> tuple[int, int, int, int]:
+    def score(pick: tuple[int, ...]) -> tuple[int, int, int, int, int]:
         alike = sum(1 for k, i in zip(short, pick) if k and k == full[i])
-        return alike, int(pick[-1] == n - 1), int(pick[0] == 0), -sum(pick)
+        # gap k of the short system lies on gap pick[k-1]+1 of the full one when its staves are neighbours there
+        barred = sum(1 for k in joined if k < m and pick[k] == pick[k - 1] + 1 and pick[k] in joins)
+        return alike, barred, int(pick[-1] == n - 1), int(pick[0] == 0), -sum(pick)
 
     return [i + 1 for i in max(picks, key=score)]
 
@@ -747,7 +940,7 @@ def staff_maps(run: list[Sys], reads: dict[str, list[list[str]]], staves: int,
         full += [""] * (staves - len(full))
         short = staff_clefs(reads.get(s.id, []))
         short += [""] * (s.count - len(short))
-        out[s.id] = guess_staff_map(short, full)
+        out[s.id] = guess_staff_map(short, full, s.barred, run[near].barred)
     return out
 
 
@@ -832,11 +1025,18 @@ def write_piece(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]],
     return set_meter(text, p.meter_set), warn
 
 
+def _work(blocks: list[SystemRead], p: Piece, title: str, warn: list[str]) -> str:
+    """A piece's systems as its work file: voices, or a song's voices over its piano (SONG)."""
+    if p.piano:
+        return song_work_file(blocks, p.voices[:-2], title, warn)
+    return work_file(blocks, p.voices, title, warn)
+
+
 def _as_read(p: Piece, systems: list[Sys], reads: dict[str, list[list[str]]], title: str) -> tuple[str, list[str]]:
     """The work file with the meter Lector read (its voices' octaves set)."""
     warn: list[str] = []
-    text = work_file(_blocks(systems, reads, p.left_out, p.staves, p.staff_map), p.voices, title, warn)
-    return apply_octaves(text, p.voices, p.octaves), warn
+    text = _work(_blocks(systems, reads, p.left_out, p.staves, p.staff_map), p, title, warn)
+    return apply_octaves(text, p.voices, {v: by for v, by in p.octaves.items() if not (p.piano and v in HANDS)}), warn
 
 
 # --- the meter a piece opens in, set by hand -------------------------------------------
@@ -1055,11 +1255,14 @@ def _count(p: Piece, run: list[Sys], reads: dict[str, list[list[str]]]) -> None:
     p.notes = []
     p.pages = _pages(run)
     p.incipit = incipit(text)
-    p.meter, p.clefs = _header(text, "meter"), _header(text, "clefs")
+    p.meter, p.clefs = _header(text, "meter"), " ".join(staff_clef_list(p, text))
     if p.meter_set and set_meter(text, p.meter_set) == text and p.meter_set != p.meter:
         p.notes.append(f"its meter was set to {p.meter_set}, which does not fit the bars read ({p.meter}): "
                        "written as read")
     p.bars = sum(system_bars(b.staves) for b in _blocks(run, reads, p.left_out, p.staves, p.staff_map))
+    if p.piano:
+        p.notes.append("a song: its lowest two staves are a piano, read as its hands' voices"
+                       if p.staves > 2 else "a piano alone: its two staves read as its hands' voices")
     if p.left_out:
         p.notes.append(f"staff {', '.join(map(str, p.left_out))} left out: "
                        + ("the continuo's realization, printed small above its bass" if p.left_out == [p.staves - 1]
@@ -1091,8 +1294,10 @@ def propose(systems: list[Sys], reads: dict[str, list[list[str]]], collection_ti
         run = systems[i:j]
         s0 = run[0]
         left = realization(run)
-        p = Piece(n, f"Piece {n}", s0.id, run[-1].id, s0.count, piece_voices(s0.groups, s0.count, left),
-                  _pages(run), why=why, left_out=left)
+        song = is_song(run, left, reads)
+        p = Piece(n, f"Piece {n}", s0.id, run[-1].id, s0.count,
+                  song_voices(s0.groups, s0.count) if song else piece_voices(s0.groups, s0.count, left),
+                  _pages(run), why=why, left_out=left, piano=song)
         _count(p, run, reads)
         if len(p.voices) > MAX_VOICES:
             p.include = False
@@ -1129,7 +1334,7 @@ def reads_text(at: str, systems: list[Sys], reads: dict[str, list[list[str]]], p
     """The work file of a piece from system `at` on (for a section's incipit)."""
     ids = [s.id for s in systems]
     i, j = ids.index(at), ids.index(p.last) + 1
-    return work_file(_blocks(systems[i:j], reads, p.left_out, p.staves, p.staff_map), p.voices, "x", [])
+    return _work(_blocks(systems[i:j], reads, p.left_out, p.staves, p.staff_map), p, "x", [])
 
 
 # --- 5. write --------------------------------------------------------------------
@@ -1256,10 +1461,13 @@ def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
         donor = old if old and old["staves"] == count else next(
             (by_first[s.id] for s in run if s.id in by_first and by_first[s.id]["staves"] == count), None)
         left = list(donor.get("left_out") or []) if donor else realization(wide)
-        voices = donor["voices"] if donor else piece_voices(wide[0].groups, count, left)
+        # a song: as set (by hand, or proposed) for its first piece of as many staves, else seen
+        song = bool(donor.get("piano")) if donor and "piano" in donor else is_song(run, left, reads)
+        voices = (donor["voices"] if donor and bool(donor.get("piano")) == song
+                  else song_voices(wide[0].groups, count) if song else piece_voices(wide[0].groups, count, left))
         p = Piece(n, old["title"] if old else f"Piece {n}", run[0].id, run[-1].id, count, voices,
                   include=old["include"] if old else len(voices) <= MAX_VOICES,
-                  why=old["why"] if old else "set by hand", left_out=left)
+                  why=old["why"] if old else "set by hand", left_out=left, piano=song)
         p.staff_map = staff_maps(run, reads, count, plan.get("staff_maps"))
         if donor and donor["voices"] == p.voices:
             p.octaves = {v: by for v, by in (donor.get("octaves") or {}).items() if v in p.voices}
@@ -1420,7 +1628,8 @@ def plan_main(a: argparse.Namespace) -> int:
         "front_matter": empty,
         "incipits": sorted(pr.drop),
         "systems": [{"id": s.id, "staves": s.count, "found": len(s.staves),
-                     "groups": s.groups, "small": s.small, "indent": g["indent"], "incipit": g["incipit"], "heading": g["heading"],
+                     "groups": s.groups, "small": s.small, "barred": s.barred,
+                     "indent": g["indent"], "incipit": g["incipit"], "heading": g["heading"],
                      "box": boxes[s.id], "laid": laid_at.get(s.id)}
                     for s, g in zip(systems, signals(systems, reads))],
         "pieces": [p.__dict__ for p in pieces],
@@ -1507,7 +1716,7 @@ def _systems_from_plan(plan: dict[str, Any]) -> list[Sys]:
     for d in plan["systems"]:
         page, k = (int(x) for x in d["id"].split("."))
         out.append(Sys(page, k, [SimpleNamespace(top=0.0, bottom=0.0)] * d["staves"], d["groups"], 0.0, 1.0, d["staves"],
-                       small=list(d.get("small") or [])))
+                       small=list(d.get("small") or []), barred=list(d.get("barred") or [])))
     return out
 
 

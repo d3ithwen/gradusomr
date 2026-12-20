@@ -151,6 +151,8 @@ def set_octave(out: Path, plan: dict[str, Any], ns: list[int], voice: str, octav
 
     if octave not in (-1, 0, 1):
         raise ValueError("a voice moves at most one octave down or up")
+    if voice in col.HANDS and any(p.get("piano") and p["n"] in ns for p in plan["pieces"]):
+        raise ValueError(f"{voice} is a hand of the piano: it is read where it is printed")
     plan = {**plan, "pieces": [dict(p) for p in plan["pieces"]]}
     runs = _runs(plan)
     data = _data(out)
@@ -190,7 +192,7 @@ def _by_staff(q: dict[str, Any], left_out: list[int] | None = None) -> dict[int,
 
 
 def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also: list[int] | tuple[int, ...] = (),
-                left_out: list[int] | None = None) -> list[int]:
+                left_out: list[int] | None = None, piano: bool | None = None) -> list[int]:
     """Name piece n's voices `names`, top staff first, and save the plan. The
     pieces `also` take the same new names for the voices they have of the old
     ones (by name: Altus -> Haute-Contre wherever an Altus is). Their review
@@ -202,7 +204,12 @@ def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also:
     pieces `also` with as many staves, leaving out what piece n did, leave
     out the same. A voice left out leaves the review marks with its lines;
     one written again joins them as read, so a mark still applies where
-    nothing else changed. Returns the pieces changed."""
+    nothing else changed.
+
+    `piano` (None: as it is) makes piece n a song or not (SONG in
+    collection.py): its lowest two staves written are the piano, named RH
+    and LH whatever `names` gives them. A sung voice may not be named so --
+    text2music would engrave it as a hand. Returns the pieces changed."""
     from gradusomr import collection as col  # noqa: PLC0415
 
     plan = {**plan, "pieces": [dict(p) for p in plan["pieces"]]}
@@ -219,6 +226,15 @@ def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also:
     if len(names) != p["staves"] - len(left):
         raise ValueError(f"piece {n} has {p['staves'] - len(left)} voices, not {len(names)}")
     names = [col.voice_name(x) for x in names]
+    was_song = bool(p.get("piano"))
+    song = was_song if piano is None else bool(piano)
+    if song and len(names) < 2:
+        raise ValueError(f"piece {n} writes {len(names)} staff: a piano needs two")
+    if song:
+        names = [*names[:-2], *col.HANDS]
+    hands = [x for x in (names[:-2] if song else names) if col.HAND.match(x)]
+    if hands:
+        raise ValueError(f"{', '.join(hands)}: RH… and LH… name the piano's hands -- a voice sung needs another name")
     old, new_n = _by_staff(p), _by_staff({**p, "voices": names}, left)
     renamed = {old[k]: new_n[k] for k in old if k in new_n and old[k] != new_n[k]}
     runs = _runs(plan)
@@ -235,9 +251,13 @@ def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also:
         twice = sorted({v for v in new if [x.lower() for x in new].count(v.lower()) > 1})
         if twice:
             raise ValueError(f"piece {q['n']} would have two voices named {', '.join(twice)}")
+        q_song = song if q is p else bool(q.get("piano"))
+        bad = [v for v in (new[:-2] if q_song else new) if col.HAND.match(v)]
+        if bad:
+            raise ValueError(f"piece {q['n']}: {', '.join(bad)} would name a sung voice as a hand of the piano")
         here = {q_old[k]: q_new[k] for k in q_old if k in q_new and q_old[k] != q_new[k]}
         gone = {q_old[k] for k in q_old if k not in q_new}
-        if not here and q_left == q_was:
+        if not here and q_left == q_was and not (q is p and song != was_song):
             continue
         for sid in runs.get(q["n"], []):
             m = marks.get(sid)
@@ -249,6 +269,10 @@ def name_voices(out: Path, plan: dict[str, Any], n: int, names: list[str], also:
         if q_left != q_was:
             q["left_out"] = q_left
             regrown.append((q, [k for k in q_new if k not in q_old], q_new))
+        if q is p and song != was_song:
+            q["piano"] = song
+            if q_left == q_was:
+                regrown.append((q, [], q_new))      # its piano read again: counted again, no voice to join
         changed.append(q["n"])
     if not changed:
         return []
@@ -743,6 +767,7 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
         p, ids = piece["p"], piece["ids"]
         if only is not None and p["n"] != only:
             continue
+        written = col.work_voices(p, piece["text"])
         _, read_blocks = split(piece["text"])
         text, _, _ = apply(piece["text"], ids, [], marks)
         head, blocks = split(text)
@@ -760,17 +785,17 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
             stale = bool(m) and status is None
             flags = []
             if status != "corrected":
-                flags += [_flag(SYSTEM_NO.sub("", w), "read", p["voices"]) for w in piece["warn"]
+                flags += [_flag(SYSTEM_NO.sub("", w), "read", written) for w in piece["warn"]
                           if system_no(w) == i]
             if odd:
-                flags.append(_flag(odd, "check", p["voices"]))
-            flags += [_flag(SYSTEM_NO.sub("", w), "check", p["voices"]) for w in struct
+                flags.append(_flag(odd, "check", written))
+            flags += [_flag(SYSTEM_NO.sub("", w), "check", written) for w in struct
                       if system_no(w) == i and not (odd and WRITTEN_BARS.search(w))]
             for w in carry:
                 bm = AT_BAR.match(w)
                 if bm and a <= int(bm.group(1)) <= z:
-                    flags.append(_flag(w, "accidental", p["voices"]))
-            flags += [_flag(x, "layout", p["voices"]) for x in layout_notes.get(sid, [])]
+                    flags.append(_flag(w, "accidental", written))
+            flags += [_flag(x, "layout", written) for x in layout_notes.get(sid, [])]
             if sid not in reads:
                 flags.append(_flag("nothing was read here (the system was not laid out)", "layout", []))
             if stale:
@@ -780,12 +805,13 @@ def queue(out: Path, plan: dict[str, Any], only: int | None = None) -> dict[str,
                             "status": status, "uneven": bool(odd), "flags": flags, "read": rb.body, "text": b.body,
                             "original": geometry(where, p.get("left_out"), (p.get("staff_map") or {}).get(sid),
                                                  p["staves"]) if where else None})
-        clefs = re.search(r"^clefs:\s*(.*)$", piece["text"], re.M)
+        clefs = col.staff_clef_list(p, piece["text"])
         octaves = p.get("octaves") or {}
         middle = {v: m - 7 * octaves.get(v, 0) for v in p["voices"]           # where each voice lies, as read
                   if (m := col.voice_middle(piece["text"], v)) is not None}
         pieces.append({"n": p["n"], "title": p["title"], "voices": p["voices"], "include": p["include"],
-                       "clefs": clefs.group(1).split() if clefs else [], "octaves": octaves, "middle": middle,
+                       "piano": bool(p.get("piano")),
+                       "clefs": clefs, "octaves": octaves, "middle": middle,
                        "done": p["n"] in finished, "pages": p["pages"], "broken": broken, "systems": systems})
     every = [s for pc in pieces for s in pc["systems"]]
     flagged = [s for s in every if s["flags"]]
@@ -877,13 +903,14 @@ def notation(out: Path, plan: dict[str, Any], sid: str, body: str | None = None)
     """System `sid` engraved from its piece as it stands (marks applied), or
     with `body` in its place: {"svg", "bars", "problems"}. A body that does not
     parse or compile raises ValueError with Gradus's reason."""
+    from gradusomr import collection as col  # noqa: PLC0415
     from gradusomr.omr import work as wk  # noqa: PLC0415
 
     piece, i = find(out, plan, sid)
     override = {sid: body} if body is not None else None
     text, _, _ = apply(piece["text"], piece["ids"], [], load(out), override)
     if body is not None:
-        _check_voices(body, piece["p"]["voices"])
+        _check_voices(body, col.work_voices(piece["p"], piece["text"]))
     try:
         struct, carry = checks(text)
     except wk.WorkError as exc:

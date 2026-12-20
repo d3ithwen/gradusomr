@@ -171,3 +171,71 @@ def test_a_triplet_read_short_is_cut_back_to_what_rests_can_fill() -> None:
     rh = "clef.G2 key.0 time.2/4 n.1 d.4 n.2 d.16 tup3 n.3 d.16 tup3 n.4 d.32 n.5 d.16 n.6 d.16 n.7 d.16 bar".split()
     lh = "clef.F4 key.0 time.2/4 n.2 d.2 bar".split()
     assert piano(rh, lh)["RH"] == "f4/4 g4/16t a4 b4/32 c5/16 r/16t r/32 |"
+
+
+# --- a song: voices over a piano (collection.py SONG) ------------------------------------
+def _lines(text: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        name, sep, rest = line.partition(": ")
+        if line.startswith("> "):
+            out.setdefault(">", line[2:])
+        elif sep and name not in out:
+            out[name] = rest
+    return out
+
+
+def test_a_song_writes_its_voice_with_lyrics_over_the_piano_s_hands() -> None:
+    from text2music import compile_text
+
+    from gradusomr.decode import song_work_file
+    from gradusomr.omr import work as wk
+
+    voice = "clef.G2 key.0 time.3/4 r.bar bar n.4 d.2 ly c.Ma ly.- n.3 d.4 ly c.lì ly.| bar".split()
+    rh = "clef.G2 key.0 time.3/4 n.9 d.2 dot lay sp d.4 n.4 d.4 n.4 d.4 bar n.8 d.2 dot bar".split()
+    lh = "clef.F4 key.0 time.3/4 n.2 d.2 dot lay n.-2 d.2 dot bar n.2 d.2 dot bar".split()
+    warn: list[str] = []
+    text = song_work_file([SystemRead(1, [voice, rh, lh])], ["Canto"], "Malìa", warn)
+    out = _lines(text)
+    assert out["staves"] == "voices" and out["clefs"] == "G2 G2 G2 F4 F4" and out["meter"] == "3/4"
+    assert out["Canto"] == "r/2. | b4/2 a4/4 |" and out[">"] == "Ma- lì"
+    assert out["RH"] == "g5/2. | f5 |" and out["RH2"] == "r/4 b4 b4 | r/2. |"
+    assert out["LH"] == "b2/2. | b2 |" and out["LH2"] == "e2/2. | r/2. |"
+    model = compile_text(wk.assemble(wk.parse_work(text)))
+    assert [(v.label, v.staff, v.layer) for v in model.variants[0].voices] == [
+        ("Canto", 1, 1), ("RH", 2, 1), ("RH2", 2, 2), ("LH", 3, 1), ("LH2", 3, 2)]
+    assert '<label>Piano</label>' in model.mei
+
+
+def test_a_song_s_bars_and_meter_are_those_of_all_its_staves() -> None:
+    from gradusomr.decode import song_work_file
+
+    # the right hand reads a barline too many: joined where the voice and the left hand have none
+    voice = "clef.G2 key.0 time.C n.4 d.1 bar n.4 d.1 bar".split()
+    rh = "clef.G2 key.0 time.C n.9 d.2 bar n.9 d.2 bar n.9 d.1 bar".split()
+    lh = "clef.F4 key.0 time.C n.2 d.1 bar n.2 d.1 bar".split()
+    warn: list[str] = []
+    out = _lines(song_work_file([SystemRead(1, [voice, rh, lh])], ["Canto"], "t", warn))
+    assert out["RH"] == "g5/2 g5 | g5/1 |"
+    assert any("RH has 3 bars, others 2" in w for w in warn)
+    # a time sign: said once, by the voice, never again by the piano
+    voice = "clef.G2 key.0 time.C n.4 d.1 bar time.3/4 n.4 d.2 dot bar".split()
+    rh = "clef.G2 key.0 time.C n.9 d.1 bar time.3/4 n.9 d.2 dot bar".split()
+    lh = "clef.F4 key.0 time.C n.2 d.1 bar time.3/4 n.2 d.2 dot bar".split()
+    text = song_work_file([SystemRead(1, [voice, rh, lh])], ["Canto"], "t", [])
+    assert text.count("meter:3/4") == 1 and "Canto: b4/1 | meter:3/4 b4/2. |" in text
+
+
+def test_a_piano_alone_is_a_braced_staff_of_its_hands() -> None:
+    from text2music import compile_text
+
+    from gradusomr.decode import song_work_file
+    from gradusomr.omr import work as wk
+
+    rh = "clef.G2 key.1s time.C n.9 d.1 bar".split()
+    lh = "clef.F4 key.1s time.C n.2 d.1 bar".split()
+    text = song_work_file([SystemRead(1, [rh, lh])], [], "prelude", [])
+    out = _lines(text)
+    assert (out["clefs"], out["signature"], out["RH"], out["LH"]) == ("G2 F4", "1s", "g5/1 |", "b2/1 |")
+    model = compile_text(wk.assemble(wk.parse_work(text)))
+    assert [(v.staff, v.layer) for v in model.variants[0].voices] == [(1, 1), (2, 1)]

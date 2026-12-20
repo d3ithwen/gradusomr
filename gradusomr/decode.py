@@ -807,20 +807,19 @@ def ficta_to_figures(parsed: list[list[list[Bar]]], voices: list[str], warn: lis
             warn.append(f"{name}: a continuo part, {moved} accidental(s) over notes read as figures, not ficta")
 
 
-def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: str = "untitled",
-              warnings: list[str] | None = None) -> str:
-    warn = warnings if warnings is not None else []
-    nst = max((len(b.staves) for b in blocks), default=0)
-    voices = voices or DEFAULT_VOICES.get(nst, [f"V{k + 1}" for k in range(nst)])
-    parsed = [even_barlines(even_bars([parse_tokens(t) for t in b.staves], f"system {n}", b.first_bar, voices, warn),
-                            f"system {n}", b.first_bar, warn) for n, b in enumerate(blocks, 1)]
-    stray_keys(parsed, voices, warn)
-    ficta_to_figures(parsed, voices, warn)
-    # header from the first system: clefs, signature, meter
+def _even(blocks: list[SystemRead], names: list[str], warn: list[str]) -> list[list[list[Bar]]]:
+    """Each system's staves parsed, held to one bar count and one barline per bar."""
+    return [even_barlines(even_bars([parse_tokens(t) for t in b.staves], f"system {n}", b.first_bar, names, warn),
+                          f"system {n}", b.first_bar, warn) for n, b in enumerate(blocks, 1)]
+
+
+def _sung_head(parsed: list[list[list[Bar]]], nst: int) -> tuple[list[VoiceState], list[str], str, str | None]:
+    """The sung voices' states as the first system sets them: clef per voice,
+    the signature and time sign (the first voice to read one)."""
     states = [VoiceState() for _ in range(nst)]
     clefs, key, time_tok = [], "key.0", None
     for k in range(nst):
-        first = parsed[0][k] if k < len(parsed[0]) else []
+        first = parsed[0][k] if parsed and k < len(parsed[0]) else []
         c = next((e.value for b in first for e in b.events if e.kind == "clef"), "clef.G2")
         clefs.append(c)
         states[k].clef = c
@@ -829,8 +828,72 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
             key = kk
         t = next((e.value for b in first[:1] for e in b.events if e.kind == "time"), None)
         time_tok = time_tok or t
-    for s in states:
-        s.key = key
+    for st in states:
+        st.key = key
+    return states, clefs, key, time_tok
+
+
+def _sung_lines(n: int, b: SystemRead, staves: list[list[Bar]], nbars: int, plan: list[tuple[Fraction, str | None]],
+                bar_len0: Fraction, states: list[VoiceState], voices: list[str], warn: list[str],
+                say_meter: bool = True) -> list[str]:
+    """One system's sung voices: a line each, and its lyrics under it."""
+    lens = [q for q, _ in plan]
+    changes = [c for _, c in plan]
+    lines: list[str] = []
+    for k in range(len(states)):
+        st = states[k]
+        st.dur = None                                     # restate durations per block
+        notes: list[str] = []
+        lyr: list[str] = []
+        bars = staves[k] if k < len(staves) else []
+        for j in range(nbars):
+            q = lens[j] if j < len(lens) else bar_len0
+            bar, short = fit_bar(bars[j] if j < len(bars) else Bar([], "bar"), q)
+            where = f"system {n}: {voices[k]} bar {b.first_bar + j}"
+            if j >= len(bars) or not bars[j].events:
+                warn.append(f"{where} read empty, filled with a rest")
+            elif len(bar.events) < len(bars[j].events):
+                warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last events dropped")
+            elif bar.quarters < bars[j].quarters:
+                warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last note held to the barline")
+            elif bar.quarters > bars[j].quarters:
+                warn.append(f"{where} read {bars[j].quarters} quarters for {q}: one note, read as a breve")
+            elif short:
+                warn.append(f"{where} read {bars[j].quarters} quarters for {q}: rest added")
+            nt, ly = bar_t2m(bar, st, q, warn, f"{n}/{k}")
+            if short > 0:
+                # keep the voice on the barlines (a misread value must not shift the
+                # rest of the piece, and `||`/repeats must fall on a barline)
+                nt = nt[:-1] + ["r" + d for d in fill_rests(short)] + nt[-1:]
+                st.dur = None
+                st.tied_from = None
+            if say_meter and k == 0 and j < len(changes) and changes[j]:
+                nt = [f"meter:{changes[j]}", *nt]            # one voice says it for all
+            notes += nt
+            lyr += ly
+        lines.append(f"{voices[k]}: " + " ".join(notes))
+        if any(x not in ("*",) for x in lyr) and any(x not in ("_", "*") for x in lyr):
+            lines.append("> " + " ".join(lyr))
+    return lines
+
+
+def _short_voices(staves: list[list[Bar]], nbars: int, names: list[str], n: int, warn: list[str]) -> None:
+    for k, s in enumerate(staves):
+        if len(s) != nbars:
+            warn.append(f"system {n}: {names[k] if k < len(names) else f'staff {k + 1}'} has {len(s)} bars, "
+                        f"others {nbars}")
+
+
+def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: str = "untitled",
+              warnings: list[str] | None = None) -> str:
+    warn = warnings if warnings is not None else []
+    nst = max((len(b.staves) for b in blocks), default=0)
+    voices = voices or DEFAULT_VOICES.get(nst, [f"V{k + 1}" for k in range(nst)])
+    parsed = _even(blocks, voices, warn)
+    stray_keys(parsed, voices, warn)
+    ficta_to_figures(parsed, voices, warn)
+    # header from the first system: clefs, signature, meter
+    states, clefs, key, time_tok = _sung_head(parsed, nst)
     plan = meter_plan(parsed)
     bar_len0 = next((p[0][0] for p in plan if p), Fraction(4))
     lines = [f"title: {title}", f"meter: {meter_text(time_tok, bar_len0)}", "staves: voices",
@@ -840,46 +903,9 @@ def work_file(blocks: list[SystemRead], voices: list[str] | None = None, title: 
     lines.append("")
     for n, (b, staves) in enumerate(zip(blocks, parsed), 1):
         nbars = max((len(s) for s in staves), default=0)
-        for k, s in enumerate(staves):
-            if len(s) != nbars:
-                warn.append(f"system {n}: {voices[k]} has {len(s)} bars, others {nbars}")
-        lens = [q for q, _ in plan[n - 1]]
-        changes = [c for _, c in plan[n - 1]]
+        _short_voices(staves, nbars, voices, n, warn)
         lines.append(f"## {n} (bars {b.first_bar}-{b.first_bar + nbars - 1})")
-        for k in range(nst):
-            st = states[k]
-            st.dur = None                                     # restate durations per block
-            notes: list[str] = []
-            lyr: list[str] = []
-            bars = staves[k] if k < len(staves) else []
-            for j in range(nbars):
-                q = lens[j] if j < len(lens) else bar_len0
-                bar, short = fit_bar(bars[j] if j < len(bars) else Bar([], "bar"), q)
-                where = f"system {n}: {voices[k]} bar {b.first_bar + j}"
-                if j >= len(bars) or not bars[j].events:
-                    warn.append(f"{where} read empty, filled with a rest")
-                elif len(bar.events) < len(bars[j].events):
-                    warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last events dropped")
-                elif bar.quarters < bars[j].quarters:
-                    warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last note held to the barline")
-                elif bar.quarters > bars[j].quarters:
-                    warn.append(f"{where} read {bars[j].quarters} quarters for {q}: one note, read as a breve")
-                elif short:
-                    warn.append(f"{where} read {bars[j].quarters} quarters for {q}: rest added")
-                nt, ly = bar_t2m(bar, st, q, warn, f"{n}/{k}")
-                if short > 0:
-                    # keep the voice on the barlines (a misread value must not shift the
-                    # rest of the piece, and `||`/repeats must fall on a barline)
-                    nt = nt[:-1] + ["r" + d for d in fill_rests(short)] + nt[-1:]
-                    st.dur = None
-                    st.tied_from = None
-                if k == 0 and j < len(changes) and changes[j]:
-                    nt = [f"meter:{changes[j]}", *nt]            # one voice says it for all
-                notes += nt
-                lyr += ly
-            lines.append(f"{voices[k]}: " + " ".join(notes))
-            if any(x not in ("*",) for x in lyr) and any(x not in ("_", "*") for x in lyr):
-                lines.append("> " + " ".join(lyr))
+        lines += _sung_lines(n, b, staves, nbars, plan[n - 1], bar_len0, states, voices, warn)
         lines.append("")
     return "\n".join(lines)
 
@@ -1104,6 +1130,106 @@ def piano_bar(layers: list[list[Event]], st: StaffState, q: Fraction, warn: list
     return out
 
 
+def _piano_voices(parsed: list[list[list[Bar]]], warn: list[str], names: tuple[str, str] = ("RH", "LH")
+                  ) -> list[list[str]]:
+    """Each piano staff's voices (RH, RH2, ...; LH, ...): as many as it prints at
+    once anywhere, MAX_LAYERS at most. `parsed` holds the two staves a system."""
+    nl = [1, 1]
+    for staves in parsed:
+        for s, bars in enumerate(staves[:2]):
+            for bar in bars:
+                if len(bar.layers) > MAX_LAYERS:
+                    warn.append(f"{names[s]}: {len(bar.layers)} voices read in a bar, the last dropped")
+                nl[s] = max(nl[s], min(MAX_LAYERS, len(bar.layers)))
+    return [list(PIANO_VOICES[s][:nl[s]]) for s in range(2)]
+
+
+def _piano_head(parsed: list[list[list[Bar]]]) -> tuple[list[StaffState], str, str | None]:
+    """The piano staves' states as the first system sets them (the header says
+    their clefs and the signature), and the time sign read there."""
+    first = parsed[0] if parsed else [[], []]
+    states = []
+    for s, default in enumerate(("clef.G2", "clef.F4")):
+        c = next((e.value for bar in first[s] for e in bar.events if e.kind == "clef"), default)
+        states.append(StaffState(c))
+    key = next((e.value for bar in first[0][:1] for e in bar.events if e.kind == "key"), "key.0")
+    time_tok = next((e.value for x in first for bar in x[:1] for e in bar.events if e.kind == "time"), None)
+    for st in states:
+        st.key = st.t2m_key = key
+        st.t2m_clef = st.clef                      # the header says them
+    return states, key, time_tok
+
+
+def _piano_tokens(n: int, b: SystemRead, staves: list[list[Bar]], nbars: int,
+                  plan: list[tuple[Fraction, str | None]], bar_len0: Fraction, opens: list[bool],
+                  states: list[StaffState], labels: list[list[str]], written: list[dict[str, list[str]]],
+                  warn: list[str], say_meter: bool = True, names: tuple[str, str] = ("RH", "LH")) -> None:
+    """One system of the two piano staves -> its voices' tokens, appended to
+    `written` (one dict a system: voice -> tokens; the system before it is
+    reached back into when its last barline opens a repeat)."""
+    lens = [q for q, _ in plan]
+    changes = [c for _, c in plan]
+    voice_toks: dict[str, list[str]] = {}
+    written.append(voice_toks)
+    for s in range(2):
+        st = states[s]
+        st.durs = [None] * MAX_LAYERS                     # restate durations per block
+        nl = len(labels[s])
+        texts: list[list[str]] = [[] for _ in range(nl)]
+        for j in range(nbars):
+            q = lens[j] if j < len(lens) else bar_len0
+            src = staves[s][j] if j < len(staves[s]) else Bar([], "bar")
+            where = f"system {n}: {names[s]} bar {b.first_bar + j}"
+            fitted: list[tuple[list[Event], Fraction]] = []
+            for k in range(nl):
+                layer = src.layers[k] if k < len(src.layers) else []
+                fb, short = fit_bar(Bar(layer, src.barline), q)
+                lq = layer_quarters(layer)
+                if k == 0:
+                    if not layer:
+                        warn.append(f"{where} read empty, filled with a rest")
+                    elif len(fb.events) < len(layer):
+                        warn.append(f"{where} read {lq} quarters for {q}: last events dropped")
+                    elif fb.quarters < lq:
+                        warn.append(f"{where} read {lq} quarters for {q}: last note held to the barline")
+                    elif short:
+                        warn.append(f"{where} read {lq} quarters for {q}: rest added")
+                elif len(fb.events) < len(layer):
+                    warn.append(f"{where}, voice {k + 1}: read {lq} quarters for {q}: last events dropped")
+                fitted.append((fb.events, short))
+            said = say_meter and s == 0 and j < len(changes) and bool(changes[j])
+            toks = piano_bar([f[0] for f in fitted], st, q, warn, where, said, opens[j])
+            for k in range(nl):
+                tk = toks[k]
+                if opens[j]:                    # the barline before it opens a repeat
+                    before = texts[k] if j else (written[-2].get(labels[s][k]) if len(written) > 1 else None)
+                    if before:
+                        before[-1] = OPEN_REPEAT.get(before[-1], before[-1])
+                    else:
+                        tk.insert(0, "|:")
+                if fitted[k][1] > 0:
+                    tk += ["r" + d for d in fill_rests(fitted[k][1])]
+                    st.durs[k] = None
+                    st.ties[k] = None
+                tk.append(BAR_T2M.get(src.barline, "|") if src.barline else "|")
+                st.barline = src.barline
+                if said and k == 0:
+                    tk.insert(0, f"meter:{changes[j]}")       # one voice says it for all
+                texts[k] += tk
+        for k in range(nl):
+            voice_toks[labels[s][k]] = texts[k]
+
+
+def _silent(labels: list[list[str]], written: list[dict[str, list[str]]], warn: list[str]) -> set[str]:
+    """A piano staff's second or third voice that never sounds: left out (text2music's
+    piano layout lays a silent voice by position, which can move a hand)."""
+    silent = {label for row in labels for label in row[1:]
+              if not any(t[:1] in "abcdefg[" for vt in written for t in vt.get(label, []))}
+    if silent:
+        warn.append(f"{', '.join(sorted(silent))}: no note read in the whole piece, left out")
+    return silent
+
+
 def piano_work_file(blocks: list[SystemRead], title: str = "untitled", warnings: list[str] | None = None,
                     clef_changes: bool = True) -> str:
     """Systems of a grand staff (treble staff, bass staff) -> a `staves: piano`
@@ -1128,24 +1254,8 @@ def piano_work_file(blocks: list[SystemRead], title: str = "untitled", warnings:
         bars = even_bars([parse_tokens(t) for t in staves], f"system {n}", b.first_bar, names, warn)
         parsed.append(even_barlines(bars, f"system {n}", b.first_bar, warn))
     stray_keys(parsed, names, warn)
-    nl = [1, 1]
-    for staves in parsed:
-        for s, bars in enumerate(staves):
-            for bar in bars:
-                if len(bar.layers) > MAX_LAYERS:
-                    warn.append(f"{names[s]}: {len(bar.layers)} voices read in a bar, the last dropped")
-                nl[s] = max(nl[s], min(MAX_LAYERS, len(bar.layers)))
-    labels = [list(PIANO_VOICES[s][:nl[s]]) for s in range(2)]
-    first = parsed[0] if parsed else [[], []]
-    states = []
-    for s, default in enumerate(("clef.G2", "clef.F4")):
-        c = next((e.value for bar in first[s] for e in bar.events if e.kind == "clef"), default)
-        states.append(StaffState(c))
-    key = next((e.value for bar in first[0][:1] for e in bar.events if e.kind == "key"), "key.0")
-    time_tok = next((e.value for x in first for bar in x[:1] for e in bar.events if e.kind == "time"), None)
-    for st in states:
-        st.key = st.t2m_key = key
-        st.t2m_clef = st.clef                      # the header says them
+    labels = _piano_voices(parsed, warn)
+    states, key, time_tok = _piano_head(parsed)
     plan = meter_plan(parsed)
     bar_len0 = next((p[0][0] for p in plan if p), Fraction(4))
     lines = [f"title: {title}", f"meter: {meter_text(time_tok, bar_len0)}", "staves: piano",
@@ -1153,70 +1263,84 @@ def piano_work_file(blocks: list[SystemRead], title: str = "untitled", warnings:
     if key != "key.0":
         lines.append(f"signature: {key_t2m(key)}")
     lines.append("")
-    written: list[tuple[str, dict[str, list[str]]]] = []      # per system: its heading, each voice's tokens
+    heads: list[str] = []
+    written: list[dict[str, list[str]]] = []      # per system: each voice's tokens
     for n, (b, staves) in enumerate(zip(blocks, parsed), 1):
         nbars = max((len(x) for x in staves), default=0)
         for s, x in enumerate(staves):
             if len(x) != nbars:
                 warn.append(f"system {n}: {names[s]} has {len(x)} bars, the other {nbars}")
-        lens = [q for q, _ in plan[n - 1]]
-        changes = [c for _, c in plan[n - 1]]
         opens = [any(j < len(x) and x[j].opens for x in staves) for j in range(nbars)]
-        voice_toks: dict[str, list[str]] = {}
-        written.append((f"## {n} (bars {b.first_bar}-{b.first_bar + nbars - 1})", voice_toks))
-        for s in range(2):
-            st = states[s]
-            st.durs = [None] * MAX_LAYERS                     # restate durations per block
-            texts: list[list[str]] = [[] for _ in range(nl[s])]
-            for j in range(nbars):
-                q = lens[j] if j < len(lens) else bar_len0
-                src = staves[s][j] if j < len(staves[s]) else Bar([], "bar")
-                where = f"system {n}: {names[s]} bar {b.first_bar + j}"
-                fitted: list[tuple[list[Event], Fraction]] = []
-                for k in range(nl[s]):
-                    layer = src.layers[k] if k < len(src.layers) else []
-                    fb, short = fit_bar(Bar(layer, src.barline), q)
-                    lq = layer_quarters(layer)
-                    if k == 0:
-                        if not layer:
-                            warn.append(f"{where} read empty, filled with a rest")
-                        elif len(fb.events) < len(layer):
-                            warn.append(f"{where} read {lq} quarters for {q}: last events dropped")
-                        elif fb.quarters < lq:
-                            warn.append(f"{where} read {lq} quarters for {q}: last note held to the barline")
-                        elif short:
-                            warn.append(f"{where} read {lq} quarters for {q}: rest added")
-                    elif len(fb.events) < len(layer):
-                        warn.append(f"{where}, voice {k + 1}: read {lq} quarters for {q}: last events dropped")
-                    fitted.append((fb.events, short))
-                toks = piano_bar([f[0] for f in fitted], st, q, warn, where,
-                                 s == 0 and j < len(changes) and bool(changes[j]), opens[j])
-                for k in range(nl[s]):
-                    tk = toks[k]
-                    if opens[j]:                    # the barline before it opens a repeat
-                        before = texts[k] if j else (written[-2][1][labels[s][k]] if len(written) > 1 else None)
-                        if before:
-                            before[-1] = OPEN_REPEAT.get(before[-1], before[-1])
-                        else:
-                            tk.insert(0, "|:")
-                    if fitted[k][1] > 0:
-                        tk += ["r" + d for d in fill_rests(fitted[k][1])]
-                        st.durs[k] = None
-                        st.ties[k] = None
-                    tk.append(BAR_T2M.get(src.barline, "|") if src.barline else "|")
-                    st.barline = src.barline
-                    if s == 0 and k == 0 and j < len(changes) and changes[j]:
-                        tk.insert(0, f"meter:{changes[j]}")       # one voice says it for all
-                    texts[k] += tk
-            for k in range(nl[s]):
-                voice_toks[labels[s][k]] = texts[k]
-    silent = {label for row in labels for label in row[1:]
-              if not any(t[:1] in "abcdefg[" for _, vt in written for t in vt.get(label, []))}
-    if silent:
-        warn.append(f"{', '.join(sorted(silent))}: no note read in the whole piece, left out")
-    for head, voice_toks in written:
+        heads.append(f"## {n} (bars {b.first_bar}-{b.first_bar + nbars - 1})")
+        _piano_tokens(n, b, staves, nbars, plan[n - 1], bar_len0, opens, states, labels, written, warn)
+    silent = _silent(labels, written, warn)
+    for head, voice_toks in zip(heads, written):
         lines.append(head)
         lines += [f"{label}: " + " ".join(t for t in toks if clef_changes or not t.startswith("clef:"))
                   for label, toks in voice_toks.items() if label not in silent]
+        lines.append("")
+    return "\n".join(lines)
+
+
+# --- a song: voices over a piano -------------------------------------------------------
+def song_work_file(blocks: list[SystemRead], voices: list[str], title: str = "untitled",
+                   warnings: list[str] | None = None, clef_changes: bool = True) -> str:
+    """Systems of sung staves over a piano's two -> a `staves: voices` work file
+    in which the piano's voices are named for its hands (RH, RH2, ..., LH, ...),
+    so text2music engraves them on a braced grand staff under the singers
+    (0.20.0). `voices` names the sung staves, top first; the two staves below
+    them are the piano. The singers are written as `work_file` writes voices
+    (lyrics, figures), the hands as `piano_work_file` writes them (several
+    voices a staff); bar counts, barlines and the meter are those of all the
+    staves together, the meter said once, by the top voice. `clef_changes=False`
+    writes no `clef:` after the header in the piano (`infer.piano_text`)."""
+    warn = warnings if warnings is not None else []
+    nv = len(voices)
+    names = [*voices, "RH", "LH"]
+    fixed: list[SystemRead] = []
+    for n, b in enumerate(blocks, 1):
+        staves = list(b.staves)
+        if len(staves) != nv + 2:
+            warn.append(f"system {n}: {len(staves)} staves read, the song has {nv + 2}")
+            staves = staves[:nv + 2] + [[] for _ in range(nv + 2 - len(staves))]
+        fixed.append(SystemRead(b.first_bar, staves))
+    parsed = _even(fixed, names, warn)
+    stray_keys(parsed, names, warn)
+    sung = [p[:nv] for p in parsed]
+    piano = [p[nv:] for p in parsed]
+    ficta_to_figures(sung, voices, warn)
+    states, clefs, key, time_tok = _sung_head(sung, nv)
+    labels = _piano_voices(piano, warn)
+    hands, piano_key, piano_time = _piano_head(piano)
+    if not nv:
+        key, time_tok = piano_key, piano_time
+    time_tok = time_tok or piano_time
+    for st in hands:                                 # one signature for the score: the singers'
+        st.key = st.t2m_key = key
+    plan = meter_plan(parsed)
+    bar_len0 = next((p[0][0] for p in plan if p), Fraction(4))
+    heads: list[str] = []
+    sung_lines: list[list[str]] = []
+    written: list[dict[str, list[str]]] = []
+    for n, (b, staves) in enumerate(zip(fixed, parsed), 1):
+        nbars = max((len(s) for s in staves), default=0)
+        _short_voices(staves, nbars, names, n, warn)
+        opens = [any(j < len(x) and x[j].opens for x in staves) for j in range(nbars)]
+        heads.append(f"## {n} (bars {b.first_bar}-{b.first_bar + nbars - 1})")
+        sung_lines.append(_sung_lines(n, b, staves[:nv], nbars, plan[n - 1], bar_len0, states, voices, warn))
+        _piano_tokens(n, b, staves[nv:], nbars, plan[n - 1], bar_len0, opens, hands, labels, written, warn,
+                      say_meter=not nv)
+    silent = _silent(labels, written, warn)
+    hand_voices = [(s, label) for s in range(2) for label in labels[s] if label not in silent]
+    lines = [f"title: {title}", f"meter: {meter_text(time_tok, bar_len0)}", "staves: voices",
+             "clefs: " + " ".join([*(clef_t2m(c) for c in clefs), *(clef_t2m(hands[s].clef) for s, _ in hand_voices)])]
+    if key != "key.0":
+        lines.append(f"signature: {key_t2m(key)}")
+    lines.append("")
+    for head, mine, voice_toks in zip(heads, sung_lines, written):
+        lines.append(head)
+        lines += mine
+        lines += [f"{label}: " + " ".join(t for t in voice_toks[label] if clef_changes or not t.startswith("clef:"))
+                  for _, label in hand_voices]
         lines.append("")
     return "\n".join(lines)

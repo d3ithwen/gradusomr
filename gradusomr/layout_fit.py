@@ -333,15 +333,38 @@ def group_staves(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[list[Any]
 
 def systems_of(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[list[Any]]:
     """Gradus's systems by connection, with the groups of one system joined
-    again where only their aligned barlines show they belong together."""
+    again where only their aligned barlines show they belong together --
+    unless the page shows them to be systems of their own (`_apart`)."""
     groups = group_staves(lay, ink, staves)
-    out: list[list[Any]] = []
+    out: list[list[list[Any]]] = []
     for g in groups:
-        if out and _one_system(lay, ink, out[-1], g):
-            out[-1] = out[-1] + g
+        if out and _one_system(lay, ink, [s for part in out[-1] for s in part], g):
+            out[-1].append(list(g))
         else:
-            out.append(list(g))
-    return out
+            out.append([list(g)])
+    alone = [parts[0] for parts in out if len(parts) == 1]
+    done: list[list[Any]] = []
+    for parts in out:
+        if len(parts) > 1 and _apart(parts, alone):
+            done += parts
+        else:
+            done.append([s for p in parts for s in p])
+    return done
+
+
+def _apart(parts: list[list[Any]], alone: list[list[Any]]) -> bool:
+    """Groups joined by their aligned barlines that are systems of their own
+    after all: each has the staves of a system standing alone on the page,
+    and they lie as far apart as the page's systems do. Two systems whose
+    bars happen to line up (Tosti, Malìa p. 4: four bars each, barlines
+    within 4 px) are not a double choir, whose choirs make every system of
+    its pages, or stand closer than its systems."""
+    sizes = {len(a) for a in alone}
+    if len(alone) < 2 or not all(len(p) in sizes for p in parts):
+        return False
+    between = [b[0].top - a[-1].top for a, b in itertools.pairwise(alone)]
+    inside = [b[0].top - a[-1].top for a, b in itertools.pairwise(parts)]
+    return min(inside) >= 0.9 * min(between)
 
 
 def page_cost(sheet: Sheet, offs: list[float]) -> float:

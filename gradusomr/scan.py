@@ -9,7 +9,9 @@ edge, a slight tilt. So, per page:
 1. flatten the paper: divide by the background (a closing that wipes out
    thin ink) -- uneven lighting and the grey paper become white;
 2. binarize (Otsu) -- staff lines and glyphs become black;
-3. drop solid dark blobs touching the border (book edge, scanner lid);
+3. drop solid dark blobs touching the border (book edge, scanner lid),
+   and large ones lying along the edges -- not a system that a stroke the
+   scan drew in from the border touches: the stroke is cut instead;
 4. deskew: the angle whose rows are most sharply inked (staff lines);
 5. dewarp: a page that did not lie flat bows its staff lines (the Hassler
    scan drifts ~6 px across the width, so no pixel row is inked over 40 %);
@@ -57,18 +59,64 @@ def binarize(img: np.ndarray) -> np.ndarray:
     return bw
 
 
+BLOB_AREA = 0.02       # of the page: a dark blob touching the border this large is the scan's...
+BLOB_EDGE = 0.10       # ... when most of its ink lies this near the page's edges (of its width or height)
+STROKE = 24            # px: a line the scan drew in from the border is one run of ink this thin, across it
+
+
 def drop_border_blobs(bw: np.ndarray) -> np.ndarray:
+    """Solid dark blobs touching the border (book edge, scanner lid) and
+    large ones lying mostly along the edges. Not a system the scan's stroke
+    from the border touches: its ink lies inside the page (Tosti, Malìa
+    p. 4: a stroke from the left edge into the last system made the whole
+    system one blob of 2.07 % of the page, and it was wiped out). Such a
+    stroke is cut where it runs in from the border (`_cut_strokes`)."""
     ink = (bw == 0).astype(np.uint8)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
     h, w = bw.shape
+    bh, bv = int(BLOB_EDGE * h), int(BLOB_EDGE * w)
+    edges = np.zeros((h, w), dtype=bool)
+    edges[:bh], edges[h - bh:], edges[:, :bv], edges[:, w - bv:] = True, True, True, True
+    along = np.bincount(lab[edges], minlength=n)
     out = bw.copy()
     for i in range(1, n):
         x, y, cw, ch, area = stats[i]
         touches = x == 0 or y == 0 or x + cw >= w or y + ch >= h
+        if not touches:
+            continue
         solid = cw > 20 and ch > 20 and area > 0.5 * cw * ch
-        if touches and (solid or area > 0.02 * h * w):
+        if area > BLOB_AREA * h * w and not solid and along[i] < 0.5 * area:
+            _cut_strokes(out, lab, i, stats[i])
+        elif solid or area > BLOB_AREA * h * w:
             out[lab == i] = 255
     return out
+
+
+def _cut_strokes(out: np.ndarray, lab: np.ndarray, i: int, box: np.ndarray) -> None:
+    """Erase component `i`'s thin strokes running in from the page's border:
+    from each edge it touches, the columns (rows) where it is one run of ink
+    at most `STROKE` px across, up to the first where it is not -- a brace
+    or a system line is taller, a staff five runs (Malìa p. 4: the stroke is
+    10-16 px, the system's brace 150 px and more)."""
+    h, w = lab.shape
+    x, y, cw, ch, _ = box
+    comp = lab[y:y + ch, x:x + cw] == i
+    view = out[y:y + ch, x:x + cw]
+    for axis, at_start, at_end in ((0, x == 0, x + cw >= w), (1, y == 0, y + ch >= h)):
+        thick = comp.sum(axis=axis)                      # per column (axis 0) or row (axis 1)
+        starts = np.take(comp, [0], axis=axis).sum(axis=axis) + (
+            np.diff(comp.astype(np.int8), axis=axis) == 1).sum(axis=axis)
+        n = len(thick)
+        for touching, order in ((at_start, range(n)), (at_end, range(n - 1, -1, -1))):
+            if not touching:
+                continue
+            for k in order:
+                if thick[k] > STROKE or starts[k] > 1:
+                    break
+                if axis == 0:
+                    view[:, k][comp[:, k]] = 255
+                else:
+                    view[k, :][comp[k, :]] = 255
 
 
 EDGE_BAND = 0.02        # a mark wholly this near an edge (of the page's width or height) is the scan's,

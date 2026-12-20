@@ -133,7 +133,18 @@ The notation
   when it carries chords) holds only when the lowest voice is unnamed. The
   hand is in the name rather than a header of its own, so the voice line
   says where it is engraved and adding or removing a voice moves no other
-  voice. In ``staves: voices`` the names are labels only.
+  voice.
+* A SONG (0.20.0): in ``staves: voices`` the voices named for a hand are the
+  PIANO — a braced treble and bass staff under every sung voice's staff,
+  labelled Piano — ``Canto: …`` ``RH: …`` ``RH2: …`` ``LH: …``, the hands on
+  their staves by the rules above (at most three each, never moved or
+  split, layers in voice order). The sung voices keep a labelled staff
+  each, bracketed when there are two or more; the piano's barlines are
+  drawn through both of its staves, the singers' are not joined to it.
+  ``clefs:`` still names one per voice in order: a hand's voices name its
+  staff's clef (two naming different ones are refused; unnamed, G2 and
+  F4). A hand's dynamics stand between the piano staves. Without a voice
+  named for a hand the score is the vocal score it always was.
 * A MODULATION says where it goes and how (0.49.0): ``to: G major`` names
   the destination key (``key:`` is the origin; the signature stays the
   origin's, and the destination's accidentals are written as accidentals),
@@ -482,9 +493,9 @@ class _Elem:
 @dataclass(frozen=True)
 class ModelVoice:
     label: str
-    staff: int           # piano: 1 = treble, 2 = bass; voices: the voice's own staff
+    staff: int           # piano: 1 = treble, 2 = bass; voices: the voice's own staff, a hand's its piano staff (0.20.0)
     layer: int           # 1-based within its staff
-    clef: str = ""       # voices layout: the staff's clef token (G2, G2v, C3, F4 …)
+    clef: str = ""       # voices layout: the staff's clef token (G2, G2v, C3, F4 …), a hand's its piano staff's
     #: Piano layout, the lowest voice with chords: the bass-staff layer that
     #: holds each event's lowest note (0 = the voice is not split).
     bass_layer: int = 0
@@ -1889,6 +1900,52 @@ def _assign_staves(
     return staff, split
 
 
+def _song_staves(
+    voices: list[list[_Elem]], labels: list[str], header_clefs: list[str], n_sung: int, who: str = "",
+) -> tuple[list[int], list[int], list[str]]:
+    """Staff, layer and clef per voice of a vocal score (``staves: voices``).
+    A voice not named for a hand has a staff of its own, numbered in voice
+    order, in the clef `clefs:` names for it or its register's. A song
+    (0.20.0): a voice named for a hand (`_hand_staff`) plays on the piano
+    staff under the `n_sung` sung staves — RH… the treble one, LH… the bass
+    one — its layer in voice order, at most MAX_LAYERS_PER_STAFF per hand;
+    its clef is its staff's, named by its voices (alike) or G2 / F4."""
+    staves: list[int] = []
+    layers: list[int] = []
+    clefs: list[str] = []
+    sung = 0
+    played = {1: 0, 2: 0}
+    for i, elems in enumerate(voices):
+        named = header_clefs[i] if i < len(header_clefs) else ""
+        hand = _hand_staff(labels[i])
+        if hand is None:
+            sung += 1
+            staves.append(sung)
+            layers.append(1)
+            clefs.append(named or _auto_clef(elems))
+        else:
+            played[hand] += 1
+            staves.append(n_sung + hand)
+            layers.append(played[hand])
+            clefs.append(named)
+    for s, hand_name, where, usual in ((1, "right", "treble", "g2"), (2, "left", "bass", "f4")):
+        mine = [i for i in range(len(voices)) if staves[i] == n_sung + s and _hand_staff(labels[i])]
+        if len(mine) > MAX_LAYERS_PER_STAFF:
+            raise Text2MusicError(
+                f"{who}{len(mine)} voices are named for the {hand_name} hand "
+                f"({', '.join(labels[i] for i in mine)}) — the {where} staff holds at most {MAX_LAYERS_PER_STAFF}"
+            )
+        named_clefs = {clefs[i] for i in mine if clefs[i]}
+        if len(named_clefs) > 1:
+            raise Text2MusicError(
+                f"{who}clefs: names {' and '.join(sorted(c.upper() for c in named_clefs))} for the voices of "
+                f"the {hand_name} hand ({', '.join(labels[i] for i in mine)}) — they share the piano's {where} staff"
+            )
+        for i in mine:
+            clefs[i] = next(iter(named_clefs)) if named_clefs else usual
+    return staves, layers, clefs
+
+
 @dataclass(frozen=True)
 class _Piece:
     """One timed item of a voice inside one measure: a written note piece
@@ -2999,11 +3056,14 @@ def compile_text(text: str) -> CompiledModel:
     measure_q = Fraction(4 * count, unit)
     multi = len(parsed.variants) > 1
     voice_staves = parsed.layout == "voices"
-    # A vocal score has one staff per voice of the widest variant; a variant
-    # with fewer voices leaves the remaining staves resting.
-    n_staves = max(len(pv.labels) for pv in parsed.variants) if voice_staves else 2
-    staff_clefs: list[str] = []
-    staff_labels: list[str] = []
+    # A vocal score has one staff per sung voice of the widest variant; a
+    # variant with fewer voices leaves the remaining staves resting. A song
+    # (0.20.0): the voices named for a hand play on a piano staff under them.
+    n_sung = max(sum(1 for label in pv.labels if _hand_staff(label) is None) for pv in parsed.variants)
+    with_piano = voice_staves and any(_hand_staff(label) for pv in parsed.variants for label in pv.labels)
+    n_staves = n_sung + (2 if with_piano else 0) if voice_staves else 2
+    staff_clefs: list[str] = [""] * n_staves if voice_staves else []
+    staff_labels: list[str] = [""] * n_staves if voice_staves else []
     if not voice_staves:
         # The piano staff's two clefs (0.7.1): `clefs:` names the treble
         # staff's, then the bass staff's; unnamed, G2 and F4.
@@ -3128,18 +3188,14 @@ def compile_text(text: str) -> CompiledModel:
         split = [False] * nv
         bass_layer = [0] * nv
         if voice_staves:
-            staves = list(range(1, nv + 1))
-            layer_of = [1] * nv
-            clefs = [
-                parsed.clefs[i] if i < len(parsed.clefs) and parsed.clefs[i] else _auto_clef(elems)
-                for i, elems in enumerate(voices)
-            ]
+            staves, layer_of, clefs = _song_staves(voices, pv.labels, parsed.clefs, n_sung, who)
             # The first variant names and clefs the staves; a later one only
-            # adds staves it is the first to reach.
+            # names those it is the first to reach.
             for i in range(nv):
-                if i >= len(staff_clefs):
-                    staff_clefs.append(clefs[i])
-                    staff_labels.append(pv.labels[i])
+                s = staves[i]
+                if not staff_clefs[s - 1]:
+                    staff_clefs[s - 1] = clefs[i]
+                    staff_labels[s - 1] = "" if s > n_sung else pv.labels[i]
         else:
             staves, split = _assign_staves(voices, pv.labels, who)
             layer_of = []
@@ -3177,7 +3233,7 @@ def compile_text(text: str) -> CompiledModel:
             _write_voice(
                 vi, i, elems, bars, events, cursor_q - lead_q,
                 verses=verses[i], split_bottom=split[i],
-                staff=staves[i], dyn_staff=staves[i] if voice_staves else 1,
+                staff=staves[i], dyn_staff=min(staves[i], n_sung + 1) if voice_staves else 1,
                 fb_staff=2 if split[i] else staves[i],
             )
             for i, elems in enumerate(voices)
@@ -3285,8 +3341,13 @@ def compile_text(text: str) -> CompiledModel:
     # The changes as the MEI numbers its bars: a cut bar's pieces share one (0.18.0).
     shown_no = {lv.variant.first_measure + m: n for lv in laid for m, (n, _id) in enumerate(lv.labels)}
     keysig = mei_keysig_of_count(parsed.sig_count)
+    if with_piano:
+        # A hand no variant plays still has its staff, in its usual clef.
+        for s, clef in ((n_sung + 1, "g2"), (n_sung + 2, "f4")):
+            staff_clefs[s - 1] = staff_clefs[s - 1] or clef
     mei = _mei_document(
         parsed, laid, keysig, n_staves, staff_clefs, staff_labels, meter_changes, key_changes,
+        piano_from=n_sung + 1 if with_piano else None,
     )
     # A modulation's stages: bars of the first variant, as engraved (the
     # pickup bar is 0); their spans in event quarters, which count from the
@@ -3547,10 +3608,33 @@ def _scoredef_xml(
     return f"            <scoreDef{attrs}/>\n"
 
 
-def _staff_defs(layout: str, clefs: list[str], labels: list[str], mensur: str | None = None) -> str:
+def _staff_defs(
+    layout: str, clefs: list[str], labels: list[str], mensur: str | None = None, piano_from: int | None = None,
+) -> str:
     """The staffGrp: a braced piano staff, or one bracketed, labelled staff
-    per voice with its clef; a mensuration sign on every staff."""
+    per voice with its clef; a mensuration sign on every staff. A song
+    (0.20.0, `piano_from`: the piano's treble staff): the sung staves
+    (bracketed when two or more) over a braced piano staff labelled Piano,
+    its barlines drawn through both of its staves only."""
     sign = _mensur_xml(mensur) if mensur else ""
+    if piano_from is not None:
+        sung = _staff_defs(layout, clefs[: piano_from - 1], labels[: piano_from - 1], mensur)
+        if piano_from == 2:   # one voice: its staff alone, no bracket
+            sung = "\n".join(line for line in sung.split("\n")[1:-1])
+        close = f">{sign}</staffDef>" if sign else "/>"
+        grand = "\n".join(
+            f'                <staffDef n="{n}" lines="5"{_clef_attrs(clefs[n - 1])}{close}'
+            for n in (piano_from, piano_from + 1)
+        )
+        return (
+            '            <staffGrp bar.thru="false">\n'
+            + (sung + "\n" if piano_from > 1 else "")
+            + '              <staffGrp symbol="brace" bar.thru="true">\n'
+            + '                <label>Piano</label>\n'
+            + grand
+            + '\n              </staffGrp>\n'
+            + '            </staffGrp>'
+        )
     if layout != "voices":
         close = f">{sign}</staffDef>" if sign else "/>"
         piano: list[str] = []
@@ -3598,6 +3682,7 @@ def _mei_document(
     staff_clefs: list[str], staff_labels: list[str],
     meter_changes: list[tuple[int, int, int, str | None]] | None = None,
     key_changes: list[tuple[int, str]] | None = None,
+    piano_from: int | None = None,
 ) -> str:
     count, unit = parsed.meter
     restate_meter = {no: (c, u, s) for no, c, u, s in (meter_changes or [])}
@@ -3715,7 +3800,7 @@ def _mei_document(
       <mdiv>
         <score>
           <scoreDef keysig="{keysig}"{meter_attrs}>
-{_staff_defs(parsed.layout, staff_clefs, staff_labels, parsed.mensur)}
+{_staff_defs(parsed.layout, staff_clefs, staff_labels, parsed.mensur, piano_from)}
           </scoreDef>
 {body}
         </score>

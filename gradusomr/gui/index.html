@@ -254,6 +254,7 @@ textarea.lyr { min-height: 260px; white-space: pre-wrap; font-family: inherit; f
 .vn-rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 10px; align-items: center; margin: 12px 0 4px; }
 .vn-rows label.out { display: flex; gap: 4px; align-items: center; margin: 0; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .vn-rows input:disabled { opacity: .5; }
+.vn-piano { display: flex; gap: 6px; align-items: center; margin: 6px 0 0; font-size: 13px; cursor: pointer; }
 .vn-rows .k { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .vn-rows input.was { border-color: var(--accent); }
 .vn-also { margin: 6px 0 0; padding: 0; list-style: none; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
@@ -1060,6 +1061,8 @@ function rvClefs(pc) {
   return el('div', { class: 'rv-clefs' },
     el('span', { class: 'note', text: `Clefs of piece ${pc.n}:` }),
     pc.voices.map((v, k) => {
+      if (pc.piano && k >= pc.voices.length - 2)       // a hand of the piano: read where it is printed
+        return el('label', { title: 'A hand of the piano: read where it is printed' }, v, el('span', { class: 'note', text: pc.clefs[k] }));
       const now = (pc.octaves || {})[v] || 0, read = rvClefOf(pc.clefs[k], -now);
       const sel = el('select', { 'aria-label': `the ${v}'s clef`, class: now ? 'moved' : '', disabled: !!R.edit,
         title: R.edit ? 'Save or cancel the correction first' : `Where the ${v} is sung, for the whole piece; its corrections move with it`,
@@ -2033,6 +2036,10 @@ function openVoices(n, after) {
   const staffs = Array.from({ length: p.staves }, (_, k) => k + 1);
   const wasOut = new Set(p.left_out || []), out = new Set(wasOut);
   const written = staffs.filter(k => !wasOut.has(k));
+  // a song (SONG in collection.py): its lowest two staves written are the piano, named RH and LH
+  const wasPiano = !!p.piano;
+  let piano = wasPiano;
+  const handsAt = () => { const w = staffs.filter(k => !out.has(k)); return piano && w.length >= 2 ? w.slice(-2) : []; };
   const oldAt = Object.fromEntries(written.map((k, i) => [k, p.voices[i]]));     // staff -> its voice now
   const clefAt = Object.fromEntries(written.map((k, i) => [k, clefs[i]]));
   const same = q => q.voices.join('|') === p.voices.join('|') && clefsOf(q).join(' ') === clefs.join(' ');
@@ -2048,16 +2055,19 @@ function openVoices(n, after) {
   const also = el('ul', { class: 'vn-also' }), alsoHead = el('div'), err = el('div', { class: 'vn-err', role: 'alert' });
   const nameOf = k => inputs[k - 1].value.trim().replace(/\s+/g, ' ');
   const names = () => staffs.filter(k => !out.has(k)).map(nameOf);
-  const renamed = () => { const m = {}; written.forEach(k => { const w = nameOf(k); if (!out.has(k) && w && w !== oldAt[k]) m[oldAt[k]] = w; }); return m; };
+  // the piano's staves are named by their hands, not renamed for the other pieces
+  const renamed = () => { const m = {}, hands = handsAt(); written.forEach(k => { const w = nameOf(k); if (!out.has(k) && !hands.includes(k) && w && w !== oldAt[k]) m[oldAt[k]] = w; }); return m; };
+  const pianoBox = el('input', { type: 'checkbox', checked: wasPiano, 'aria-label': 'The lowest two staves are a piano',
+    onchange: e => { piano = e.target.checked; show(); } });
   const outList = () => [...out].sort((a, b) => a - b).join(', ') || 'no staff';
   const go = async () => {
-    const m = renamed(), moved = outChanged();
-    if (!Object.keys(m).length && !moved) return;
+    const m = renamed(), moved = outChanged(), song = piano !== wasPiano;
+    if (!Object.keys(m).length && !moved && !song) return;
     if (names().some(w => !w)) { err.textContent = 'Every staff written needs a name.'; return; }
     const alsoNs = plan.pieces.filter(q => q.n !== n && ((ticked.has(q.n) && q.voices.some(v => v in m)) || (moved && leaveTicked.has(q.n) && alike.includes(q)))).map(q => q.n);
     okBtn.disabled = true;
     try {
-      const r = await api('/api/voices', { name: S.current, n, voices: names(), also: alsoNs, ...(moved ? { left_out: [...out].sort((a, b) => a - b) } : {}) });
+      const r = await api('/api/voices', { name: S.current, n, voices: names(), also: alsoNs, ...(moved ? { left_out: [...out].sort((a, b) => a - b) } : {}), ...(song ? { piano } : {}) });
       S.p = r.project;
       closeDialog();
       toast(r.changed.length ? `Voices ${moved ? 'set' : 'renamed'} in piece${r.changed.length > 1 ? 's' : ''} ${r.changed.join(', ')}. Build again for Gradus.` : 'Nothing changed.');
@@ -2066,10 +2076,12 @@ function openVoices(n, after) {
   };
   const okBtn = el('button', { class: 'primary', onclick: go }, 'Save', el('kbd', { text: 'Enter' }));
   function show() {
-    const m = renamed(), olds = Object.keys(m), moved = outChanged();
+    const m = renamed(), olds = Object.keys(m), moved = outChanged(), hands = handsAt();
     staffs.forEach(k => {
-      const i = inputs[k - 1];
-      i.disabled = out.has(k);
+      const i = inputs[k - 1], h = hands.indexOf(k);
+      if (h >= 0) i.value = ['RH', 'LH'][h];
+      else if (/^(RH|LH)(?![A-Za-z])/i.test(i.value) && !out.has(k)) i.value = '';   // a hand's name, no longer the piano's
+      i.disabled = out.has(k) || h >= 0;
       if (!out.has(k) && !i.value && !oldAt[k]) i.value = `Staff ${k}`;
       i.classList.toggle('was', !out.has(k) && nameOf(k) !== (oldAt[k] || ''));
     });
@@ -2090,9 +2102,10 @@ function openVoices(n, after) {
         el('div', {}, `${q.n} · ${q.title}`,
           el('div', { class: 'm', text: `${q.voices.map((v, k) => `${v} ${clefsOf(q)[k]}`.trim()).join(' · ')} — ${what}` }))));
     }));
-    const none = out.size >= p.staves;
-    okBtn.disabled = none || (!olds.length && !moved);
-    err.textContent = none ? 'A piece writes at least one of its staves.' : '';
+    const none = out.size >= p.staves, song = piano !== wasPiano;
+    const noPiano = piano && staffs.length - out.size < 2;
+    okBtn.disabled = none || noPiano || (!olds.length && !moved && !song);
+    err.textContent = none ? 'A piece writes at least one of its staves.' : noPiano ? 'A piano needs two staves written.' : '';
   }
   const box = el('div', { class: 'dlg', onkeydown: e => {
     e.stopPropagation();                       // not the page's keys, the editor's or the review's
@@ -2105,7 +2118,9 @@ function openVoices(n, after) {
       el('span', { class: 'k', text: `staff ${k}` }), inputs[k - 1],
       el('span', { class: 'note', text: (clefAt[k] || '') + ((p.octaves || {})[oldAt[k]] ? (p.octaves[oldAt[k]] < 0 ? ' · 8 lower' : ' · 8 higher') : '') }),
       el('label', { class: 'out', title: 'Read but not written: a continuo’s realization, printed small above its bass, is the editor’s, not the composer’s' }, boxes[k - 1], 'leave out')]).flat()),
-    el('p', { class: 'hint', text: 'Top staff first. A name begins with a letter A–Z and holds letters, digits, spaces, . \' and -; Gradus shows it as the part’s name. The review marks and a voice’s octave go along. A staff left out is read but not written: Gradus keeps a continuo as its bass with the figures.' }),
+    el('label', { class: 'vn-piano', title: 'A song: the piano’s two staves are barred together, apart from the voices. Its hands are read with every voice they play at once (RH, RH2 …, LH …) and engraved on a braced grand staff.' },
+      pianoBox, 'The lowest two staves written are a piano (RH, LH)'),
+    el('p', { class: 'hint', text: 'Top staff first. A name begins with a letter A–Z and holds letters, digits, spaces, . \' and -; Gradus shows it as the part’s name. The review marks and a voice’s octave go along. A staff left out is read but not written: Gradus keeps a continuo as its bass with the figures. A piano’s staves are named by its hands, RH and LH.' }),
     alsoHead, also, err,
     el('div', { class: 'row end', style: { marginTop: '12px' } }, el('button', { onclick: closeDialog }, 'Cancel', el('kbd', { text: 'Esc' })), okBtn));
   $('#dialog').replaceChildren(box);
