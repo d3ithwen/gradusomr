@@ -61,7 +61,7 @@ import numpy as np
 
 from gradusomr.decode import DEFAULT_VOICES, SystemRead, bar_count, parse_tokens, work_file
 from gradusomr.layout_fit import empty_slots, join_fragments, lines_at, pattern, systems_of, trimmed
-from gradusomr.paths import runs_dir
+from gradusomr.paths import checkpoint
 
 MAX_VOICES = 8          # text2music's voice staves (`staves: voices`)
 SECTION_INDENT = 3.0    # spaces: a system starting this far right of the others is indented
@@ -1408,7 +1408,7 @@ def plan_main(a: argparse.Namespace) -> int:
     segs = segments_of(systems)
     print(f"{len(systems)} systems on {len({s.page for s in systems})} pages, {len(segs)} segments "
           f"({', '.join(str(sg.count) for sg in segs)} staves)", flush=True)
-    ckpt = a.ckpt or runs_dir() / "lector-v5" / "best.pt"
+    ckpt = a.ckpt or checkpoint()
     laid_at: dict[str, str] = {}
     reads = read_segments(lay, segs, pr, out, ckpt, a.device, log, laid_at)
     title = a.title or _pdf_title(pdf)

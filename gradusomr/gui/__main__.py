@@ -22,10 +22,10 @@ from urllib.parse import parse_qs, unquote, urlparse
 from gradusomr import collection as col
 from gradusomr import editor as ed
 from gradusomr import review as rv
-from gradusomr.paths import REPO, gradus_server, home
+from gradusomr.paths import REPO, gradus_server, home, prints_dir
 
 HERE = Path(__file__).resolve().parent
-PRINTS = REPO / "scans"                 # the prints (git-ignored)
+PRINTS = prints_dir()                   # the prints: scans/ in a checkout (git-ignored)
 OUT = PRINTS / "out"                    # one folder per print read
 SETTINGS = home() / "gui.json"          # the SSH target and Gradus account, kept between runs
 SSH = Path(r"C:\Windows\System32\OpenSSH\ssh.exe")    # the one that reaches the Bitwarden agent
@@ -110,8 +110,10 @@ def start(label: str, project: str | None, cmd: list[str], cwd: Path = REPO, **k
 
 
 def ours(*args: str) -> list[str]:
-    """A gradusomr command in this venv."""
-    return [sys.executable, "-m", *args]
+    """A gradusomr command in this venv: UTF-8, unbuffered and without the user's
+    site-packages by flags, not only by the environment (Job): the installed app's
+    Python runs isolated (python312._pth) and need not read PYTHON* variables."""
+    return [sys.executable, "-X", "utf8", "-u", "-s", "-m", *args]
 
 
 OUR_ENV = {"PYTHONPATH": str(REPO)}
@@ -163,7 +165,7 @@ def state() -> dict[str, Any]:
                              "built": (d / "import" / "collection.json").exists(), "mtime": f.stat().st_mtime})
     projects.sort(key=lambda p: -p["mtime"])
     s = settings()
-    return {"prints": [{"name": p.name, "path": str(p)} for p in sorted(PRINTS.glob("*.pdf"))],
+    return {"prints": [{"name": p.name, "path": str(p)} for p in sorted(PRINTS.glob("*.pdf"))], "prints_dir": str(PRINTS),
             "projects": projects, "job": JOB.view() if JOB else None,
             "settings": {"ssh": s.get("ssh", ""), "owner": s.get("owner", "")},
             "gradus": str(gradus_server()), "gradus_ok": gradus_python().exists()}
@@ -675,7 +677,9 @@ def main(argv: list[str] | None = None) -> int:
         if not a.no_browser:
             webbrowser.open(url)
         return 1
-    print(f"gradusomr GUI at {url}  (Ctrl+C to stop)", flush=True)
+    print(f"gradusomr: {url}\n"
+          f"Your prints and what is read from them: {PRINTS}\n"
+          "Close this window (or Ctrl+C) to stop gradusomr.", flush=True)
     if not a.no_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:

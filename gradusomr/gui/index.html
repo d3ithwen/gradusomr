@@ -321,7 +321,7 @@ td button.meter-set.hand { font-weight: 600; }
         <option value="no">Never: read the pages as they are</option>
       </select>
       <div class="row" style="margin-top:14px"><button id="planBtn" class="primary">Read and propose the split</button></div>
-      <p class="hint">Lector reads every system on the GPU (a 70-page mass takes a few minutes), then builds: every read keeps its text2music and MEI.</p>
+      <p class="hint">Lector reads every system (with a CUDA graphics card a 70-page mass takes a few minutes; on the processor, as the installed app reads, 20 systems take about two minutes), then builds: every read keeps its text2music and MEI.</p>
     </section>
     <section class="card">
       <h2>Prints</h2>
@@ -383,7 +383,7 @@ function slug(name) { return name.replace(/\.pdf$/i, '').toLowerCase().replace(/
 function renderSide() {
   const st = S.state;
   const src = $('#src'), keep = src.value;
-  src.replaceChildren(el('option', { value: '' , text: st.prints.length ? 'Choose a PDF…' : 'No PDFs in scans/ yet' }),
+  src.replaceChildren(el('option', { value: '' , text: st.prints.length ? 'Choose a PDF…' : `No PDFs in ${st.prints_dir} yet` }),
     ...st.prints.map(p => el('option', { value: p.path, text: p.name })));
   if ([...src.options].some(o => o.value === keep)) src.value = keep;
   const ul = $('#projects');
@@ -412,7 +412,7 @@ drop.addEventListener('drop', e => act(async () => {
   await refresh();
   $('#src').value = j.path;
   if (!$('#newName').value) $('#newName').value = slug(f.name);
-  toast(`${f.name} is in scans/`);
+  toast(`${f.name} is in ${S.state.prints_dir}`);
 }));
 
 $('#planBtn').addEventListener('click', () => act(async () => {

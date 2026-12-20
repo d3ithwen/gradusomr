@@ -35,7 +35,7 @@ import torch
 from gradusomr.data.dataset import ABOVE, MAX_WIDTH, SPACE, below_for, collate, cut
 from gradusomr.decode import SystemRead, piano_work_file, work_file
 from gradusomr.model.lector import Lector, LectorConfig
-from gradusomr.paths import runs_dir
+from gradusomr.paths import checkpoint
 from gradusomr.vocab import Vocab
 
 READ_WIDTH = 1500          # px of normalized window the reader is given at most
@@ -240,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--piano", action="store_true", help="a piano score: grand staves, a staves: piano work file")
     a = ap.parse_args(argv)
     if a.ckpt is None:
-        a.ckpt = runs_dir() / "lector-v5" / "best.pt"
+        a.ckpt = checkpoint()
     if a.piano and a.staves is None:
         a.staves = 2
 

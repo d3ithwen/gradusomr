@@ -46,6 +46,33 @@ The model and data go to `~/gradusomr/data` (`GRADUSOMR_HOME` /
 `GRADUSOMR_DATA` move them). `--clean` cleans a scan first, `--piano` reads
 grand staves; `python -m gradusomr.infer --help` lists the rest.
 
+## Install on Windows, without Python
+
+`gradusomr-<version>-setup.exe` installs gradusomr with everything it needs:
+its own Python, the libraries and the reader, lector-v5 (about 1.1 GB on
+disk). It installs for your Windows user, without administrator rights.
+**gradusomr** in the Start menu opens it in your browser; close its window
+to stop it. Your prints and everything read from them are kept in
+`%USERPROFILE%\gradusomr\prints` (**gradusomr prints** in the Start menu),
+and uninstalling leaves them there. The installed app reads on the
+processor, no graphics card needed: a 12-page print of 20 systems took
+about two minutes on a desktop PC, longer on a slower laptop.
+The setup is not signed yet, so Windows may warn that it comes from an
+unknown publisher ("More info", then "Run anyway").
+
+To build the setup (Python 3.12 and [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
+```
+
+It stages the app in `~\gradusomr\installer\stage\gradusomr` (it runs from
+there as it is: `gradusomr.cmd`) and writes
+`~\gradusomr\installer\gradusomr-<version>-setup.exe`; `-NoSetup` stops after
+the stage. Downloads are checked against pinned hashes, the bundled packages
+are the dev venv's versions (`packaging/windows/constraints.txt`) and torch
+is its CPU build.
+
 ## What is in the repository
 
 | Path | What |
@@ -67,9 +94,9 @@ server.
 - **Code** (gradusomr, text2music, the toolkit): GNU Affero General Public
   License v3.0 or later, see [LICENSE](LICENSE).
 - **Lector's weights** (the `lector-v5` release): CC BY-NC-SA 4.0. They were
-  trained on JRP and CRIM (CC BY-NC 4.0), SEILS and the music21 Palestrina
-  encodings as published, and the DCML Mozart sonatas (CC BY-NC-SA 4.0,
-  Hentschel, Neuwirth & Rohrmeier 2021).
+  trained on JRP and CRIM (CC BY-NC 4.0), the music21 Palestrina encodings
+  as published, and the DCML Mozart sonatas (CC BY-NC-SA 4.0, Hentschel,
+  Neuwirth & Rohrmeier 2021); SEILS is held out, for evaluation only.
 - The corpora themselves are not in this repository; `gradusomr.corpus.fetch`
   downloads them from their pinned sources.
 
@@ -213,7 +240,8 @@ A whole print (a mass, a book of madrigals) goes through `collection`:
 Double-click `gui.cmd` (or `python -m gradusomr.gui`). It opens a page at
 http://127.0.0.1:8770 that runs the same steps:
 
-- **Read a new print:** choose a PDF from `scans/` (or drop one in), then
+- **Read a new print:** choose a PDF from `scans/` (the installed app:
+  `%USERPROFILE%\gradusomr\prints`; `GRADUSOMR_PRINTS` moves it) or drop one in, then
   "Read and propose the split". Scan cleaning is automatic unless you set
   it to always or never.
 - **Review:** retitle pieces and choose which to import in the table. In the
@@ -398,5 +426,6 @@ page answers only on 127.0.0.1 and only to itself.
 | `gradusomr/notematch.py` | piano scoring: every note by its offset in the bar and pitch, measures aligned |
 | `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |
 | `gradusomr/model/fetch.py` | downloads the released reader (lector-v5) |
+| `packaging/windows/` | the Windows setup: `build.ps1` stages the app (embeddable Python, CPU torch, the reader), `gradusomr.iss` makes the setup of it |
 | `gradusomr/omr/` | Gradus's OMR toolkit (layout, work file, plausibility, compare), copied by `tools/vendor_gradus.py` |
 | `text2music/` | Gradus's text2music compiler, copied the same way |

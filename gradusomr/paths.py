@@ -43,6 +43,27 @@ def runs_dir() -> Path:
     return data_dir() / "runs"
 
 
+def prints_dir() -> Path:
+    """The prints the GUI reads, and its output (`out/`): GRADUSOMR_PRINTS, else
+    `scans/` in a checkout of the repository, else `$GRADUSOMR_HOME/prints` (the
+    Windows installer puts the code in a folder of programs, not of documents)."""
+    env = os.environ.get("GRADUSOMR_PRINTS")
+    if env:
+        return Path(env)
+    if (REPO / "pyproject.toml").is_file():
+        return REPO / "scans"
+    return home() / "prints"
+
+
+def checkpoint(run: str = "lector-v5") -> Path:
+    """A released reader's weights: fetched into `runs/` (`gradusomr.model.fetch`),
+    else the copy the Windows installer puts beside the code (`models/<run>.pt`).
+    The first when neither is there, so the error names where to fetch it."""
+    fetched = runs_dir() / run / "best.pt"
+    shipped = REPO / "models" / f"{run}.pt"
+    return shipped if not fetched.exists() and shipped.exists() else fetched
+
+
 def gradus_server() -> Path:
     env = os.environ.get("GRADUS_SERVER")
     if env:
