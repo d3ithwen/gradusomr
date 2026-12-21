@@ -200,11 +200,12 @@ def main(argv: list[str] | None = None) -> int:
                 layout = layout_fit.render(lay, paths, out, None, 2, 1, log)
             else:                    # Gradus's own grouping, as every SEILS figure so far
                 layout = lay.render(paths, out, None, None, lay.DPI, 1)
-            blocks = transcribe(out, model, vocab, device, log, PIANO_READ_WIDTH if a.piano else READ_WIDTH)
+            blocks = transcribe(out, model, vocab, device, log, PIANO_READ_WIDTH if a.piano else READ_WIDTH,
+                                hands=2 if a.piano else 0)
             info = {"font": variant.options["font"], "face": variant.text_face,
                     "clefs": meta.get("clefs"), "barlines": meta.get("barlines", "single"),
                     "figured": bool(meta.get("figures"))}
-            rereads = len(log)
+            rereads = sum(not x.startswith("ties ") for x in log)
             saved.write_text(json.dumps({"blocks": [{"first_bar": b.first_bar, "staves": b.staves} for b in blocks],
                                          "gold_bars": gold_bars, "gold_figs": gold_figs, "info": info,
                                          "rereads": rereads}),

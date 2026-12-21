@@ -416,6 +416,7 @@ page answers only on 127.0.0.1 and only to itself.
 | `gradusomr/train.py` | training + validation metrics |
 | `gradusomr/decode.py` | tokens -> work file (clefs, signature, carried accidentals, ties, lyrics; piano: `piano_work_file`) |
 | `gradusomr/infer.py` | PDF/images -> work file |
+| `gradusomr/ties.py` | ties over a barline held against the print: missed ones read, false ones taken back (sung voices) |
 | `gradusomr/layout_fit.py` | Gradus's staff/barline detection, systems fitted to the score's staff pattern |
 | `gradusomr/scan.py` | `--clean`: flatten, binarize, deskew, dewarp a scanned page |
 | `gradusomr/collection.py` | a whole print: pieces proposed (page map), read, built for import as one collection |

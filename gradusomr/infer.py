@@ -9,7 +9,8 @@
    pages -> systems -> staves -> barlines, `layout.json` + `sysNN.png`.
 2. READ -- every staff of every system in windows of whole bars (as wide as
    the reader takes), batched on the GPU. A window whose barline count
-   disagrees with the layout is read again bar by bar.
+   disagrees with the layout is read again bar by bar. Then the ties over the
+   barlines are held against the print (`ties`): a sung voice's.
 3. WRITE -- `decode.work_file`: positions through clefs, signature and
    carried accidentals into text2music, one `## n (bars a-b)` block per
    system: the skill's work file, ready for `scripts.omr check / assemble`.
@@ -32,6 +33,7 @@ import cv2
 import numpy as np
 import torch
 
+from gradusomr import ties
 from gradusomr.data.dataset import ABOVE, MAX_WIDTH, SPACE, below_for, collate, cut
 from gradusomr.decode import SystemRead, piano_work_file, work_file
 from gradusomr.model.lector import Lector, LectorConfig
@@ -162,7 +164,8 @@ def piano_text(blocks: list[SystemRead], title: str, warn: list[str]) -> str:
 
 
 def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.device,
-               log: list[str], read_width: int = READ_WIDTH) -> list[SystemRead]:
+               log: list[str], read_width: int = READ_WIDTH, hands: int = 0) -> list[SystemRead]:
+    """Read a laid-out score. The lowest `hands` staves of its systems are a piano's."""
     layout = json.loads((layout_dir / "layout.json").read_text(encoding="utf-8"))
     systems = layout["systems"]
     images = [cv2.imread(str(layout_dir / s["image"]), cv2.IMREAD_GRAYSCALE) for s in systems]
@@ -233,6 +236,7 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
             staves.append(toks)
         blocks.append(SystemRead(first, staves))
         first += trusted.get(si, len(bar_spans(s)))
+    ties.check(systems, images, [b.staves for b in blocks], log, hands)
     return blocks
 
 
@@ -275,7 +279,8 @@ def main(argv: list[str] | None = None) -> int:
     model, vocab = load_model(a.ckpt, device)
     if a.piano and "lay" not in vocab.index:
         log.append(f"{a.ckpt} was not trained on piano staves (no `lay` in its vocabulary): expect one voice a staff")
-    blocks = transcribe(a.out, model, vocab, device, log, PIANO_READ_WIDTH if a.piano else READ_WIDTH)
+    blocks = transcribe(a.out, model, vocab, device, log, PIANO_READ_WIDTH if a.piano else READ_WIDTH,
+                        hands=2 if a.piano else 0)
     warn: list[str] = []
     text = piano_text(blocks, a.title, warn) if a.piano else work_file(blocks, a.voices, a.title, warn)
     (a.out / "work.txt").write_text(text, encoding="utf-8", newline="\n")

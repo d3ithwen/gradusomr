@@ -115,6 +115,10 @@ The counts are for *Malìa*'s 107 bars. The appendix lists them by system.
 - **v6 needs** long phrase slurs (2–4 bars) over repeated pitches, on the
   voice and the melody. Ties should only ever join equal pitches, close to
   the noteheads.
+- **Since 2026-12-21** `ties.py` holds the sung voice's ties over a barline
+  against the print (ARCHITECTURE.md, Ties over a barline). It takes back two
+  of these, b. 16 and 64. The others lie within a bar, have lost the second
+  note's syllable, or are the piano's: they still need v6.
 
 ### 5. Song lyrics (most phrases)
 

@@ -545,7 +545,8 @@ def read_segments(lay: Any, segs: list[Segment], pr: Print, out: Path, ckpt: Pat
         piano = 2 * sum(1 for s in seg.systems if piano_below(s)) > len(seg.systems)
         if piano:
             seg_log.append(f"its lowest two staves barred apart in most systems: a piano, read {PIANO_READ_WIDTH} px a window")
-        blocks = transcribe(seg_dir, model, vocab, device, seg_log, PIANO_READ_WIDTH if piano else READ_WIDTH)
+        blocks = transcribe(seg_dir, model, vocab, device, seg_log, PIANO_READ_WIDTH if piano else READ_WIDTH,
+                            hands=2 if piano else 0)
         log += [f"segment {n}: {x}" for x in seg_log]
         laid = layout["systems"]
         if len(laid) != len(seg.systems):

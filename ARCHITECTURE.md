@@ -905,6 +905,62 @@ is not told where the other staves' notes stand. Bar 2's whole
 note reads `{5/3 _ _ 6/4}` for `{5/3 6/4}` although its 6/4 stands 0.57 of
 the way to the barline (the system's last), a miss x does not explain.
 
+## Ties over a barline (2026-12-21)
+
+From v4 on Lector misses ties over a barline on printed editions, though it
+reads them on Verovio's pages. `ties.py` holds every reading against its
+images, at the end of `infer.transcribe`. It asks two things of a place where
+a sung bar opens on the staff position the bar before ended on:
+
+- **The text.** A note sung again takes a new syllable, so one without is
+  usually held. On its own this rule put 13 false ties into SEILS, whose
+  editions sometimes leave a repeated note without its syllable.
+- **The stroke.** A tie is a thin arc through the barline. `ties.stroke`
+  follows the longest thin stroke outward from the barline, 2.4 spaces to each
+  side. The staff lines, measured where they are printed, hide what lies on
+  them: they count neither for the stroke nor against it.
+
+| Stroke through the barline, in spaces | Missed ties | No tie printed |
+|---|---|---|
+| length seen (`STROKE` 1.35) | 1.49–4.6 | below 1.2, but for lyrics and lines |
+| rise and fall (`BEND` 0.15) | 0.18 and more | the extender line of the voice above: below 0.1 |
+| nearest to the note's height (`NEAR` 2.0) | up to 1.93, one at 2.2 | lyrics of the voice above: 2.28 |
+
+Where text and stroke agree and no tie was read, one is added (`tie` after the
+note's value, so every later step sees a tie Lector read). Where a tie was read
+into a note with a syllable of its own and no stroke is there, it is taken
+back. A reading and a text that agree are never touched. Over a system break
+the arc's first half, before the last barline, is enough (`HALF`).
+
+Lector-v5's readings before and after, against the reference or the
+proofread text:
+
+| Print | Ties read before | after | False ties added |
+|---|---|---|---|
+| Donemus *Se'l lauro* | 50 of 69 | 69 of 69 | 0 |
+| Rore, 1st book (proofread) | 57 of 71 | 70 of 71 | 0 |
+| Le Jeune, *Mélanges* (proofread) | 222 of 279 | 279 of 279 | 0 |
+| SEILS, 30 pieces, and the figured set | — | unchanged | 0 |
+
+- *Se'l lauro* read from its PDF: 876 of 896 notes exact before, 895 after.
+- In Le Jeune the check also reads 13 ties that the proofread text does not
+  have. All 13 are printed: the proofreading missed them.
+- Rore's one left has the breve's strokes read as a natural sign before it.
+- Tosti's six songs, not proofread: 26 ties added in the sung line, each
+  checked by eye. *Malìa*: 2 false ones taken back.
+
+The limits were set on these same prints, so a new print may show a stroke
+they do not allow for.
+
+Left as read:
+
+- **A piano's staves** (`hands`): on Mozart the stroke found six places, none
+  of them a tie. Slurs over a repeated note are common there and no text tells
+  them from a tie.
+- **Staves without text**, such as a continuo bass: a stroke alone was right in
+  the prints at hand, but there were too few to trust it.
+- **Ties within a bar:** there is no barline to look at.
+
 ## Next
 
 - Real scans: the decisive test is a printed edition (the Donemus Marenzio of
