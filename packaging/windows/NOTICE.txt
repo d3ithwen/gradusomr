@@ -1,4 +1,5 @@
-gradusomr - optical music recognition for early printed polyphony and figured bass
+gradusomr - optical music recognition for early printed polyphony, figured bass,
+piano and songs
 
 gradusomr reads a printed score (a PDF) into text2music and MEI. It runs on
 this PC only: it opens as a page in your browser at http://127.0.0.1:8770,
@@ -14,12 +15,13 @@ Licences
 - gradusomr and text2music: GNU Affero General Public License v3.0 or later
   (LICENSE in the installation folder). Source code:
   https://github.com/d3ithwen/gradusomr
-- Lector's trained weights (lector-v5, models\lector-v5.pt): Creative Commons
+- Lector's trained weights (lector-v6.1, models\lector-v6.1.pt): Creative Commons
   Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0). They were
   trained on JRP and CRIM (CC BY-NC 4.0), the music21 Palestrina encodings
-  as published, and the DCML Mozart piano sonatas (CC BY-NC-SA 4.0,
-  Hentschel, Neuwirth & Rohrmeier 2021); SEILS is held out, for evaluation
-  only. Not for commercial use.
+  as published, the DCML Mozart piano sonatas (CC BY-NC-SA 4.0,
+  Hentschel, Neuwirth & Rohrmeier 2021) and the OpenScore Lieder Corpus
+  (CC0, Gotham & Jonas 2022); SEILS is held out, for evaluation only.
+  Not for commercial use.
 - Included with it, each under its own licence (in the installation folder,
   python\LICENSE.txt and the *.dist-info folders in python\Lib\site-packages):
   Python, PyTorch, Verovio, PyMuPDF, OpenCV, music21, NumPy, Pillow, lxml,

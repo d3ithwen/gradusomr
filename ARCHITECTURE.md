@@ -903,8 +903,8 @@ The reader had to learn the new places. The chain's v5 steps (2026-11-27):
 
 `infer` and `collection` read with lector-v5 by default since 2026-11-27,
 for piano too (since 2026-12-21 with the newest reader present,
-`paths.READERS`). A read with `_` compiles only on text2music 0.19.0, Gradus
-dev 5501d03 or later (PR #36).
+`paths.READERS`: lector-v6.1, released with 0.2.0). A read
+with `_` compiles only on text2music 0.19.0, Gradus dev 5501d03 or later (PR #36).
 
 On the print v5 seems to place a figure by where it stands along its note,
 not by time. *Diletti* no. 1 bar 1 reads `f3/2.{5/3 _ _ 6/4} f3/4 f3/2.{_ _ 5/3}

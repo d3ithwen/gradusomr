@@ -152,10 +152,18 @@ def test_the_newest_reader_present_is_the_default(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setattr(paths, "runs_dir", lambda: tmp_path)
     monkeypatch.setattr(paths, "REPO", tmp_path)
-    released = tmp_path / paths.READERS[-1] / "best.pt"
-    assert paths.checkpoint() == released            # none here: the one that can be fetched
+    assert paths.checkpoint() == tmp_path / paths.READERS[0] / "best.pt"   # none here: the one to fetch
     for run in reversed(paths.READERS):
         (tmp_path / run).mkdir()
         (tmp_path / run / "best.pt").touch()
         assert paths.checkpoint() == tmp_path / run / "best.pt"
-    assert paths.checkpoint(paths.READERS[-1]) == released
+    assert paths.checkpoint(paths.READERS[-1]) == tmp_path / paths.READERS[-1] / "best.pt"
+
+
+def test_every_reader_can_be_fetched() -> None:
+    from gradusomr import paths
+    from gradusomr.model import fetch
+
+    assert set(paths.READERS) == set(fetch.RELEASES)
+    for run, (url, sha) in fetch.RELEASES.items():
+        assert url.endswith(f"/{run}/{run}.pt") and len(sha) == 64

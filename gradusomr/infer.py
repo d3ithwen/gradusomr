@@ -60,7 +60,7 @@ class Job:
 
 def load_model(ckpt: Path, device: torch.device) -> tuple[Lector, Vocab]:
     if not Path(ckpt).exists():
-        raise SystemExit(f"no reader at {ckpt}: `python -m gradusomr.model.fetch` downloads lector-v5 there")
+        raise SystemExit(f"no reader at {ckpt}: `python -m gradusomr.model.fetch` downloads one")
     ck = torch.load(ckpt, map_location=device, weights_only=False)
     vocab = Vocab(ck["vocab"])
     model = Lector(LectorConfig(**ck["config"]), len(ck["ctc_ids"])).to(device)

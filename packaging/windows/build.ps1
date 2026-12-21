@@ -1,6 +1,6 @@
 <#
 Builds gradusomr's Windows installer: one setup .exe holding a private Python,
-CPU PyTorch, every dependency, gradusomr itself and the lector-v5 weights, so
+CPU PyTorch, every dependency, gradusomr itself and the reader's weights, so
 whoever installs it needs nothing else (no Python, no pip, no download).
 
     powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 [-NoSetup]
@@ -16,7 +16,7 @@ before it). Works under $env:GRADUSOMR_HOME\installer (default
 
 The installed app is the stage: python\ (Python's embeddable build, its
 site-packages pinned by constraints.txt to the dev venv's versions), the
-packages gradusomr\ and text2music\, models\lector-v5.pt, LICENSE and
+packages gradusomr\ and text2music\, models\lector-v6.1.pt, LICENSE and
 NOTICE.txt. Its Python ignores PYTHONPATH and every other PYTHON* variable
 and finds the code through python\python312._pth.
 #>
@@ -31,7 +31,7 @@ $ProgressPreference = "SilentlyContinue"        # Invoke-WebRequest crawls with 
 $PyVersion = "3.12.10"                          # the last 3.12 with Windows binaries; the dev venv is 3.12
 $PyEmbedSha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"   # MD5 as python.org lists it
 $Torch = "2.14.1+cpu"                           # the dev venv's torch, without CUDA (2.5 GB less, CPU reads only)
-$Reader = "lector-v5"
+$Reader = "lector-v6.1"
 # The C++ runtime that torch, verovio and opencv load. A PC without the Visual C++
 # Redistributable has none, so the app carries it beside python.exe (one set, from this PC).
 $VcRuntime = "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "msvcp140_atomic_wait.dll",

@@ -55,16 +55,16 @@ def prints_dir() -> Path:
     return home() / "prints"
 
 
-READERS = ("lector-v6.1", "lector-v5")      # newest first; the last is the released one
+READERS = ("lector-v6.1", "lector-v5")      # newest first, all released (`gradusomr.model.fetch`)
 
 
 def checkpoint(run: str = "") -> Path:
     """A reader's weights: trained here or fetched into `runs/`
     (`gradusomr.model.fetch`), else the copy the Windows installer puts beside
     the code (`models/<run>.pt`). Without a name the newest that is here; the
-    released one when none is, so the error names where to fetch it."""
+    newest of all when none is, so the error names where to fetch it."""
     if not run:
-        return next((p for r in READERS if (p := checkpoint(r)).exists()), checkpoint(READERS[-1]))
+        return next((p for r in READERS if (p := checkpoint(r)).exists()), checkpoint(READERS[0]))
     fetched = runs_dir() / run / "best.pt"
     shipped = REPO / "models" / f"{run}.pt"
     return shipped if not fetched.exists() and shipped.exists() else fetched

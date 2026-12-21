@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gradusomr"
-version = "0.1.1"
+version = "0.2.0"
 description = "Optical music recognition for early printed polyphony and figured bass: printed score -> text2music -> MEI"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "AGPL-3.0-or-later (code); the lector-v5 weights CC BY-NC-SA 4.0, see README" }
+license = { text = "AGPL-3.0-or-later (code); Lector's weights CC BY-NC-SA 4.0, see README" }
 dependencies = [
     "numpy>=1.26",
     "pillow>=10",

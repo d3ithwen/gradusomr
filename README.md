@@ -1,8 +1,8 @@
 # gradusomr — optical music recognition for early printed polyphony and figured bass
 
 gradusomr reads printed part music (a mass, a book of madrigals, a continuo
-print, a piano sonata) into **text2music**, a plain-text score notation, and
-compiles that to **MEI**. A trained reader, **Lector** (a 24.7 M-parameter
+print), piano music and songs with piano into **text2music**, a plain-text
+score notation, and compiles that to **MEI**. A trained reader, **Lector** (a 24.7 M-parameter
 CNN + transformer), reads each staff as printed glyphs: clefs, signatures,
 notes and rests, ties, lyrics under the notes, editorial accidentals above
 them, mensuration signs and figured bass, figures inside a held note
@@ -13,9 +13,15 @@ MEI.
 
 | Test | Result |
 |---|---|
-| SEILS (*Il Lauro secco*), held out, engraved | 99.60 % of the notes exact, end to end |
-| Figured SEILS, figures drawn inside held notes | figures 98.3 % right by text, 89.1 % by text and place |
-| Five held-out Mozart sonata movements (grand staff) | 93.66 % of the notes exact |
+| SEILS (*Il Lauro secco*), held out, engraved | 99.65 % of the notes exact, end to end |
+| Figured SEILS, figures drawn inside held notes | figures 99.4 % right by text, 93.5 % by text and place |
+| Five held-out Mozart sonata movements (grand staff) | 99.0 % of the notes found, 99.5 % of those written right |
+| 14 held-out songs with piano (OpenScore Lieder) | 96.1 % of the notes found, 97.3 % of those written right |
+
+These are clean engraved pages. Old plate scans read less well: on ten
+systems of Tosti's songs, lector-v6.1 gets 3.5 % of the voice's signs, 4.2 %
+of the piano's and 9.1 % of the lyrics' letters wrong
+([docs/lector-v6.md](docs/lector-v6.md), "Results").
 
 How Lector is built and trained, and why it reads glyphs rather than
 pitches: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -30,7 +36,7 @@ python -m venv .venv
 .venv\Scripts\activate                 # Linux/macOS: source .venv/bin/activate
 pip install torch                       # or the build for your CUDA, from pytorch.org
 pip install -e ".[dev]"
-python -m gradusomr.model.fetch         # the trained reader, lector-v5 (98 MB)
+python -m gradusomr.model.fetch         # the trained reader, lector-v6.1 (98 MB)
 ```
 
 Then:
@@ -49,7 +55,7 @@ grand staves; `python -m gradusomr.infer --help` lists the rest.
 ## Install on Windows, without Python
 
 `gradusomr-<version>-setup.exe` installs gradusomr with everything it needs:
-its own Python, the libraries and the reader, lector-v5 (about 1.1 GB on
+its own Python, the libraries and the reader, lector-v6.1 (about 1.1 GB on
 disk). It installs for your Windows user, without administrator rights.
 **gradusomr** in the Start menu opens it in your browser; close its window
 to stop it. Your prints and everything read from them are kept in
@@ -78,7 +84,7 @@ is its CPU build.
 | Path | What |
 |---|---|
 | `gradusomr/` | the reader: layout fitting, Lector, decoding, the whole-print `collection`, review, editor and GUI |
-| `text2music/` | the text2music compiler (0.19.0) with the theory modules its figure lines use |
+| `text2music/` | the text2music compiler (0.20.0) with the theory modules its figure lines use |
 | `gradusomr/omr/` | the OMR toolkit: staff and barline detection, the work-file checks and assembly, comparison with a reference MEI |
 | `tools/vendor_gradus.py` | refreshes `text2music/` and `gradusomr/omr/` from Gradus |
 
@@ -93,10 +99,11 @@ server.
 
 - **Code** (gradusomr, text2music, the toolkit): GNU Affero General Public
   License v3.0 or later, see [LICENSE](LICENSE).
-- **Lector's weights** (the `lector-v5` release): CC BY-NC-SA 4.0. They were
-  trained on JRP and CRIM (CC BY-NC 4.0), the music21 Palestrina encodings
-  as published, and the DCML Mozart sonatas (CC BY-NC-SA 4.0, Hentschel,
-  Neuwirth & Rohrmeier 2021); SEILS is held out, for evaluation only.
+- **Lector's weights** (the `lector-v6.1` and `lector-v5` releases): CC
+  BY-NC-SA 4.0. They were trained on JRP and CRIM (CC BY-NC 4.0), the music21
+  Palestrina encodings as published, the DCML Mozart sonatas (CC BY-NC-SA 4.0,
+  Hentschel, Neuwirth & Rohrmeier 2021) and, v6.1, the OpenScore Lieder Corpus
+  (CC0, Gotham & Jonas 2022); SEILS is held out, for evaluation only.
 - The corpora themselves are not in this repository; `gradusomr.corpus.fetch`
   downloads them from their pinned sources.
 
@@ -146,8 +153,8 @@ python -m pytest tests
 `infer` writes `work.txt` in the skill's format; continue with the skill's
 own steps 4-7 (`python -m gradusomr.omr check --layout`, `assemble`, `compare`). It reads
 with the newest reader it finds, `collection` too (`paths.READERS`:
-`lector-v6.1`, trained on songs as well and not released yet, else
-`lector-v5`): voices, figured bass (figures inside a held note too) and, with
+`lector-v6.1`, trained on songs as well, else `lector-v5`):
+voices, figured bass (figures inside a held note too) and, with
 `--piano`, grand staves; `--ckpt` for another run. Give `--staves` (staves per system): systems are
 fitted to that pattern, so a staff the layout cannot see is put back in its
 place. Real PDFs go in `scans/` (git-ignored).
@@ -156,7 +163,7 @@ place. Real PDFs go in `scans/` (git-ignored).
 
 `infer --piano` reads grand staves. Lector v4 learned them: 93.0 % of the
 notes of five held-out Mozart movements exact, end to end (SEILS, the vocal
-test, 99.59 %, as v3). v5, the default since 2026-11-27, keeps piano in its
+test, 99.59 %, as v3). v5 and v6.1 keep piano in their
 mix (see "Figures inside a held note" below). How v4 was built (the chain's
 last steps; `chain --dry-run` lists what is done):
 
@@ -429,7 +436,7 @@ page answers only on 127.0.0.1 and only to itself.
 | `gradusomr/evaluate.py` | held-out pieces end to end, scored by Gradus's `compare` (piano: `notematch`) |
 | `gradusomr/notematch.py` | piano scoring: every note by its offset in the bar and pitch, measures aligned |
 | `gradusomr/chain.py` | runs the training plan unattended (resumes crashed runs, keeps the PC awake) |
-| `gradusomr/model/fetch.py` | downloads the released reader (lector-v5) |
+| `gradusomr/model/fetch.py` | downloads the released reader (lector-v6.1; `fetch lector-v5` the one before) |
 | `packaging/windows/` | the Windows setup: `build.ps1` stages the app (embeddable Python, CPU torch, the reader), `gradusomr.iss` makes the setup of it |
 | `gradusomr/omr/` | Gradus's OMR toolkit (layout, work file, plausibility, compare), copied by `tools/vendor_gradus.py` |
 | `text2music/` | Gradus's text2music compiler, copied the same way |

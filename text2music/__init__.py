@@ -13,5 +13,5 @@ from __future__ import annotations
 from . import core
 from .core import *  # noqa: F403 - the compiler's public names
 
-__version__ = "0.19.0"
+__version__ = "0.20.0"
 __doc__ = core.__doc__
