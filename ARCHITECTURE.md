@@ -64,14 +64,19 @@ the staff's start when a = 0, so clef and signature are in view). Training
 mixes 1-4-bar windows and whole staves and jitters every edge and the scale
 by about what layout detection gets wrong, so the reader works line by line
 and bar by bar. Inference reads windows up to 1500 px wide and re-reads,
-bar by bar, any window whose barline count disagrees with the layout; a
-re-read is held to exactly one closing barline (constrained greedy: no end
-before it, the end right after it).
+bar by bar, any window whose barline count disagrees with the layout (a
+window of one bar only where it read more than one: one that read none ends
+at its window's barline); a re-read is held to exactly one closing barline
+(constrained greedy: no end before it, the end right after it).
 
 Decoding keeps every voice on the barlines, because text2music lays its
 barlines by the meter: every bar takes the meter's length; an overlong bar
-loses its last events, a short one gets a rest (triplet rests for a triplet
-remainder), each with a warning in the work file's log. A misread value
+first shortens, in a piano's voices, a rest that was read too long (a song
+accompaniment's eighth rest read as a quarter), then loses its last events, and a short one gets a
+rest (triplet rests for a triplet remainder), each with a warning in the work
+file's log. A whole-bar rest read among a voice's notes is left out. Two key
+signatures read at one place (cancelling naturals, then the new key) are one
+change: the later one. A misread value
 therefore costs one bar, not the rest of the voice — and `||` and repeat
 signs, which text2music places strictly, still fall on a barline. The length
 changes only at a time sign Lector reads (to what most voice-bars fill up to
@@ -450,15 +455,23 @@ to ONE Gradus collection, proposing the split for the user to review first:
    bracketed and barred choir by choir, so connection gives two groups of 4
    where the print has one system of 8. Its bars line up (only the barlines
    inside the system count, and one group may miss a barline hidden under a
-   note); two systems' bars almost never do. A page without staves is front
-   or back matter.
+   note); two systems' bars almost never do. Song systems are the exception:
+   a group that ends on a piano under a voice (the piano barred apart from
+   the voice) is a whole system, because a piano closes its system. A page
+   without staves is front or back matter.
 2. **Segments by staff count.** A mass changes scoring inside a movement
    (*Pleni à 6*, *Benedictus à 4*, *Agnus Dei à 12* in a mass *à 8*). Each
    run of one staff count is laid out by `layout_fit` with that count, then
    read.
 3. **Boundaries, each with its reason.**
    - A new piece starts where the staff count changes, or at a deep indent:
-     the first system of a piece carries the voice names in full.
+     the first system of a piece carries the voice names in full. A song's
+     piano playing alone (its prelude, an interlude, its postlude: two staves
+     barred together next to a voice over the piano) is no change of staff
+     count; such a system keeps its two staves.
+   - A new piece also starts at a shallower indent under a title as tall as
+     the print's usual one (three quarters of it), in a print that titles
+     two or more of its pieces.
    - A section starts inside its piece at a shallow indent (short names), or
      at a final barline followed by a new time signature.
 

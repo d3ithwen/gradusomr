@@ -204,7 +204,8 @@ A whole print (a mass, a book of madrigals) goes through `collection`:
    - A system that lost a staff gets it back where its five lines are
      printed, or where the systems around it show it must have it.
    - A new piece starts below an incipit, at a deeply indented first system,
-     or where the number of staves changes.
+     at an indented system under a title as tall as the print's, or where the
+     number of staves changes (not where a song's piano plays alone).
    - A start under a much smaller heading than the print's titles is a part
      ("Seconde partie"). It stays a section of its piece, or becomes a piece
      named after it when its number of voices differs.

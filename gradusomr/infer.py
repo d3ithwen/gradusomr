@@ -186,12 +186,25 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
             trusted[si] = per_staff[0]
             log.append(f"system {s['n']}: layout {nb} bars, every staff reads {per_staff[0]}; reading kept")
     # a window whose bar count disagrees with the print: read it again, bar by bar,
-    # each held to its one barline
+    # each held to its one barline -- a window of one bar too, where it read more
+    # than one and another staff read that bar as the layout has it (Tosti, La mia
+    # canzone b. 26: the line taking the right hand's notes down to the left hand's,
+    # read as a barline on both piano staves, which then outnumbered the voice and
+    # put every later bar one out). Where no staff agrees with the layout there, the
+    # layout missed a barline (Malìa b. 69-70, one span twice as wide as the
+    # system's others): the readings stand. One that read none ends at the barline
+    # its window ends at.
+    one_bar = {(j.sys, j.staff, j.a) for j in jobs if j.a == j.b and n_bars(j.tokens or []) == 1}
     redo: list[Job] = []
     for j in jobs:
         if j.sys in trusted:
             continue
-        if n_bars(j.tokens or []) != j.b - j.a + 1 and j.b > j.a:
+        read_bars, want = n_bars(j.tokens or []), j.b - j.a + 1
+        if j.a == j.b and read_bars > want:
+            redo_it = any(si == j.sys and a == j.a and k != j.staff for si, k, a in one_bar)
+        else:
+            redo_it = read_bars != want and j.b > j.a
+        if redo_it:
             log.append(f"system {systems[j.sys]['n']} staff {j.staff + 1} bars {j.a + 1}-{j.b + 1}: "
                        f"{n_bars(j.tokens or [])} barlines read for {j.b - j.a + 1}; reading bar by bar")
             s = systems[j.sys]

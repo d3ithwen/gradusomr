@@ -425,11 +425,14 @@ def bar_t2m(bar: Bar, st: VoiceState, bar_len: Fraction, warn: list[str], where:
     def put_change(token: str) -> None:
         # text2music sets a clef or signature change on a barline only: one read
         # after a note of this bar is written at the next barline (the pitches
-        # here are already read through it)
-        if any(not t.startswith(("clef:", "signature:")) for t in notes):
-            st.pending.append(token)
-        else:
-            notes.append(token)
+        # here are already read through it). One change of each kind a barline:
+        # a key change printed as naturals cancelling the old key, then the new
+        # one's sharps or flats, reads as two signatures, and the later stands
+        # (Tosti, L'ultima canzone: 4 sharps -> naturals -> 2 sharps)
+        to = st.pending if any(not t.startswith(("clef:", "signature:")) for t in notes) else notes
+        kind = token.split(":", 1)[0] + ":"
+        to[:] = [t for t in to if not t.startswith(kind)]
+        to.append(token)
 
     for e in bar.events:
         if e.kind == "clef":
@@ -542,12 +545,47 @@ def value_of(q: Fraction) -> tuple[str, int] | None:
     return None
 
 
-def fit_bar(bar: Bar, q: Fraction) -> tuple[Bar, Fraction]:
-    """Hold one voice's bar to the length the voices agree on: events past it are
-    dropped; -> (bar, quarters still missing, to be filled with rest)."""
+def short_rest(events: list[Event], over: Fraction) -> bool:
+    """A bar `over` quarters too long that a rest of it can lose them from: the
+    first such rest is shortened (in place). The off-beat figure of a song's
+    accompaniment -- an eighth rest, then chords on the beat and off it -- is
+    read with its rest a quarter (Tosti, Malìa), and the notes after it are
+    right: cutting the bar's last events lost its closing chord. A rest is
+    never dropped whole for it: on Mozart's piano sonatas (`evaluate --piano`)
+    a quarter rest dropped so was as often right as the note cut instead. Only
+    a piano's voices: a sung line read too long has its last note read too
+    long as often (Malìa b. 70, r4 B4 A4 read with a dot on the A)."""
+    if over <= 0:
+        return False
+    for i, e in enumerate(events):
+        if e.kind not in ("rest", "space") or e.tup or e.length is not None or e.grace or e.quarters <= over:
+            continue
+        fits = value_of(e.quarters - over)
+        if fits:
+            events[i] = replace(e, dur=fits[0], dots=fits[1], dur_set=True)
+            return True
+    return False
+
+
+def fit_bar(bar: Bar, q: Fraction, said: list[str] | None = None,
+            rests_first: bool = False) -> tuple[Bar, Fraction]:
+    """Hold one voice's bar to the length the voices agree on: with
+    `rests_first` (a piano's voices) a rest read too long is shortened first
+    (`short_rest`), then events past it are dropped; -> (bar, quarters still
+    missing, to be filled with rest). What was done other than dropping goes
+    into `said`."""
+    if bar.whole_rest and any(e.kind == "note" for e in bar.events):
+        # a whole-bar rest among the voice's notes is none of its own (the rest of
+        # a voice beside it, or a misread: Tosti, Lamento d'amore b. 78, a dotted
+        # quarter chord, then "r.bar", then the bar's last chord): left out
+        bar = Bar([e for e in bar.events if e.kind != "barrest"], bar.barline)
+        if said is not None:
+            said.append("a whole-bar rest among its notes left out")
     if bar.whole_rest or q <= 0:
         return bar, Fraction(0)
     events = list(bar.events)
+    if rests_first and short_rest(events, Bar(events).quarters - q) and said is not None:
+        said.append("a rest read too long shortened")
     timed = [i for i, e in enumerate(events) if e.kind in TIMED and not e.grace]
     while timed and Bar(events).quarters > q:
         i = timed.pop()
@@ -848,10 +886,13 @@ def _sung_lines(n: int, b: SystemRead, staves: list[list[Bar]], nbars: int, plan
         bars = staves[k] if k < len(staves) else []
         for j in range(nbars):
             q = lens[j] if j < len(lens) else bar_len0
-            bar, short = fit_bar(bars[j] if j < len(bars) else Bar([], "bar"), q)
+            said: list[str] = []
+            bar, short = fit_bar(bars[j] if j < len(bars) else Bar([], "bar"), q, said)
             where = f"system {n}: {voices[k]} bar {b.first_bar + j}"
             if j >= len(bars) or not bars[j].events:
                 warn.append(f"{where} read empty, filled with a rest")
+            elif said:
+                warn.append(f"{where} read {bars[j].quarters} quarters for {q}: {'; '.join(said)}")
             elif len(bar.events) < len(bars[j].events):
                 warn.append(f"{where} read {bars[j].quarters} quarters for {q}: last events dropped")
             elif bar.quarters < bars[j].quarters:
@@ -1183,11 +1224,14 @@ def _piano_tokens(n: int, b: SystemRead, staves: list[list[Bar]], nbars: int,
             fitted: list[tuple[list[Event], Fraction]] = []
             for k in range(nl):
                 layer = src.layers[k] if k < len(src.layers) else []
-                fb, short = fit_bar(Bar(layer, src.barline), q)
+                said: list[str] = []
+                fb, short = fit_bar(Bar(layer, src.barline), q, said, rests_first=True)
                 lq = layer_quarters(layer)
                 if k == 0:
                     if not layer:
                         warn.append(f"{where} read empty, filled with a rest")
+                    elif said:
+                        warn.append(f"{where} read {lq} quarters for {q}: {'; '.join(said)}")
                     elif len(fb.events) < len(layer):
                         warn.append(f"{where} read {lq} quarters for {q}: last events dropped")
                     elif fb.quarters < lq:

@@ -320,6 +320,48 @@ def connected(lay: Any, ink: np.ndarray, a: Any, b: Any) -> bool:
     return bool(len(np.intersect1d(lab[0][lab[0] > 0], lab[-1][lab[-1] > 0])))
 
 
+THROUGH = 0.8           # of a gap: a barline inked this far through it bars the two staves together
+
+
+def barred(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[int]:
+    """The gaps (k: below the system's staff k) most of its barlines run
+    through: the staves of a piano (or organ, harp) are barred together, a
+    voice's staff above them is not -- its barlines stop at its own lines.
+    A system's closing line does not count (some prints draw it through)."""
+    out = []
+    for k, (a, b) in enumerate(itertools.pairwise(staves), 1):
+        y0, y1 = int(round(a.bottom)) + 2, int(round(b.top)) - 2
+        if y1 - y0 < 4:
+            continue
+        end = min(a.x1, b.x1) - 2 * a.space
+        xs = [x for x in lay.find_barlines(ink, [a, b])[0] if x < end]
+        if not xs:
+            continue
+        gap = ink[y0:y1]
+        through = 0
+        for x in xs:
+            cols = gap[:, max(0, x - 3):x + 4]
+            if cols.size and cols.any(axis=1).mean() >= THROUGH:       # a scan's barline leans a pixel or two
+                through += 1
+        if 2 * through > len(xs):
+            out.append(k)
+    return out
+
+def closes_on_piano(lay: Any, ink: np.ndarray, g: list[Any]) -> bool:
+    """Whether a group of three staves or more ends on a piano under a voice:
+    its lowest two staves barred together, the staff above them not. A piano
+    closes its system, so the group is a song's whole system, and the group
+    below it another system however its barlines line up (Tosti, La mia
+    canzone, Ricordi: two and three systems a page whose bars agree to the
+    pixel, and no system standing alone on the page to tell them apart by,
+    `_apart`). A double choir's choirs are barred through, or staff by staff."""
+    n = len(g)
+    if n < 3:
+        return False
+    joined = barred(lay, ink, g)
+    return n - 1 in joined and n - 2 not in joined
+
+
 def group_staves(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[list[Any]]:
     """Gradus's `group_systems` by connection, with `connected`."""
     groups: list[list[Any]] = []
@@ -334,11 +376,13 @@ def group_staves(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[list[Any]
 def systems_of(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[list[Any]]:
     """Gradus's systems by connection, with the groups of one system joined
     again where only their aligned barlines show they belong together --
-    unless the page shows them to be systems of their own (`_apart`)."""
+    unless the page shows them to be systems of their own (`_apart`), or the
+    upper one ends on a piano under a voice (`closes_on_piano`)."""
     groups = group_staves(lay, ink, staves)
     out: list[list[list[Any]]] = []
     for g in groups:
-        if out and _one_system(lay, ink, [s for part in out[-1] for s in part], g):
+        if out and _one_system(lay, ink, [s for part in out[-1] for s in part], g) \
+                and not closes_on_piano(lay, ink, out[-1][-1]):
             out[-1].append(list(g))
         else:
             out.append([list(g)])

@@ -239,3 +239,32 @@ def test_a_piano_alone_is_a_braced_staff_of_its_hands() -> None:
     assert (out["clefs"], out["signature"], out["RH"], out["LH"]) == ("G2 F4", "1s", "g5/1 |", "b2/1 |")
     model = compile_text(wk.assemble(wk.parse_work(text)))
     assert [(v.staff, v.layer) for v in model.variants[0].voices] == [(1, 1), (2, 1)]
+
+
+# --- a bar read too long: its rest, not its last notes ----------------------------------
+def test_an_off_beat_figure_read_with_a_quarter_rest_keeps_its_closing_chord() -> None:
+    # Tosti, Malìa: r8 [chord]4 [chord]4 [chord]8 under the melody, its rest read a
+    # quarter -- the bar half a quarter long, its closing chord was cut
+    rh = "clef.G2 key.0 time.3/4 r d.4 n.4 ch n.6 d.4 n.4 ch n.6 d.4 n.4 ch n.6 d.8 bar".split()
+    lh = "clef.F4 key.0 time.3/4 n.2 d.2 dot bar".split()
+    warn: list[str] = []
+    out = piano(rh, lh, warn)
+    assert out["RH"] == "r/8 [b4 d5]/4 [b4 d5] [b4 d5]/8 |"
+    assert warn == ["system 1: RH bar 1 read 7/2 quarters for 3: a rest read too long shortened"]
+
+
+def test_a_whole_bar_rest_among_a_voice_s_notes_is_left_out() -> None:
+    # Tosti, Lamento d'amore b. 78: a dotted quarter chord, "r.bar", the bar's last chords
+    rh = "clef.G2 key.0 time.3/4 n.4 d.4 dot r.bar n.3 d.8 n.2 d.4 bar".split()
+    lh = "clef.F4 key.0 time.3/4 n.2 d.2 dot bar".split()
+    assert piano(rh, lh)["RH"] == "b4/4. a4/8 g4/4 |"
+
+
+def test_naturals_then_the_new_key_are_one_signature() -> None:
+    # Tosti, L'ultima canzone: four sharps cancelled by naturals, then two sharps
+    from gradusomr.decode import work_file
+
+    staff = "clef.G2 key.4s time.C n.4 d.1 bar key.0 key.2s n.4 d.1 bar".split()
+    text = work_file([SystemRead(1, [staff, staff])], ["A", "B"], "t", [])
+    line = next(x for x in text.splitlines() if x.startswith("A:"))
+    assert "signature:2s" in line and "signature:0" not in line

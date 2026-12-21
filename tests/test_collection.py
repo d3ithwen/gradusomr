@@ -274,6 +274,28 @@ def test_two_systems_whose_bars_happen_to_line_up_stay_two() -> None:
     assert [len(g) for g in systems_of(lay, ink, staves)] == [3, 3, 3, 3]
 
 
+def test_two_song_systems_whose_bars_line_up_stay_two() -> None:
+    import numpy as np
+
+    from gradusomr.layout_fit import find_staves, systems_of
+    from gradusomr.omr import layout as lay
+
+    sp, x0, x1 = 14, 100, 1900
+    ink = np.zeros((1300, 2000), dtype=bool)
+    # Tosti, La mia canzone p. 2: two systems of a voice over a piano, their bars at the
+    # same x, and no system standing alone on the page to measure them by (`_apart`)
+    for k in range(2):
+        voice, rh, lh = (100 + 560 * k + d for d in (0, 220, 360))
+        for t in (voice, rh, lh):
+            _staff(ink, t, sp, x0, x1)
+        for x in (500, 900, 1300):
+            ink[voice:voice + 4 * sp + 2, x:x + 3] = True      # the voice's barline: its own lines
+            ink[rh:lh + 4 * sp + 2, x:x + 3] = True            # the piano's: through both hands
+        ink[voice:lh + 4 * sp + 2, x0:x0 + 3] = True            # the system line
+    staves, _ = find_staves(lay, ink)
+    assert [len(g) for g in systems_of(lay, ink, staves)] == [3, 3]
+
+
 def test_barred_finds_the_staves_a_barline_runs_through() -> None:
     import numpy as np
 
@@ -427,6 +449,57 @@ def test_a_lone_system_short_of_staff_is_a_lost_staff_not_new_voices() -> None:
     _fill_dips(systems, {3, 5}, log)
     assert [s.count for s in systems] == [4, 4, 4, 4, 4, 3, 3, 4]
     assert len(log) == 2
+
+
+def _song_sys(page: int, k: int, count: int, barred: list[int], indent: float = 0.0, head: float = 0.0) -> Sys:
+    s = _sys(page, k, count, x0=313.0 + indent * 13.4)
+    s.barred, s.heading = barred, head
+    return s
+
+
+def test_a_song_s_piano_alone_keeps_its_two_staves() -> None:
+    from gradusomr.collection import _fill_dips
+
+    # Lamento d'amore p. 15: an interlude for the piano between the voice's systems;
+    # L'ultima canzone p. 19: its prelude, a piece's first system
+    systems = [_song_sys(14, 4, 3, [2]), _song_sys(15, 1, 2, [1]), _song_sys(15, 2, 3, [2]),
+               _song_sys(19, 1, 2, [1]), _song_sys(19, 2, 3, [2])]
+    log: list[str] = []
+    _fill_dips(systems, {3}, log)
+    assert [s.count for s in systems] == [3, 2, 3, 2, 3] and log == []
+    systems[1].barred = []                             # two staves not barred together: a staff lost
+    _fill_dips(systems, {3}, log)
+    assert systems[1].count == 3 and len(log) == 1
+
+
+def test_a_song_starts_under_its_title_and_keeps_its_piano_alone() -> None:
+    from gradusomr.collection import signals
+
+    # Tosti: Mattinata (its first system deep, its postlude the piano alone) | the
+    # Petite Valse: its prelude the piano alone, indented less than a first system
+    # with voice names but under a title | Sleep: deep, under a title
+    systems = [_song_sys(24, 1, 3, [2], indent=20.0, head=10.0), _song_sys(24, 2, 3, [2], indent=8.0),
+               _song_sys(28, 3, 2, [1]),
+               _song_sys(29, 1, 2, [1], indent=13.7, head=12.9), _song_sys(29, 2, 3, [2]), _song_sys(29, 3, 3, [2]),
+               _song_sys(34, 1, 3, [2], indent=17.0, head=10.4), _song_sys(34, 2, 3, [2])]
+    sig = signals(systems, {})
+    pieces, sections = boundaries(systems, sig)
+    assert [i for i, _ in pieces] == [0, 3, 6] and [i for i, _ in sections] == [1]
+    assert "under a title" in pieces[1][1]
+    assert not sig[2]["count_change"] and not sig[4]["count_change"]
+
+
+def test_a_proposed_song_keeps_its_piano_prelude(tmp_path) -> None:
+    import json
+
+    from gradusomr.collection import _systems_from_plan, propose
+
+    plan = _song_dir(tmp_path)
+    reads = json.loads((tmp_path / "reads.json").read_text(encoding="utf-8"))
+    pieces, _ = propose(_systems_from_plan(plan), reads, "Songs")
+    assert len(pieces) == 1
+    song = pieces[0]
+    assert (song.staves, song.piano, song.voices, song.staff_map) == (3, True, ["Cantus", "RH", "LH"], {"1.1": [2, 3]})
 
 
 def test_an_incipit_is_left_out_and_marks_the_system_below(tmp_path) -> None:

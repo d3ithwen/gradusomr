@@ -66,7 +66,8 @@ from typing import Any
 import numpy as np
 
 from gradusomr.decode import DEFAULT_VOICES, SystemRead, bar_count, parse_tokens, song_work_file, work_file
-from gradusomr.layout_fit import empty_slots, find_staves, join_fragments, lines_at, pattern, systems_of, trimmed
+from gradusomr.layout_fit import (barred, empty_slots, find_staves, join_fragments, lines_at, pattern, systems_of,
+                                  trimmed)
 from gradusomr.paths import checkpoint
 
 MAX_VOICES = 8          # text2music's voice staves (`staves: voices`)
@@ -85,6 +86,7 @@ LINE_ROW = 0.25         # ... and by a staff line,
 LINE_RUN = 4.0          # spaces: which runs on unbroken this far (a title's letters, under 2)
 HEAD_GAP = 3.0          # spaces above a staff that belong to it (notes above the lines), not to the heading
 PART = 0.5              # a start under a heading below this share of the print's usual title: a part
+TITLE = 0.75            # an indented system under display type this share of the usual title: a piece's first
 CLEAN_GAIN = 1.2        # a scan is cleaned when its cleaned sample pages show this many times the staves
 CLEAN_SAMPLE = 8        # pages sampled for that
 
@@ -235,6 +237,9 @@ def find_systems(lay: Any, pr: Print, log: list[str] | None = None
         log.append(f"incipits in the original notation (left out, each the start of a piece or part) on pages "
                    f"{', '.join(map(str, sorted(pr.drop)))}")
     _put_back(systems, inks, pr.drop, log, offs)
+    for s in systems:
+        if s.extra:              # a song's voice put back over its piano: barred as a song's system
+            s.barred = staves_barred(lay, inks[s.page], s)
     _fill_dips(systems, {i for i, (s, d) in enumerate(zip(systems, _deep(systems))) if s.incipit or d}, log)
     for i, s in enumerate(systems):
         prev = systems[i - 1] if i and systems[i - 1].page == s.page else None
@@ -287,32 +292,6 @@ def missed_beside(lay: Any, ink: np.ndarray, staves: list[Any], groups: list[lis
     return out
 
 
-THROUGH = 0.8           # of a gap: a barline inked this far through it bars the two staves together
-
-
-def barred(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[int]:
-    """The gaps (k: below the system's staff k) most of its barlines run
-    through: the staves of a piano (or organ, harp) are barred together, a
-    voice's staff above them is not -- its barlines stop at its own lines.
-    A system's closing line does not count (some prints draw it through)."""
-    out = []
-    for k, (a, b) in enumerate(itertools.pairwise(staves), 1):
-        y0, y1 = int(round(a.bottom)) + 2, int(round(b.top)) - 2
-        if y1 - y0 < 4:
-            continue
-        end = min(a.x1, b.x1) - 2 * a.space
-        xs = [x for x in lay.find_barlines(ink, [a, b])[0] if x < end]
-        if not xs:
-            continue
-        gap = ink[y0:y1]
-        through = 0
-        for x in xs:
-            cols = gap[:, max(0, x - 3):x + 4]
-            if cols.size and cols.any(axis=1).mean() >= THROUGH:       # a scan's barline leans a pixel or two
-                through += 1
-        if 2 * through > len(xs):
-            out.append(k)
-    return out
 
 
 def staves_barred(lay: Any, ink: np.ndarray, s: Sys) -> list[int]:
@@ -406,14 +385,21 @@ def _fill_dips(systems: list[Sys], starts: set[int], log: list[str]) -> None:
     """A lone system still short of the systems beside it -- on both sides, or
     on the one side that is in its piece -- is a staff the layout cannot see,
     not a change of voices: a piece changes its voices for more than one
-    system. `layout_fit` puts the staff back by the staff pattern."""
+    system. `layout_fit` puts the staff back by the staff pattern.
+
+    Not a song's piano playing alone beside the voice over it (SONG: its
+    prelude, an interlude, its postlude -- Tosti, Lamento d'amore p. 15):
+    where the voice's lines were printed, `_put_back` has seen them."""
     for i, s in enumerate(systems):
-        sides = []
+        beside = []
         if i > 0 and i not in starts:
-            sides.append(systems[i - 1].count)
+            beside.append(systems[i - 1])
         if i + 1 < len(systems) and i + 1 not in starts:
-            sides.append(systems[i + 1].count)
+            beside.append(systems[i + 1])
+        sides = [o.count for o in beside]
         if sides and len(set(sides)) == 1 and s.count < sides[0] <= s.count + 2:
+            if piano_alone(s) and all(piano_below(o) for o in beside):
+                continue
             log.append(f"system {s.id}: {s.count} staves where the systems beside it have {sides[0]}; "
                        "taken as one of them (a staff the layout cannot see)")
             s.count = sides[0]
@@ -596,6 +582,7 @@ def signals(systems: list[Sys], reads: dict[str, list[list[str]]]) -> list[dict[
     ind = indents(systems)
     deepest = max(ind, default=0.0)
     deep = _deep(systems)
+    title = usual_title(systems, deep)
     out = []
     for i, s in enumerate(systems):
         staves = [parse_tokens(t) for t in reads.get(s.id, [])]
@@ -607,7 +594,8 @@ def signals(systems: list[Sys], reads: dict[str, list[list[str]]]) -> list[dict[
             "indent": round(ind[i], 1),
             "deep": deep[i],
             "shallow": SECTION_INDENT <= ind[i] < DEEP * deepest,
-            "count_change": i > 0 and s.count != systems[i - 1].count,
+            "count_change": i > 0 and s.count != systems[i - 1].count and not one_song(systems[i - 1], s),
+            "titled": bool(title) and not deep[i] and ind[i] >= SECTION_INDENT and s.heading >= TITLE * title,
             "time_at_start": time_at_start >= 0.5,
             "final_before": final_before >= 0.5,
             "double_before": double_before >= 0.5,
@@ -615,6 +603,14 @@ def signals(systems: list[Sys], reads: dict[str, list[list[str]]]) -> list[dict[
             "heading": round(s.heading, 1),
         })
     return out
+
+
+def usual_title(systems: list[Sys], deep: list[bool]) -> float:
+    """The display type over the print's piece starts (below an incipit or
+    deeply indented), in spaces: their median where two or more carry any,
+    else 0 (a print that does not title its pieces)."""
+    heads = [s.heading for s, d in zip(systems, deep) if (s.incipit or d) and s.heading >= DISPLAY]
+    return float(np.median(heads)) if len(heads) >= 2 else 0.0
 
 
 PART_OF = "a part"      # how a boundary's `why` begins when it is a piece's second or third part
@@ -626,7 +622,7 @@ def _parts(sig: list[dict[str, Any]]) -> set[int]:
     ("Seconde partie", "Secunda pars"), not a piece of its own. Only in a print
     that titles its pieces: at least two starts after the first carry display
     type."""
-    cand = [i for i, g in enumerate(sig) if i > 0 and (g.get("incipit") or g["deep"])]
+    cand = [i for i, g in enumerate(sig) if i > 0 and (g.get("incipit") or g["deep"] or g.get("titled"))]
     titled = [sig[i].get("heading", 0.0) for i in cand if sig[i].get("heading", 0.0) >= DISPLAY]
     if len(titled) < 2:
         return set()
@@ -637,18 +633,22 @@ def _parts(sig: list[dict[str, Any]]) -> set[int]:
 def boundaries(systems: list[Sys], sig: list[dict[str, Any]]) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
     """([(system index, why) where a piece starts], [... where a section starts]).
 
-    A piece starts below an incipit or at a deep indent -- unless its heading
-    shows it is a part of the piece before: then it is a section of that
-    piece, or (for another number of voices: a piece keeps one) a piece of
-    its own named after it. A change in the number of staves alone also
-    starts a piece; a lone system short of staff is no change (`_fill_dips`)."""
+    A piece starts below an incipit or at a deep indent, or at a shallower
+    indent under a title as tall as the print's usual one (Tosti's songs: the
+    title, not the indent, tells a song's first system from a later one) --
+    unless its heading shows it is a part of the piece before: then it is a
+    section of that piece, or (for another number of voices: a piece keeps
+    one) a piece of its own named after it. A change in the number of staves
+    alone also starts a piece; a lone system short of staff is no change
+    (`_fill_dips`), nor a song's piano playing alone (`one_song`)."""
     parts = _parts(sig)
     pieces: list[tuple[int, str]] = []
     sections: list[tuple[int, str]] = []
     for i, (s, g) in enumerate(zip(systems, sig)):
-        start = g.get("incipit") or g["deep"]
+        start = g.get("incipit") or g["deep"] or g.get("titled")
         where = ("below an incipit in the original notation" if g.get("incipit")
-                 else f"indented {g['indent']} spaces: a first system with the voice names")
+                 else f"indented {g['indent']} spaces: a first system with the voice names" if g["deep"]
+                 else f"indented {g['indent']} spaces under a title as tall as the print's")
         if i == 0:
             pieces.append((i, "the first system"))
         elif start and i in parts:
@@ -803,6 +803,18 @@ def piano_below(s: Sys) -> bool:
     above them not barred to them, nor the two printed small."""
     n = s.count
     return n >= 2 and n - 1 in s.barred and n - 2 not in s.barred and not {n - 1, n} & set(s.small)
+
+
+def piano_alone(s: Sys) -> bool:
+    """Whether a system is two staves barred together, neither small: a piano."""
+    return s.count == 2 and piano_below(s)
+
+
+def one_song(a: Sys, b: Sys) -> bool:
+    """Whether two neighbouring systems of different staff counts are a song's
+    piano alone and its voice over the piano: one piece (SONG), its prelude,
+    interludes and postlude printed on the piano's two staves alone."""
+    return (piano_alone(a) and b.count > 2 and piano_below(b)) or (piano_alone(b) and a.count > 2 and piano_below(a))
 
 
 def is_song(run: list[Sys], left_out: list[int] | None = None,
@@ -1292,12 +1304,16 @@ def propose(systems: list[Sys], reads: dict[str, list[list[str]]], collection_ti
     pieces: list[Piece] = []
     for n, ((i, why), j) in enumerate(zip(starts, cut[1:]), 1):
         run = systems[i:j]
-        s0 = run[0]
-        left = realization(run)
+        # its voices are those of its widest system: a song's piano alone prints
+        # fewer staves, mapped onto the piano's (FEWER STAVES)
+        count = max(s.count for s in run)
+        wide = [s for s in run if s.count == count]
+        left = realization(wide)
         song = is_song(run, left, reads)
-        p = Piece(n, f"Piece {n}", s0.id, run[-1].id, s0.count,
-                  song_voices(s0.groups, s0.count) if song else piece_voices(s0.groups, s0.count, left),
+        p = Piece(n, f"Piece {n}", run[0].id, run[-1].id, count,
+                  song_voices(wide[0].groups, count) if song else piece_voices(wide[0].groups, count, left),
                   _pages(run), why=why, left_out=left, piano=song)
+        p.staff_map = staff_maps(run, reads, count)
         _count(p, run, reads)
         if len(p.voices) > MAX_VOICES:
             p.include = False
