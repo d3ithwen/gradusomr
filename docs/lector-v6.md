@@ -215,7 +215,8 @@ design decision before v6.
   Hold out a set of songs for evaluation, as with `mozart_test`.
 - **The generator** (`piano.py`, `synth.py`): items 1–4 above. Also a
   `song` mode: one vocal staff with lyrics over the grand staff, the voice
-  resting through preludes and interludes.
+  resting through preludes and interludes. **Done 2026-12-21**, see
+  "Generator changes" below.
 - **Real pages for evaluation:**
   - *Malìa* once corrected in the GUI: 107 bars, all three staves;
   - two or three systems from each collection song (*Lamento*, *L'ultima
@@ -226,6 +227,82 @@ design decision before v6.
   an evaluation set they stay on this machine.
 - Other song prints on hand are candidates for more evaluation pages. Not
   looked at yet.
+
+## Generator changes (2026-12-21)
+
+In `corpus/piano.py` and `render/engrave.py`; no shards built yet.
+
+- **Item 1, dots under slurs and ties:**
+  - slurs in every voice of both hands, a third of them over a barline,
+    starting or ending on a dotted note more often than chance would have it;
+  - ties in every voice, within the bar and over it; a tie only ever joins
+    the same notes;
+  - staccato beside augmentation dots (the note after a dotted one);
+  - hairpins above or below a staff, into the next bar;
+  - the "bass + tenor" left hand: a held bass (a dotted half in 3/4) under a
+    rest and a tenor note, slurred to it now and then.
+- **Item 2, the song accompaniment:** chords off the beat (`r8 c4 c4 c8`,
+  `r4 c4 c4`, `r8 c8 r8 c8`; `r8 c8 c8` or `r8 c4` per beat in 6/8, 9/8
+  and 12/8), staccato in 30 % of the bars; the closing eighth tied over the
+  barline in place of the next bar's eighth rest; repeated eighth chords; a
+  melody stems up over a chord voice stems down; the bass on the beat with
+  rests, in octaves now and then. 30 % of the piano pages use these
+  textures and a song's meters (3/4, 6/8, 4/4, 2/4, 12/8 first).
+- **Item 3, chords with seconds:** the chord voices are close chords of 2–4
+  notes; 45 % hold a second (a note added beside another, or a seventh
+  beside its root).
+- **Item 4, repeated notes under slurs:** a song's melody repeats a note a
+  quarter of the time; phrase slurs of two to four bars on the melody and
+  the voice.
+- **Item 8, the old quarter rest:** 12 % of the editions of every source
+  print quarter rests as SMuFL `restQuarterOld`. Verovio draws it from
+  `glyph.num`, in all four music fonts. The label is still `r d.4`.
+- **Song mode:** `--sources song`, `song_mei(seed)`. A voice in the treble
+  (80 %) or bass clef over the grand staff, resting in the prelude
+  (87 %), in an interlude now and then and in the postlude (half the time).
+  Phrases often enter after a rest; their last note is held. The right hand
+  doubles the voice, in unison or an octave above, in 60 % of its "song"
+  phrases. The words come from the CRIM syllable bank (under staff 1 only,
+  on 75–97 % of the notes); item 5's lyric bank replaces it when built.
+- **Words laid as a singer's are** (after a review of the first
+  song pages, which put no new syllable on repeated notes and ran a word
+  over three bars of rest). The underlay (`corpus/lyrics.py`, every textless
+  source, vocal pages too) now lays whole words phrase by phrase, a phrase
+  being the notes between two rests:
+  - a syllable on the phrase's first note and on every note that repeats
+    the one before (sung on one syllable it would be one note, or tied);
+  - no word runs over a rest; the next words that fit the phrase are taken
+    (another text where none of this one's do);
+  - a melisma only over changing notes, with an extender line after a
+    word's last syllable;
+  - in a song: the syllables spread evenly (melismas of one or two notes),
+    each melisma slurred most of the time, and half the editions in the old
+    vocal engraving (a note on its own syllable keeps its flag, a beam joins
+    only a melisma's notes).
+
+  Checked on 60 song and 60 vocal pages: no repeated note without a
+  syllable, no word open at a rest.
+
+Measured on 200 scores each:
+
+| | before (HEAD) | piano pages now | song pages |
+|---|---|---|---|
+| slurs per bar | 0.33 | 0.92 | 1.10 (and the melisma slurs) |
+| slurs over a barline | 0 % | 37 % | 36 % |
+| slurs in the left hand or a lower voice | 0 % | 45 % | 59 % |
+| slurs from or to a dotted note | 22 % | 28 % | 37 % |
+| ties per bar | 0.10 | 0.36 | 0.48 |
+
+Engraved: 40 piano and 40 song pieces rendered with no failure; 5 of 4,502
+cells masked, each a note transposed above the reading window, as on the
+other procedural pages.
+
+Not done in the generator:
+
+- the vocal pages (`synth.py`) still draw no slurs; the song voice has them;
+- item 5's lyric bank (Italian, English, French, German);
+- item 9's plate wear;
+- item 10 (cross-staff notes) waits for its design decision.
 
 ## Not training: fixes in the pipeline
 

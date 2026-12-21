@@ -12,7 +12,9 @@ reader has to cope with:
 - a figured bass over or under the lowest staff (`corpus/figures.py`), when asked
 - a piano score (`piano=True`) keeps its clefs and clef changes, has no words
   and no figures, perhaps "Piano" before its brace, and loses any analysis
-  printed in it (DCML's Roman numerals under the bass)
+  printed in it (DCML's Roman numerals under the bass); a song (`song=True`)
+  has words under its voice and the voice's own barlines
+- quarter rests in the old engravers' form, in a share of the editions
 - music font (Leipzig, Bravura, Leland, Gootville), lyric typeface and size,
   line/stem/barline weights, note spacing, staff and system distances,
   page width (bars per system)
@@ -55,6 +57,8 @@ STEP = {c: i for i, c in enumerate("cdefgab")}
 PIANO_TRANSPOSE = [("", 0.75), ("-M2", 0.05), ("M2", 0.05), ("-m3", 0.04), ("m3", 0.03), ("P4", 0.03),
                    ("-P4", 0.03), ("-m2", 0.02)]
 PIANO_LABELS = ["Piano", "PIANO.", "Pianoforte", "Klavier", "Piano."]
+VOICE_LABELS = ["Canto", "CANTO.", "Voce", "Voice", "Singstimme", "Chant", "Gesang"]
+OLD_RESTS = 0.12           # the share of editions printing the old quarter rest (`old_rests`)
 
 # clef -> diatonic number of its bottom line (sounding), c4 = 28
 CLEFS = {"G2": 30, "G2v": 23, "G1": 32, "F4": 18, "F3": 20, "F5": 16,
@@ -206,10 +210,25 @@ def figured_staves(root: Any) -> set[str]:
     return {h.get("staff") for h in root.iter(f"{MEI}harm") if next(h.iter(f"{MEI}fb"), None) is not None}
 
 
-def mutate_piano(root: Any, rng: random.Random) -> dict[str, Any]:
+def old_rests(root: Any) -> int:
+    """Quarter rests in the old engravers' form (SMuFL restQuarterOld, a
+    mirrored eighth rest), as Ricordi's plates print them. The label still
+    says a quarter rest: it is read from the MEI."""
+    n = 0
+    for r in root.iter(f"{MEI}rest"):
+        if r.get("dur") == "4":
+            r.set("glyph.auth", "smufl")
+            r.set("glyph.num", "U+E4F2")
+            n += 1
+    return n
+
+
+def mutate_piano(root: Any, rng: random.Random, song: bool = False) -> dict[str, Any]:
     """A piano score as an edition prints it: clefs and clef changes as written,
     no words, no analysis (DCML's harmony labels are `harm` text under the bass),
-    the brace labelled now and then."""
+    the brace labelled now and then. A `song` (a voice over the grand staff,
+    `corpus.piano.song_mei`) gets words under its voice, its own barlines, and
+    perhaps a name before it."""
     meta: dict[str, Any] = {"piano": True, "lyrics": False}
     for el in list(root.iter(f"{MEI}harm", f"{MEI}verse")):
         el.getparent().remove(el)
@@ -222,24 +241,73 @@ def mutate_piano(root: Any, rng: random.Random) -> dict[str, Any]:
     for g in groups:
         for lab in g.findall(f"{MEI}label") + g.findall(f"{MEI}labelAbbr"):
             g.remove(lab)
-    if groups and rng.random() < 0.25:
+    hands = groups[1] if song and len(groups) > 1 else groups[0] if groups else None
+    if hands is not None and rng.random() < 0.25:
         lab = etree.Element(f"{MEI}label")
         lab.text = rng.choice(PIANO_LABELS)
-        groups[0].insert(0, lab)
+        hands.insert(0, lab)
         meta["label"] = lab.text
     for g in groups:
         if rng.random() < 0.9:
-            g.set("bar.thru", "true")
+            g.set("bar.thru", "true" if g is hands else "false")
+    if song:
+        meta["song"] = True
+        defs = list(root.iter(f"{MEI}staffDef"))
+        if defs and rng.random() < 0.4:
+            defs[0].set("label", rng.choice(VOICE_LABELS))
+            meta["voice_label"] = defs[0].get("label")
+        if rng.random() < 0.94:
+            from gradusomr.corpus.lyrics import underlay  # noqa: PLC0415
+
+            meta["lyrics"] = underlay(root, rng, staves={"1"}, p_note=(0.75, 0.97), even=True, slurs=True)
+            if meta["lyrics"] and rng.random() < 0.5:
+                meta["syllable_flags"] = syllable_flags(root, "1")
     return meta
 
 
+def syllable_flags(root: Any, staff_n: str) -> int:
+    """The old vocal engraving (Ricordi's plates, Tosti): a note sung on its
+    own syllable keeps its flag; a beam joins only the notes of one syllable,
+    a melisma. Returns the beams split."""
+    split = 0
+    for staff in root.iter(f"{MEI}staff"):
+        if staff.get("n") != staff_n:
+            continue
+        for beam in list(staff.iter(f"{MEI}beam")):
+            groups: list[list[Any]] = []
+            for ch in beam:
+                if not groups or next(ch.iter(f"{MEI}syl"), None) is not None:
+                    groups.append([ch])
+                else:
+                    groups[-1].append(ch)
+            if len(groups) < 2:
+                continue
+            parent = beam.getparent()
+            at = parent.index(beam)
+            parent.remove(beam)
+            for g in groups:
+                if len(g) > 1 and any(x.tag != f"{MEI}rest" for x in g):
+                    b = etree.Element(f"{MEI}beam")
+                    b.extend(g)
+                    g = [b]
+                for x in g:
+                    parent.insert(at, x)
+                    at += 1
+            split += 1
+    return split
+
+
 def mutate(mei_text: str, rng: random.Random, transpose: str,
-           barlines: str | None = None, figures: float = 0.0, piano: bool = False) -> tuple[str, str, dict[str, Any]]:
+           barlines: str | None = None, figures: float = 0.0, piano: bool = False,
+           song: bool = False) -> tuple[str, str, dict[str, Any]]:
     """`barlines='single'` keeps plain barlines (no Mensurstriche, no dashes);
     `figures` is the chance a piece without figures gets a figured bass."""
     root = etree.fromstring(mei_text.encode("utf-8"), etree.XMLParser(recover=True, huge_tree=True))
+    old = rng.random() < OLD_RESTS
     if piano:
-        meta = mutate_piano(root, rng)              # edits the tree: before it is written out
+        meta = mutate_piano(root, rng, song)        # edits the tree: before it is written out
+        if old:
+            meta["old_rests"] = old_rests(root)
         return etree.tostring(root, encoding="unicode"), "piano", meta
     meta: dict[str, Any] = {}
     # a textless piece gets an underlay most of the time (editions print text)
@@ -324,6 +392,8 @@ def mutate(mei_text: str, rng: random.Random, transpose: str,
             sd.set("label", name)
             if rng.random() < 0.5:
                 sd.set("label.abbr", name[0])
+    if old:
+        meta["old_rests"] = old_rests(root)
     return etree.tostring(root, encoding="unicode"), mode, meta
 
 
@@ -469,11 +539,12 @@ def rasterize(svg_text: str, width_px: int, face: str) -> np.ndarray:
 
 def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pages: int = 50,
             transpose: str | None = None, barlines: str | None = None, space_px: float | None = None,
-            figures: float = 0.0, piano: bool = False) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
+            figures: float = 0.0, piano: bool = False,
+            song: bool = False) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
     """Pages of one variant of one piece: (raster, labels, pixels per SVG unit).
     `transpose` overrides the random choice ('' = as written); `barlines='single'`
     forces plain barlines; `space_px` fixes the raster scale (about 20 = a 300-dpi scan);
-    `piano` engraves a piano score (`mutate_piano`)."""
+    `piano` engraves a piano score (`mutate_piano`), with `song` a voice over one."""
     mei_text = mei_text or load_mei(path)
     variant = random_variant(rng)
     if piano:
@@ -492,7 +563,7 @@ def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pag
         variant.options.pop("transpose", None)
         if transpose:
             variant.options["transpose"] = transpose
-    mutated, mode, meta = mutate(mei_text, rng, variant.transpose, barlines, figures, piano)
+    mutated, mode, meta = mutate(mei_text, rng, variant.transpose, barlines, figures, piano, song)
     variant.clef_mode = mode
     svgs, mei = render_pages(mutated, variant, max_pages, rng)
     # figures as an edition sets them: a random size per edition (drawn only

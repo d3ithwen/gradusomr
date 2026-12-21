@@ -5,6 +5,7 @@
     python -m gradusomr.render.build --name v3 --sources jrp crim palestrina synth --synth-count 5000 \\
         --synth-offset 6000 --variant-offset 3 --figures 0.7
     python -m gradusomr.render.build --name p1 --sources piano --synth-count 6000
+    python -m gradusomr.render.build --name s1 --sources song --synth-count 3000
     python -m gradusomr.render.build --name mozart --sources mozart --variants 8
     python -m gradusomr.render.build --name mozart_test --sources mozart_test --variants 2 --split test
 
@@ -21,7 +22,8 @@ ever rendered as `--split test`.
 
 Piano sources (`piano`, procedural grand staves made from their number like
 `synth`, and the `mozart` sonatas) are engraved as piano scores: clefs as
-written, no lyrics, a brace and barlines through the system.
+written, no lyrics, a brace and barlines through the system. `song` is a
+procedural voice with words over a grand staff, engraved the same way.
 """
 from __future__ import annotations
 
@@ -44,7 +46,7 @@ from gradusomr.paths import corpus_dir, shards_dir
 ABOVE, BELOW, LEFT = 6.0, 10.5, 2.0      # crop margins, in staff spaces (the window reaches 9.7 below; 9.5 to v2)
 SUFFIXES = {".krn", ".mei", ".xml", ".musicxml", ".mxl"}
 SOURCES = ["jrp", "crim", "palestrina"]
-PIANO_SOURCES = {"piano", "mozart", "mozart_test"}
+PIANO_SOURCES = {"piano", "song", "mozart", "mozart_test"}
 
 
 def split_of(rel: str) -> str:
@@ -55,7 +57,7 @@ def split_of(rel: str) -> str:
 def list_sources(sources: list[str], synth_count: int = 0, synth_offset: int = 0) -> list[tuple[str, Path]]:
     out = []
     for s in sources:
-        if s in ("synth", "piano"):          # procedural scores, made on the fly from their number
+        if s in ("synth", "piano", "song"):  # procedural scores, made on the fly from their number
             out += [(f"{s}/{k:06d}", Path(f"{s}:{k}")) for k in range(synth_offset, synth_offset + synth_count)]
             continue
         root = corpus_dir() / s
@@ -115,11 +117,15 @@ def _work(args: tuple[int, list[tuple[str, str, int]], str, str, int, float]) ->
                     from gradusomr.corpus.piano import piano_mei  # noqa: PLC0415
 
                     mei = piano_mei(int(path.split(":", 1)[1]))
+                elif path.startswith("song:"):
+                    from gradusomr.corpus.piano import song_mei  # noqa: PLC0415
+
+                    mei = song_mei(int(path.split(":", 1)[1]))
                 else:
                     mei = cache.get(rel) or load_mei(Path(path))
                 cache = {rel: mei}
                 pages, var, meta = engrave(Path(path), rng, mei, max_pages, figures=0.0 if piano else figures,
-                                           piano=piano)
+                                           piano=piano, song=path.startswith("song:"))
             except Exception as e:  # noqa: BLE001 - a piece verovio cannot do is skipped
                 stats["failed"] += 1
                 print(f"[w{wid}] {rel}#{variant}: {type(e).__name__}: {e}", file=sys.stderr)
@@ -157,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--split", default="", help="force a split (test for SEILS)")
     ap.add_argument("--max-pages", type=int, default=6)
     ap.add_argument("--limit", type=int, default=0, help="first N pieces only (smoke)")
-    ap.add_argument("--synth-count", type=int, default=0, help="procedural scores when --sources has synth or piano")
+    ap.add_argument("--synth-count", type=int, default=0, help="procedural scores when --sources has synth, piano or song")
     ap.add_argument("--synth-offset", type=int, default=0, help="first synth score number (fresh scores)")
     ap.add_argument("--figures", type=float, default=0.0, help="share of pieces given a figured bass")
     a = ap.parse_args(argv)

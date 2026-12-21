@@ -119,7 +119,11 @@ refitted per voice (modern G2 / treble-8 / F4, or original C clefs),
 transposition (Donemus prints Marenzio a fourth low), Mensurstriche, dashed
 barlines, voice labels, lyrics kept/dropped, four SMuFL fonts, seven text
 faces, line weights, spacing, page widths. Textless voices get an underlay
-from CRIM's syllable streams (`corpus/lyrics.py`). Procedural scores
+from CRIM's syllable streams (`corpus/lyrics.py`), laid as an editor lays
+words: whole words between two rests, a syllable on a phrase's first note
+and on every note that repeats the one before, melismas only over changing
+notes, an extender line after a word's last syllable before one (v6; till
+then a random share of the notes, words running over rests). Procedural scores
 (`corpus/synth.py`) add what the corpora print too rarely: every key to six
 accidentals, compound meters, sixteenths, triplets, chromatic alterations
 under the carry rule, cautionary and editorial accidentals, chords.
@@ -238,8 +242,8 @@ time, as before, but a staff may now print two or three voices at once
   carries `tup3`, and a clef, key or time sign printed after the bar's last
   note (a courtesy sign at a line's end) is read last, after every voice
   (before, first). The old shards keep the old order.
-- **Training pages.** Two sources, both engraved through `engrave(piano=True)`
-  (no words, no figures, DCML's harmony labels removed, the brace labelled
+- **Training pages.** Two sources (a third for v6), engraved through `engrave(piano=True)`
+  (no words but a song's, no figures, DCML's harmony labels removed, the brace labelled
   now and then, barlines through the system 90 % of the time):
   - `piano`: procedural grand-staff scores (`corpus/piano.py`): melody,
     thirds and sixths, block chords, octaves, runs, arpeggios and triplets
@@ -249,6 +253,26 @@ time, as before, but a staff may now print two or three voices at once
     the barline, graces, whole-bar rests, repeats, a key change; and what a
     reader must look past (dynamics, hairpins, slurs, pedal, fingering,
     ornaments, arpeggio signs, a tempo word). Shard `p1`: 6000 scores.
+    For v6 (`docs/lector-v6.md`, items 1–4 and 8): slurs in every voice of
+    both hands, across barlines, often from or to a dotted note, and phrase
+    slurs of two to four bars on the melody; ties in every voice, within the
+    bar and over it; staccato beside augmentation dots; hairpins over or
+    under the notes. A song's accompaniment textures: chords off the beat
+    (r8 c4 c4 c8, r4 c4 c4, r8 c8 c8 per beat of 6/8), repeated eighth chords,
+    a melody of repeated notes over a chord voice, close chords with a second
+    in them, the bass on the beat with rests, a held bass under a rest and a
+    tenor note slurred to it. 30 % of the pages are drawn like a song's
+    accompaniment (its textures and meters).
+  - `song` (v6): the same grand staff under a voice (`song_mei`), the voice
+    resting through the prelude, an interlude now and then and the postlude,
+    entering after a rest, its phrase ends held, the right hand doubling it in
+    unison or an octave above in a share of its phrases. The words are laid
+    under the voice when engraved (`underlay`, staff 1 only, syllables spread
+    evenly, so melismas are short), each melisma slurred most of the time;
+    half the editions flag a note sung on its own syllable and beam only a
+    melisma's notes (`syllable_flags`, the old vocal engraving).
+  - A share of the editions (12 %, every source) prints quarter rests in
+    the old form (`old_rests`: SMuFL restQuarterOld, U+E4F2, by `glyph.num`).
   - `mozart`: the DCML Annotated Mozart Sonatas as Gradus keeps them
     (MusicXML through Verovio's import), 48 movements, 8 engravings each
     (shard `mozart`). Five are held out for evaluation (`mozart_test`:
