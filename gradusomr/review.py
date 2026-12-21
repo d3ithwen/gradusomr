@@ -96,7 +96,9 @@ def _digest(reads: dict[str, Any], ids: list[str]) -> str:
 
 
 def _reads(out: Path) -> dict[str, Any]:
-    return dict(json.loads((out / "reads.json").read_text(encoding="utf-8")))
+    from gradusomr.collection import load_reads  # noqa: PLC0415
+
+    return dict(load_reads(out))
 
 
 def done(out: Path, plan: dict[str, Any], reads: dict[str, Any] | None = None) -> set[int]:

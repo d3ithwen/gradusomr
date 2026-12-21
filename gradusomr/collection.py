@@ -65,7 +65,8 @@ from typing import Any
 
 import numpy as np
 
-from gradusomr.decode import DEFAULT_VOICES, SystemRead, bar_count, parse_tokens, song_work_file, work_file
+from gradusomr.decode import (DEFAULT_VOICES, SystemRead, bar_count, parse_tokens, places, song_work_file, with_places,
+                              work_file)
 from gradusomr.layout_fit import (barred, empty_slots, find_staves, join_fragments, lines_at, pattern, systems_of,
                                   trimmed)
 from gradusomr.paths import checkpoint
@@ -87,7 +88,7 @@ LINE_RUN = 4.0          # spaces: which runs on unbroken this far (a title's let
 HEAD_GAP = 3.0          # spaces above a staff that belong to it (notes above the lines), not to the heading
 PART = 0.5              # a start under a heading below this share of the print's usual title: a part
 TITLE = 0.75            # an indented system under display type this share of the usual title: a piece's first
-CLEAN_GAIN = 1.2        # a scan is cleaned when its cleaned sample pages show this many times the staves
+CLEAN_GAIN = 1.1        # a scan is cleaned when its cleaned sample pages show this many times the staves
 CLEAN_SAMPLE = 8        # pages sampled for that
 
 # The Ordinary, by the words a movement or section opens with. A Gloria and a
@@ -561,6 +562,21 @@ def read_segments(lay: Any, segs: list[Segment], pr: Print, out: Path, ckpt: Pat
                     laid_at[sy.id] = f"seg{n:02d}/{laid[j]['image']}"
         print(f"segment {n}/{len(segs)}: {len(laid)} systems of {seg.count} staves read", flush=True)
     return reads
+
+
+def save_reads(out: Path, reads: dict[str, list[list[str]]]) -> None:
+    """`reads.json`: the tokens of every system; beside it `places.json`, where on
+    the page each was read (a piano's: `decode.lined_up`)."""
+    (out / "reads.json").write_text(json.dumps(reads, ensure_ascii=False), encoding="utf-8")
+    at = {k: places(staves) for k, staves in reads.items()}
+    (out / "places.json").write_text(
+        json.dumps({k: v for k, v in at.items() if any(x is not None for s in v for x in s)}), encoding="utf-8")
+
+
+def load_reads(out: Path) -> dict[str, list[list[str]]]:
+    reads = json.loads((out / "reads.json").read_text(encoding="utf-8"))
+    at = json.loads((out / "places.json").read_text(encoding="utf-8")) if (out / "places.json").exists() else {}
+    return {k: with_places(staves, at.get(k)) for k, staves in reads.items()}
 
 
 def _match(systems: list[Sys], laid: list[dict[str, Any]], to_print: dict[int, int]) -> list[int | None]:
@@ -1455,7 +1471,7 @@ def recut(out: Path, plan: dict[str, Any], starts: list[str]) -> dict[str, Any]:
     if unknown:
         raise ValueError(f"not systems of this print: {', '.join(unknown)}")
     starts = sorted(set(starts) | {ids[0]}, key=ids.index)
-    reads = json.loads((out / "reads.json").read_text(encoding="utf-8"))
+    reads = load_reads(out)
     by_first = {p["first"]: p for p in plan["pieces"]}
     sections = {sec["at"]: sec for p in plan["pieces"] for sec in p["sections"]}
     # the sections the plan found, kept so a section split off and joined again is itself again
@@ -1652,7 +1668,7 @@ def plan_main(a: argparse.Namespace) -> int:
         "pieces": [p.__dict__ for p in pieces],
         "log": log,
     }
-    (out / "reads.json").write_text(json.dumps(reads, ensure_ascii=False), encoding="utf-8")
+    save_reads(out, reads)
     save_plan(out, plan)
     print(pagemap_md(plan))
     print(f"wrote {out / 'plan.json'}, {out / 'pagemap.md'}, {out / 'pagemap.png'}")
@@ -1791,7 +1807,7 @@ def piece_works(out: Path, plan: dict[str, Any], systems: list[Sys] | None = Non
     """Every piece of the plan as read: (piece, its system ids, work file,
     the decoder's warnings). Review marks are not applied here."""
     systems = systems or _systems_from_plan(plan)
-    reads = reads if reads is not None else json.loads((out / "reads.json").read_text(encoding="utf-8"))
+    reads = reads if reads is not None else load_reads(out)
     ids = [s.id for s in systems]
     done = []
     for p in plan["pieces"]:

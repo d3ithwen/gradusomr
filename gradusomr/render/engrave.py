@@ -13,7 +13,8 @@ reader has to cope with:
 - a piano score (`piano=True`) keeps its clefs and clef changes, has no words
   and no figures, perhaps "Piano" before its brace, and loses any analysis
   printed in it (DCML's Roman numerals under the bass); a song (`song=True`)
-  has words under its voice and the voice's own barlines
+  has words under its voice and the voice's own barlines; a real song
+  (`own_words`, the Lieder corpus) keeps its own, one verse or several
 - quarter rests in the old engravers' form, in a share of the editions
 - music font (Leipzig, Bravura, Leland, Gootville), lyric typeface and size,
   line/stem/barline weights, note spacing, staff and system distances,
@@ -42,7 +43,10 @@ TEXT_FACES = [("Times New Roman", 0.40), ("Palatino Linotype", 0.15), ("Georgia"
               ("Cambria", 0.10), ("Constantia", 0.08), ("Book Antiqua", 0.0), ("Arial", 0.07),
               ("Calibri", 0.08)]
 FONT_FILES = ["times.ttf", "timesi.ttf", "georgia.ttf", "georgiai.ttf", "pala.ttf", "palai.ttf",
-              "cambria.ttc", "constan.ttf", "arial.ttf", "calibri.ttf"]
+              "cambria.ttc", "constan.ttf", "arial.ttf", "calibri.ttf",
+              # a second language's italics and the old plates' bold words
+              "cambriai.ttf", "constani.ttf", "ariali.ttf", "calibrii.ttf", "timesbd.ttf", "georgiab.ttf",
+              "palab.ttf", "cambriab.ttf", "constanb.ttf", "arialbd.ttf", "calibrib.ttf"]
 SMUFL_TEXT = ("Leipzig", "Bravura", "Leland", "Gootville", "Petaluma")   # music fonts Verovio sets text in
 TRANSPOSE = [("", 0.55), ("-P4", 0.10), ("P4", 0.05), ("-M2", 0.06), ("M2", 0.06), ("-m3", 0.04),
              ("m3", 0.04), ("P5", 0.03), ("-P5", 0.03), ("-m2", 0.02), ("M3", 0.02)]
@@ -58,6 +62,7 @@ PIANO_TRANSPOSE = [("", 0.75), ("-M2", 0.05), ("M2", 0.05), ("-m3", 0.04), ("m3"
                    ("-P4", 0.03), ("-m2", 0.02)]
 PIANO_LABELS = ["Piano", "PIANO.", "Pianoforte", "Klavier", "Piano."]
 VOICE_LABELS = ["Canto", "CANTO.", "Voce", "Voice", "Singstimme", "Chant", "Gesang"]
+SECOND_LINE = 0.2          # the share of songs printing a second line of words, in another language
 OLD_RESTS = 0.12           # the share of editions printing the old quarter rest (`old_rests`)
 
 # clef -> diatonic number of its bottom line (sounding), c4 = 28
@@ -223,15 +228,66 @@ def old_rests(root: Any) -> int:
     return n
 
 
-def mutate_piano(root: Any, rng: random.Random, song: bool = False) -> dict[str, Any]:
+def piano_group(root: Any) -> Any | None:
+    """A song's piano: the staff group of its two lowest staves (None: it has none)."""
+    order = [sd.get("n") for sd in root.iter(f"{MEI}staffDef")]
+    for g in root.iter(f"{MEI}staffGrp"):
+        own = [sd.get("n") for sd in g.findall(f"{MEI}staffDef")]
+        if len(own) == 2 and own == order[-2:] and len(order) > 2:
+            return g
+    return None
+
+
+def own_words(root: Any, rng: random.Random, sung: set[str]) -> dict[str, Any]:
+    """A real song's words as an edition prints them: the first verse alone, or
+    two or three under each other; under a single verse now and then a second
+    line in another language (`SECOND_LINE`). Each syllable is one text again
+    where MusicXML had cut it (`lyrics.syllable_text`). The label is the top line."""
+    from gradusomr.corpus import lyrics  # noqa: PLC0415
+
+    verses = [(note, v) for st in root.iter(f"{MEI}staff") if st.get("n") in sung for v in list(st.iter(f"{MEI}verse"))
+              for note in [v.getparent()]]
+    numbers = sorted({int(v.get("n") or 1) for _, v in verses if (v.get("n") or "1").isdigit()})
+    keep = numbers[: 1 if rng.random() < 0.45 else rng.choice([2, 2, 3])]
+    other = None
+    if len(numbers) == 1 and rng.random() < SECOND_LINE:
+        other = rng.choice(lyrics.song_bank()[rng.choice(sorted(lyrics.song_bank()))]) if lyrics.song_bank() else None
+    at = rng.randrange(len(other)) if other else 0
+    style = "italic" if rng.random() < 0.8 else None
+    first = "bold" if rng.random() < lyrics.BOLD_WORDS else None
+    for note, v in verses:
+        syls = list(v.iter(f"{MEI}syl"))
+        text = lyrics.syllable_text(["".join(s.itertext()) for s in syls], [s.get("con") or "" for s in syls])
+        n = int(v.get("n") or 1) if (v.get("n") or "1").isdigit() else 0
+        note.remove(v)
+        if n not in keep or not text:
+            continue
+        pos, con = syls[0].get("wordpos") or "s", syls[-1].get("con")
+        lyrics.put_syllable(note, text, pos, con if con in ("d", "u") else None, rng, str(keep.index(n) + 1),
+                            first if n == keep[0] else None)
+        if other:
+            t2, p2 = other[at % len(other)]
+            at += 1
+            lyrics.put_syllable(note, t2, p2, "d" if p2 in ("i", "m") else None, rng, "2", style)
+    return {"lyrics": bool(verses), "verses": len(keep) + bool(other)}
+
+
+def mutate_piano(root: Any, rng: random.Random, song: bool = False, real: bool = False) -> dict[str, Any]:
     """A piano score as an edition prints it: clefs and clef changes as written,
     no words, no analysis (DCML's harmony labels are `harm` text under the bass),
     the brace labelled now and then. A `song` (a voice over the grand staff,
     `corpus.piano.song_mei`) gets words under its voice, its own barlines, and
-    perhaps a name before it."""
+    perhaps a name before it; a `real` one keeps its own words (`own_words`)."""
     meta: dict[str, Any] = {"piano": True, "lyrics": False}
+    hands_n = {sd.get("n") for sd in g.findall(f"{MEI}staffDef")} if real and (g := piano_group(root)) is not None else set()
+    if real and not hands_n:
+        raise ValueError("no piano on the song's two lowest staves")
+    sung = {n for sd in root.iter(f"{MEI}staffDef") if (n := sd.get("n")) and n not in hands_n} if real else set()
+    if real:
+        meta.update(own_words(root, rng, sung))
     for el in list(root.iter(f"{MEI}harm", f"{MEI}verse")):
-        el.getparent().remove(el)
+        if el.tag == f"{MEI}harm" or next(a.get("n") for a in el.iterancestors(f"{MEI}staff")) not in sung:
+            el.getparent().remove(el)
     for sd in root.iter(f"{MEI}staffDef"):
         sd.attrib.pop("label", None)
         sd.attrib.pop("label.abbr", None)
@@ -241,7 +297,9 @@ def mutate_piano(root: Any, rng: random.Random, song: bool = False) -> dict[str,
     for g in groups:
         for lab in g.findall(f"{MEI}label") + g.findall(f"{MEI}labelAbbr"):
             g.remove(lab)
-    hands = groups[1] if song and len(groups) > 1 else groups[0] if groups else None
+    # a piano's group is the one its staves are in: MusicXML's (Mozart's) lies inside an empty one
+    braced = [g for g in groups if g.find(f"{MEI}staffDef") is not None]
+    hands = piano_group(root) if real else groups[1] if song and len(groups) > 1 else braced[0] if braced else None
     if hands is not None and rng.random() < 0.25:
         lab = etree.Element(f"{MEI}label")
         lab.text = rng.choice(PIANO_LABELS)
@@ -253,13 +311,14 @@ def mutate_piano(root: Any, rng: random.Random, song: bool = False) -> dict[str,
     if song:
         meta["song"] = True
         defs = list(root.iter(f"{MEI}staffDef"))
-        if defs and rng.random() < 0.4:
+        if len(defs) == 3 and rng.random() < 0.4:
             defs[0].set("label", rng.choice(VOICE_LABELS))
             meta["voice_label"] = defs[0].get("label")
-        if rng.random() < 0.94:
+        if not real and rng.random() < 0.94:
             from gradusomr.corpus.lyrics import underlay  # noqa: PLC0415
 
-            meta["lyrics"] = underlay(root, rng, staves={"1"}, p_note=(0.75, 0.97), even=True, slurs=True)
+            meta["lyrics"] = underlay(root, rng, staves={"1"}, p_note=(0.75, 0.97), even=True, slurs=True,
+                                      songs=0.95, second=SECOND_LINE)
             if meta["lyrics"] and rng.random() < 0.5:
                 meta["syllable_flags"] = syllable_flags(root, "1")
     return meta
@@ -299,13 +358,13 @@ def syllable_flags(root: Any, staff_n: str) -> int:
 
 def mutate(mei_text: str, rng: random.Random, transpose: str,
            barlines: str | None = None, figures: float = 0.0, piano: bool = False,
-           song: bool = False) -> tuple[str, str, dict[str, Any]]:
+           song: bool = False, real: bool = False) -> tuple[str, str, dict[str, Any]]:
     """`barlines='single'` keeps plain barlines (no Mensurstriche, no dashes);
     `figures` is the chance a piece without figures gets a figured bass."""
     root = etree.fromstring(mei_text.encode("utf-8"), etree.XMLParser(recover=True, huge_tree=True))
     old = rng.random() < OLD_RESTS
     if piano:
-        meta = mutate_piano(root, rng, song)        # edits the tree: before it is written out
+        meta = mutate_piano(root, rng, song, real)  # edits the tree: before it is written out
         if old:
             meta["old_rests"] = old_rests(root)
         return etree.tostring(root, encoding="unicode"), "piano", meta
@@ -540,11 +599,12 @@ def rasterize(svg_text: str, width_px: int, face: str) -> np.ndarray:
 def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pages: int = 50,
             transpose: str | None = None, barlines: str | None = None, space_px: float | None = None,
             figures: float = 0.0, piano: bool = False,
-            song: bool = False) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
+            song: bool = False, real: bool = False) -> tuple[list[tuple[np.ndarray, Page, float]], Variant, dict[str, Any]]:
     """Pages of one variant of one piece: (raster, labels, pixels per SVG unit).
     `transpose` overrides the random choice ('' = as written); `barlines='single'`
     forces plain barlines; `space_px` fixes the raster scale (about 20 = a 300-dpi scan);
-    `piano` engraves a piano score (`mutate_piano`), with `song` a voice over one."""
+    `piano` engraves a piano score (`mutate_piano`), with `song` a voice over one,
+    with `real` too a song of a corpus, its own words kept."""
     mei_text = mei_text or load_mei(path)
     variant = random_variant(rng)
     if piano:
@@ -563,7 +623,7 @@ def engrave(path: Path, rng: random.Random, mei_text: str | None = None, max_pag
         variant.options.pop("transpose", None)
         if transpose:
             variant.options["transpose"] = transpose
-    mutated, mode, meta = mutate(mei_text, rng, variant.transpose, barlines, figures, piano, song)
+    mutated, mode, meta = mutate(mei_text, rng, variant.transpose, barlines, figures, piano, song, real)
     variant.clef_mode = mode
     svgs, mei = render_pages(mutated, variant, max_pages, rng)
     # figures as an edition sets them: a random size per edition (drawn only

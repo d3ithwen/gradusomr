@@ -39,10 +39,12 @@ from gradusomr.data.dataset import (
     WindowSampler,
     build_index,
     collate,
+    count_tokens,
     fixed_windows,
     group_of,
     make_vocab,
     mix_weights,
+    read_records,
 )
 from gradusomr.model.lector import Lector, LectorConfig
 from gradusomr.paths import runs_dir, shards_dir
@@ -52,33 +54,49 @@ from gradusomr.vocab import Vocab, extend
 def prepare(run: Path, shards: list[str], vocab_from: Path | None = None) -> None:
     dirs = [shards_dir() / s for s in shards]
     if not (run / "vocab.json").exists() and vocab_from:
-        extend(Vocab.load(vocab_from)).save(run / "vocab.json")   # keep token ids across runs, add new tokens
+        # token ids kept across runs, new tokens added: the fixed ones, and the letters
+        # and time signs the new shards print (v5 had no w, ü, ò or 3/4)
+        old = Vocab.load(vocab_from)
+        vocab = extend(old, count_tokens(read_records(dirs, "train")))
+        vocab.save(run / "vocab.json")
+        print(f"vocab: {len(old)} tokens grown to {len(vocab)}: {' '.join(vocab.tokens[len(old):])}")
     if not (run / "vocab.json").exists():
         vocab = make_vocab(dirs)
         vocab.save(run / "vocab.json")
         print(f"vocab: {len(vocab)} tokens")
     vocab = Vocab.load(run / "vocab.json")
     for split in ("train", "val"):
-        p = run / f"{split}.pkl"
+        p = run / f"{split}.idx"
         if not p.exists():
             n = build_index(dirs, split, vocab, p)
             print(f"{split}: {n} systems")
 
 
-def load_grown(model: Lector, state: dict) -> list[str]:
+def load_grown(model: Lector, state: dict, old: list[str] | None = None, new: list[str] | None = None) -> list[str]:
     """Load a checkpoint whose vocabulary is a prefix of the model's: the token
     embedding and output rows it has are copied, the new tokens' rows keep their
     fresh initialisation (the output layer shares the embedding's weights, so
-    both get the same rows). Returns the tensors that grew."""
+    both get the same rows) -- or, with the two vocabularies (`old`, `new`), start
+    from the row of `time.?` or `c.?`, what the old reader wrote for such a sign.
+    The CTC head's last row is its blank: it stays the last (v6 is the first to
+    add time signs, which that head reads). Returns the tensors that grew."""
     own = model.state_dict()
     grown = []
     for k, v in state.items():
         if k in own and own[k].shape != v.shape:
             if own[k].shape[1:] != v.shape[1:] or own[k].shape[0] < v.shape[0]:
                 raise ValueError(f"{k}: {tuple(v.shape)} does not fit {tuple(own[k].shape)}")
-            new = own[k].clone()
-            new[: v.shape[0]] = v
-            state = {**state, k: new}
+            rows = own[k].clone()
+            rows[: v.shape[0]] = v
+            if k.startswith("ctc_head."):
+                rows[v.shape[0] - 1:] = own[k][v.shape[0] - 1:]
+                rows[-1] = v[-1]
+            elif old and new and len(old) == v.shape[0]:
+                for i in range(len(old), len(new)):
+                    like = {"time": "time.?", "c": "c.?"}.get(new[i].split(".")[0])
+                    if like in old:
+                        rows[i] = v[old.index(like)] + 0.1 * own[k][i]
+            state = {**state, k: rows}
             grown.append(k)
     model.load_state_dict(state)
     return grown
@@ -175,8 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     device = torch.device("cuda")
     torch.backends.cudnn.benchmark = False      # window shapes vary: benchmarking every shape stalls training
 
-    train_ds = WindowDataset(run / "train.pkl", train=True)
-    val_ds = WindowDataset(run / "val.pkl", train=False)
+    train_ds = WindowDataset(run / "train.idx", train=True)
+    val_ds = WindowDataset(run / "val.idx", train=False)
     vocab = train_ds.vocab
     ctc_ids, ctc_index = ctc_map(vocab)
     lut = torch.full((len(vocab),), -1, dtype=torch.long)
@@ -202,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"resumed at step {step}")
     elif a.init:
         ck = torch.load(a.init, map_location=device, weights_only=False)
-        grown = load_grown(model, ck["model"])
+        grown = load_grown(model, ck["model"], ck.get("vocab"), vocab.tokens)
         print(f"initialized from {a.init}" + (f" ({', '.join(grown)} grown to {len(vocab)} tokens)" if grown else ""))
 
     def lr_at(s: int) -> float:
@@ -212,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
         return a.lr * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * min(1.0, p))))
 
     val_windows = fixed_windows(val_ds.systems, a.eval_windows, seed=7,
-                                weights=mix_weights(val_ds.systems, mix)) if val_ds.systems else []
+                                weights=mix_weights(val_ds.systems.pieces, mix)) if len(val_ds.systems) else []
     (run / "config.json").write_text(json.dumps({"args": vars(a), "model": asdict(cfg)}, indent=1, default=str), encoding="utf-8")
     log = open(run / "metrics.jsonl", "a", encoding="utf-8")
     model.train()
@@ -220,12 +238,12 @@ def main(argv: list[str] | None = None) -> int:
     t0, seen, tok_seen = time.time(), 0, 0
     run_loss = run_ctc = 0.0
     # one endless sampler and one set of workers for the whole run (re-spawning
-    # Windows workers, each unpickling the index, costs ~a minute per epoch)
-    weights = mix_weights(train_ds.systems, mix)
+    # Windows workers costs a while per epoch)
+    weights = mix_weights(train_ds.systems.pieces, mix)
     if weights:
         share: dict[str, float] = {}
-        for r, w in zip(train_ds.systems, weights):
-            share[group_of(r.piece)] = share.get(group_of(r.piece), 0.0) + w
+        for p, w in zip(train_ds.systems.pieces, weights):
+            share[group_of(p)] = share.get(group_of(p), 0.0) + w
         print("mix: " + ", ".join(f"{g} {v:.0%}" for g, v in sorted(share.items())))
     sampler = WindowSampler(train_ds.systems, a.budget, epoch_windows=20000, seed=a.seed, endless=True, epoch=epoch,
                             weights=weights)

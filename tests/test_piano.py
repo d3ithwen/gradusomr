@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import random
+from fractions import Fraction
 
 import pytest
 
-from gradusomr.decode import SystemRead, parse_tokens, piano_work_file
+from gradusomr.collection import load_reads, save_reads
+from gradusomr.decode import Bar, Placed, SystemRead, fit_bar, lined_up, parse_tokens, piano_work_file, with_places
 
 
 def piano(rh: list[str], lh: list[str], warn: list[str] | None = None) -> dict[str, str]:
@@ -87,16 +89,12 @@ def test_ctc_reads_the_first_voice_and_one_head_per_chord() -> None:
 
 
 def test_the_mix_gives_named_sources_their_share_and_the_rest_by_size() -> None:
-    np = pytest.importorskip("numpy")
-    from gradusomr.data.dataset import SystemRec, mix_weights
+    pytest.importorskip("torch")
+    from gradusomr.data.dataset import mix_weights
 
-    def rec(piece: str) -> SystemRec:
-        z = np.zeros((1, 4))
-        return SystemRec(0, 0, 0, (1, 1), 1.0, z, z, [], piece)
-
-    systems = [rec("piano/1"), rec("piano/2")] + [rec(f"synth/{k}") for k in range(6)] + [rec("jrp/a"), rec("jrp/b")]
-    assert mix_weights(systems, {}) is None
-    w = mix_weights(systems, {"piano": 0.5})
+    pieces = ["piano/1", "piano/2"] + [f"synth/{k}" for k in range(6)] + ["jrp/a", "jrp/b"]
+    assert mix_weights(pieces, {}) is None
+    w = mix_weights(pieces, {"piano": 0.5})
     assert w is not None and sum(w) == pytest.approx(1.0)
     assert sum(w[:2]) == pytest.approx(0.5)
     assert sum(w[2:8]) == pytest.approx(0.375) and sum(w[8:]) == pytest.approx(0.125)
@@ -268,3 +266,230 @@ def test_naturals_then_the_new_key_are_one_signature() -> None:
     text = work_file([SystemRead(1, [staff, staff])], ["A", "B"], "t", [])
     line = next(x for x in text.splitlines() if x.startswith("A:"))
     assert "signature:2s" in line and "signature:0" not in line
+
+
+def test_triplets_without_their_3_are_found_in_a_bar_too_long() -> None:
+    from fractions import Fraction
+
+    from gradusomr.decode import Event, Head, bare_triplets
+
+    def notes(*values: str) -> list[Event]:
+        return [Event("note", [Head(3)], v) for v in values]
+
+    ideale = notes(*["8"] * 12)                                  # twelve eighths in 4/4: every beat has three
+    assert bare_triplets(ideale, Fraction(2)) and all(e.tup for e in ideale)
+    last = notes("4", "4", "4", "8", "8", "8")
+    assert bare_triplets(last, Fraction(1, 2)) and [e.tup for e in last] == [False] * 3 + [True] * 3
+    which = notes(*["8"] * 9)                                    # nine: any of the four beats could have three
+    assert not bare_triplets(which, Fraction(1, 2)) and not any(e.tup for e in which)
+    assert not bare_triplets(notes("4", "4", "8", "8"), Fraction(1, 2))
+    assert not bare_triplets(notes(*["8"] * 6), Fraction(0))     # 3/4, and its length is right
+    # two eighths, a chord three times, two, another three times: only so does every triplet repeat its chord
+    repeated = [Event("note", [Head(p)], "8") for p in (6, 6, 7, 7, 7, 6, 6, 5, 5, 5)]
+    assert bare_triplets(repeated, Fraction(1)) and [e.tup for e in repeated] == [False, False, *[True] * 3] * 2
+    # the silence before a second voice is measured (a third of a beat), its notes are read as printed
+    begun = [Event("space", [], "8", tup=True), *notes(*["8"] * 11)]
+    assert bare_triplets(begun, Fraction(11, 6)) and all(e.tup for e in begun)
+    long_short = notes(*["4", "8"] * 4)                          # a quarter and an eighth in each beat of 4/4
+    assert bare_triplets(long_short, Fraction(2)) and all(e.tup for e in long_short)
+    assert not bare_triplets(notes("4", "8", "4", "8", "4", "4"), Fraction(1))    # or 4 (8 4) (8 4) 4?
+    assert bare_triplets(notes(*["32"] * 24), Fraction(1))       # 32nds in 2/4
+
+
+def test_marks_nobody_printed_come_off_where_the_bar_then_fills() -> None:
+    from fractions import Fraction
+
+    from gradusomr.decode import Event, Head, false_triplets
+
+    def marked(n: int) -> list[Event]:
+        return [Event("note", [Head(3)], "8", tup=True) for _ in range(n)]
+
+    twelve = marked(12)                                          # twelve eighths in 12/8, all read as triplets
+    assert false_triplets(twelve, Fraction(2)) and not any(e.tup for e in twelve)
+    assert not false_triplets(marked(12), Fraction(1))           # the bar would still not be right
+    one = marked(3)                                              # a true triplet, and an eighth missed beside it
+    assert not false_triplets(one, Fraction(1, 2)) and all(e.tup for e in one)
+    rh = "clef.G2 key.0 time.12/8 " + "n.1 d.8 tup3 " * 12 + "bar"
+    lh = "clef.F4 key.0 time.12/8 n.2 d.1 dot bar"
+    out = piano(rh.split(), lh.split())
+    assert "t" not in out["RH"] and out["meter"] == "12/8"
+
+
+def test_a_piano_whose_triplets_lose_their_3_keeps_the_printed_meter() -> None:
+    first = "n.1 d.8 tup3 " * 12 + "bar "
+    rest = ("n.1 d.8 " * 12 + "bar ") * 5
+    rh, lh = f"clef.G2 key.0 time.C {first}{rest}", f"clef.F4 key.0 time.C {first}{rest}"
+    out = piano(rh.split(), lh.split())
+    assert out["meter"] == "4/4" and "meter:" not in out["RH"]
+    assert out["RH"].count("|") == 6 and "r" not in out["RH"].replace("RH", "")
+
+
+def test_the_two_hands_get_one_key_signature() -> None:
+    def system(first: int, rh: str, lh: str) -> SystemRead:
+        return SystemRead(first, [f"clef.G2 {rh} n.4 d.1 bar".split(), f"clef.F4 {lh} n.4 d.1 bar".split()])
+
+    warn: list[str] = []
+    text = piano_work_file([system(1, "key.4s", "key.4s"), system(2, "key.7s", "key.7f"), system(3, "key.5f", "key.5f")],
+                           warnings=warn)
+    assert "signature:5f" in text and "7s" not in text and "7f" not in text
+    assert any("key.5f taken" in w for w in warn)
+    # back to no signature: one hand reads the change, and one the empty staff after it
+    turn = system(4, "key.3s", "key.3s")
+    turn.staves[0] += "key.0 n.4 d.1 bar".split()
+    turn.staves[1] += "n.4 d.1 bar".split()
+    text = piano_work_file([system(1, "key.3s", "key.3s"), turn, system(6, "", "key.0")])
+    assert text.count("signature:0") == 2
+
+
+def test_the_index_gives_back_what_the_shards_say(tmp_path) -> None:
+    pytest.importorskip("torch")
+    import json
+    import pickle
+
+    from gradusomr.data.dataset import Systems, build_index
+    from gradusomr.vocab import Vocab
+
+    vocab = Vocab(["<pad>", "<bos>", "<eos>", "<unk>", "bar", "n.1", "d.4"])
+    staff = {"top": 10.0, "bottom": 40.0, "x0": 5.0, "x1": 300.0}
+    recs = [{"split": "train", "piece": "piano/1", "offset": 0, "length": 7, "shape": [60, 310], "space": 7.5, "staves": [staff, staff],
+             "bars": [[5, 100], [100, 300]], "tokens": [[["n.1", "d.4", "bar"], None], [[], ["bar"]]]},
+            {"split": "val", "piece": "jrp/x", "offset": 7, "length": 1, "shape": [1, 1], "space": 1.0, "staves": [staff], "bars": [[0, 1]],
+             "tokens": [[["bar"]]]},
+            {"split": "train", "piece": "jrp/y", "offset": 9, "length": 5, "shape": [30, 200], "space": 8.0, "staves": [staff],
+             "bars": [[5, 200]], "tokens": [[["n.1", "bar"]]]}]
+    (tmp_path / "w00.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    assert build_index([tmp_path], "train", vocab, tmp_path / "train.idx") == 2
+    systems = pickle.loads(pickle.dumps(Systems(tmp_path / "train.idx")))      # as a worker process gets it
+    assert len(systems) == 2 and systems.pieces == ["piano/1", "jrp/y"] and systems.vocab == vocab.tokens
+    assert len(pickle.dumps(systems)) < 1000
+    want = [recs[0], recs[2]]
+    for got, r in zip((systems[0], systems[1]), want):
+        assert (got.offset, got.length, list(got.shape), got.space, got.piece) == tuple(r[k] for k in ("offset", "length", "shape", "space", "piece"))
+        assert got.bars.tolist() == r["bars"] and got.staves.tolist() == [[10.0, 40.0, 5.0, 300.0]] * len(r["staves"])
+        assert [[None if c is None else vocab.decode(c.tolist()) for c in row] for row in got.cells] == r["tokens"]
+
+
+def _stood(text: str, places: list[float]) -> list[str]:
+    """Tokens whose notes and rests stand at `places` (staff spaces)."""
+    at = iter(places)
+    return [Placed(t, next(at)) if t.startswith("n.") or t == "r" else t for t in text.split()]
+
+
+def test_unmarked_triplets_are_found_by_the_notes_they_stand_under():
+    """Stenhammar, Sonata Op. 12, b. 66: ten eighths in 4/4, no 3 printed. Which six
+    are the triplets, the right hand's eight eighths above them show."""
+    above = "clef.G2 key.0 time.C n.3 d.8 n.2 d.8 r d.8 n.2 d.8 n.2 d.8 n.1 d.8 r d.8 n.1 d.8 bar"
+    below = "clef.F4 key.0 time.C r d.8 n.2 d.8 n.7 d.8 n.11 d.8 r d.8 r d.8 n.1 d.8 n.8 d.8 n.11 d.8 r d.8 bar"
+    right = _stood(above, [11.0, 15.4, 18.8, 22.6, 26.6, 31.1, 34.3, 38.4])
+    for left, want in (
+            ([10.8, 13.6, 16.5, 19.1, 22.5, 26.3, 29.1, 31.8, 34.5, 38.2], "333--333--"),
+            ([10.8, 15.2, 18.6, 21.4, 24.0, 26.3, 31.0, 34.5, 36.6, 38.9], "--333--333")):
+        warn: list[str] = []
+        bars = [parse_tokens(right)[0], parse_tokens(_stood(below, left))[0]]
+        found = lined_up([b.events for b in bars], Fraction(4))
+        assert found is not None and found[1]
+        tups = "".join("3" if e.tup else "-" for e in found[0][1] if e.kind in ("note", "rest"))
+        assert tups == want
+        piano_work_file([SystemRead(1, [right, _stood(below, left)])], "x", warn)
+        assert any("its triplets set by what they stand under" in w for w in warn)
+        assert not any("dropped" in w for w in warn)
+
+
+def test_a_run_over_a_held_chord_keeps_its_notes_and_says_it_is_unsure():
+    """Its finale, b. 500: ten sixteenths over a half note, printed as five and five."""
+    run = "clef.G2 key.0 time.2/4 " + " ".join(f"n.{p} d.16" for p in range(8, -2, -1)) + " bar"
+    chord = "clef.F4 key.0 time.2/4 n.-3 ch n.2 d.2 bar"
+    warn: list[str] = []
+    piano_work_file([SystemRead(1, [_stood(run, [10 + 2.4 * i for i in range(10)]), _stood(chord, [10.0, 10.0])])], "x", warn)
+    assert any("could be read otherwise too" in w for w in warn)
+    assert not any("dropped" in w for w in warn)
+
+
+def test_bars_that_fit_or_agree_with_nothing_stay_as_read():
+    fits = parse_tokens(_stood("n.1 d.4 n.2 d.4 bar", [10, 20]))[0].events
+    over = parse_tokens(_stood("n.1 d.8 n.2 d.8 n.3 d.8 n.4 d.4 bar", [10, 13, 16, 20]))[0].events
+    astray = parse_tokens(_stood("n.1 d.8 n.2 d.8 n.3 d.8 n.4 d.4 bar", [30, 33, 36, 40]))[0].events
+    unplaced = parse_tokens("n.1 d.8 n.2 d.8 n.3 d.8 n.4 d.4 bar".split())[0].events
+    assert lined_up([fits, fits], Fraction(2)) is None
+    assert lined_up([fits, over], Fraction(2)) is not None
+    assert lined_up([fits, astray], Fraction(2)) is None
+    assert lined_up([fits, unplaced], Fraction(2)) is None
+
+
+def test_places_are_kept_beside_the_reads(tmp_path):
+    reads = {"p1s1": [_stood("n.1 d.4 bar", [10.5]), ["r.bar", "bar"]], "p1s2": [["n.1", "d.4", "bar"]]}
+    save_reads(tmp_path, reads)
+    again = load_reads(tmp_path)
+    assert again == reads
+    assert again["p1s1"][0][0].x == 10.5 and not isinstance(again["p1s2"][0][0], Placed)
+    (tmp_path / "places.json").unlink()                       # a collection read before places were kept
+    assert load_reads(tmp_path) == reads
+
+
+def test_a_place_is_where_most_heads_look() -> None:
+    """Stenhammar b. 109: three heads found the held note, three its neighbours; the
+    middle of all six was a spot none of them looked at."""
+    import numpy as np  # noqa: PLC0415
+
+    from gradusomr.infer import agreed  # noqa: PLC0415
+
+    assert abs(agreed(np.array([37.3, 37.2, 37.4, 28.3, 22.4, 17.4]), 1.0) - 37.3) < 1e-6
+    assert agreed(np.array([10.0, 14.0, 18.0, 22.0, 22.5, 30.0]), 1.0) is None
+
+
+def test_a_note_of_unknown_place_leaves_the_others_to_decide() -> None:
+    right = "n.0 d.8 n.3 d.8 n.2 d.8 n.1 d.8 n.0 d.8 n.-1 d.8 n.-2 d.8 n.1 d.8 n.0 d.8 n.-1 d.16 n.-2 d.16 n.-3 d.16 n.-4 d.16 bar"
+    at = iter([18.2, 21.5, 24.7, 27.8, 31.0, 34.3, 37.3, 40.9, 44.0, 47.0, 49.8, 52.5, 55.0])
+    r = with_places([right.split()], [[next(at) if t.startswith("n.") else None for t in right.split()]])[0]
+    left = "n.8 d.4 n.8 d.4 n.8 d.4 n.8 d.4 bar".split()
+    for lost in (None, 3):
+        xs = iter([18.5, 27.8, 37.3, 47.0])
+        places = [next(xs) if t.startswith("n.") else None for t in left]
+        if lost is not None:
+            places[2 * lost] = None
+        lh = with_places([left], [places])[0]
+        found = lined_up([parse_tokens(r)[0].layers[0], parse_tokens(lh)[0].layers[0]], Fraction(4))
+        assert found is not None
+        assert [e.tup for e in found[0][0]] == [True] * 9 + [False] * 4
+
+
+def _voice(places: list[float], heads: str = "n.0", dur: str = "8", tup: bool = False) -> list:
+    toks, at = [], []
+    for x in places:
+        toks += [*heads.split(), f"d.{dur}", *(["tup3"] if tup else [])]
+        at += [x] * (len(toks) - len(at))
+    return parse_tokens(with_places([[*toks, "bar"]], [[*at, None]])[0])[0].layers[0]
+
+
+def test_a_run_the_other_hand_takes_over() -> None:
+    """Mozart, K. 457/1 b. 151: six eighths in the left hand, then six in the right,
+    no 3 and no rest under the right hand's."""
+    right = parse_tokens(with_places([["r", "d.2", *"n.1 d.8 n.-2 d.8 n.1 d.8 n.3 d.8 n.1 d.8 n.3 d.8 bar".split()]],
+                                     [[91.2, None, 98.4, None, 101.4, None, 103.0, None, 105.0, None, 106.8, None, 108.5, None, None]])[0])[0].layers[0]
+    found = lined_up([right, _voice([89.4, 90.8, 92.9, 94.6, 96.4, 98.2])], Fraction(4))
+    assert found is not None and all(e.tup for e in found[0][1])
+    # the same six over the bar's first three beats are what they look like
+    plain = _voice([91.0, 94.8, 98.4, 101.4, 105.0, 108.4])
+    left = _voice([91.0, 98.4, 105.0, 111.0], dur="4")
+    assert lined_up([left, plain], Fraction(4)) is None
+
+
+def test_a_missed_note_does_not_undo_a_printed_3() -> None:
+    run = _voice([69.5, 71.3, 73.2, 74.9, 76.6, 79.3, 80.6, 83.9, 86.8, 91.4, 93.4], tup=True)
+    assert lined_up([run, _voice([69.5, 74.0, 80.7, 88.9], dur="4")], Fraction(4)) is None
+
+
+def test_a_chord_read_twice_and_one_off() -> None:
+    from gradusomr.decode import one_off, read_twice  # noqa: PLC0415
+
+    at = [15.7, 17.9, 19.7, 22.0, 24.0, 26.0, 27.2, 29.1, 31.3, 31.7, 32.6, 34.7, 36.0]
+    assert len(read_twice(_voice(at), Fraction(4))) == 12                     # 31.3 and 31.7 are one
+    assert len(read_twice(_voice(at[:12]), Fraction(4))) == 12                # twelve make four triplets: none too many
+    thirteen = _voice([2.0 * i for i in range(13)])
+    assert one_off(thirteen, Fraction(4)).endswith("many") and all(e.tup for e in thirteen)
+    assert one_off(_voice([2.0 * i for i in range(11)]), Fraction(4)).endswith("few")
+    assert not one_off(_voice([2.0 * i for i in range(10)]), Fraction(4))
+    bar, short = fit_bar(Bar(_voice([2.0 * i for i in range(13)])), Fraction(4), rests_first=True)
+    assert (len(bar.events), short) == (12, 0)
+    bar, short = fit_bar(Bar(_voice([2.0 * i for i in range(11)])), Fraction(4), rests_first=True)
+    assert (len(bar.events), short) == (11, Fraction(1, 3))

@@ -3,6 +3,7 @@
     python -m gradusomr.evaluate --ckpt <run>/best.pt --source seils [--limit 6] [--variants 1]
     python -m gradusomr.evaluate --ckpt <run>/best.pt --source seils --figures 1 --out scratch/eval-fig
     python -m gradusomr.evaluate --ckpt <run>/best.pt --source mozart_test --piano --out scratch/eval-piano
+    python -m gradusomr.evaluate --ckpt <run>/best.pt --source lieder_test --song --out scratch/eval-song
 
 Per piece and variant: engrave it (untransposed, so the reference compares
 directly), save the PAGES as images, and from there on use only what a real
@@ -30,6 +31,13 @@ note right by its offset in the bar and MIDI pitch, `exact` also by its
 length) -- Gradus's `compare` pairs voices, which a piano reading splits
 otherwise than the edition does. `matched` / `ref_notes` is the recall,
 `matched` / `read_notes` the precision.
+
+`--song` does the same for songs, a voice over a piano (the Lieder corpus's
+held-out ones), read and decoded as `collection` reads a song. Beside the notes
+it holds Lector's tokens against the engraving's labels (`tokens`, `score_tokens`),
+in systems whose bars the layout found: the errors in the voice's music, in the
+piano's, and in the letters of the words. `--prints DIR` counts the same on real
+prints read by hand (kept out of the repo, `scans/eval-songs`: the user's own).
 """
 from __future__ import annotations
 
@@ -39,12 +47,15 @@ import random
 import re
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 import cv2
 import torch
+from rapidfuzz.distance import Levenshtein
 
 from gradusomr import layout_fit, notematch
-from gradusomr.decode import Event, SystemRead, figure_places, parse_tokens, work_file
+from gradusomr.decode import (Event, SystemRead, figure_places, parse_tokens, places, song_work_file, with_places,
+                              work_file)
 from gradusomr.infer import PIANO_READ_WIDTH, READ_WIDTH, load_model, piano_text, transcribe
 from gradusomr.paths import corpus_dir
 from gradusomr.render.engrave import engrave, load_mei
@@ -140,6 +151,65 @@ def score_figures(gold: list[list[list[str] | None]], blocks: list[SystemRead]) 
     return c
 
 
+TOKEN_COUNTS = ("voice", "voice_err", "piano", "piano_err", "letters", "letters_err")
+
+
+def score_tokens(gold: list[list[list[list[str] | None]]], blocks: list[SystemRead]) -> dict[str, int]:
+    """A song's reading against its labels, token by token: the voice's music, the
+    piano's, and the letters of the words. A staff with a bar the labels cannot
+    say is left out, and every system whose staves or bars differ in number."""
+    out = dict.fromkeys(TOKEN_COUNTS, 0)
+    for staves, b in zip(gold, blocks):
+        if len(staves) != len(b.staves):
+            continue
+        for k, (row, read) in enumerate(zip(staves, b.staves)):
+            if any(c is None for c in row) or sum(t.startswith("bar") for t in read) != sum(
+                    t.startswith("bar") and t != "bar.rptstart" for c in row for t in c or []) + read.count("bar.rptstart"):
+                continue
+            _count(out, [t for c in row for t in c or []], read, k >= len(staves) - 2)
+    return out
+
+
+SAME = {"c.’": "c.'", "c.‿": "c. "}          # what an edition may print either way
+
+
+def _count(out: dict[str, int], want: list[str], read: list[str], piano: bool) -> None:
+    """Add a staff's errors (insertions, deletions, replacements) to `out`."""
+    want, read = ([SAME.get(t, t) for t in ts] for ts in (want, read))
+    parts = {"piano" if piano else "voice": lambda t: not t.startswith(("c.", "ly"))}
+    if not piano:
+        parts["letters"] = lambda t: t.startswith(("c.", "ly."))
+    for name, keep in parts.items():
+        a, z = [t for t in want if keep(t)], [t for t in read if keep(t)]
+        out[name] += len(a)
+        out[f"{name}_err"] += Levenshtein.distance(a, z)
+
+
+def with_shares(t: dict[str, int]) -> dict[str, Any]:
+    return {**t, **{f"{k}_err_pct": round(100 * t[f"{k}_err"] / max(1, t[k]), 2) for k in ("voice", "piano", "letters")}}
+
+
+def prints(root: Path, model: Any, vocab: Any, device: torch.device, out: Path) -> dict[str, Any]:
+    """Real prints: every folder of `root` with a `layout.json` and a `gold.json`
+    (per system's staff its tokens, read off the print by hand), read and scored
+    token by token (`_count`)."""
+    total, rows = dict.fromkeys(TOKEN_COUNTS, 0), []
+    for g in sorted(root.glob("*/gold.json")):
+        own = dict.fromkeys(TOKEN_COUNTS, 0)
+        gold = json.loads(g.read_text(encoding="utf-8"))
+        read = transcribe(g.parent, model, vocab, device, [], PIANO_READ_WIDTH, 2)[0].staves
+        for k, (want, got) in enumerate(zip(gold, read, strict=True)):
+            _count(own, want, got, k >= len(gold) - 2)
+        (out / f"{g.parent.name}.json").write_text(json.dumps(read, ensure_ascii=False), encoding="utf-8")
+        rows.append({"print": g.parent.name, **own})
+        print(json.dumps(rows[-1]), flush=True)
+        total = {k: total[k] + own[k] for k in total}
+    summary = {"prints": len(rows), "tokens": with_shares(total)}
+    (out / "summary.json").write_text(json.dumps({"summary": summary, "pieces": rows}, indent=1), encoding="utf-8")
+    print("SUMMARY", json.dumps(summary))
+    return summary
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ckpt", type=Path, required=True)
@@ -156,7 +226,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--from-tokens", action="store_true", help="reuse each piece's saved reading (no GPU)")
     ap.add_argument("--figures", type=float, default=0.0, help="share of pieces engraved with a figured bass")
     ap.add_argument("--piano", action="store_true", help="piano scores: grand staves, scored note by note")
+    ap.add_argument("--song", action="store_true", help="songs: a voice over a piano, scored note by note and by its words")
+    ap.add_argument("--prints", type=Path, help="score real song systems with a reading by hand (folders of layout.json + gold.json)")
     a = ap.parse_args(argv)
+    a.piano = a.piano or a.song
 
     from gradusomr.omr import compare as cmp  # noqa: PLC0415
     from gradusomr.omr import layout as lay  # noqa: PLC0415
@@ -165,6 +238,10 @@ def main(argv: list[str] | None = None) -> int:
     tolerate_tuplet_rests()
     device = torch.device(a.device)
     model, vocab = (None, None) if a.from_tokens else load_model(a.ckpt, device)
+    if a.prints:
+        a.out.mkdir(parents=True, exist_ok=True)
+        prints(a.prints, model, vocab, device, a.out)
+        return 0
     suffixes = (".mei", ".krn", ".mxl", ".xml", ".musicxml") if a.piano else (".mei", ".krn")
     files = sorted(p for p in (corpus_dir() / a.source).rglob("*") if p.suffix in suffixes and a.match in str(p))
     if a.limit:
@@ -176,19 +253,21 @@ def main(argv: list[str] | None = None) -> int:
         ref_text = mei if a.piano else src.read_text(encoding="utf-8")
         if a.from_tokens and saved.exists():
             d = json.loads(saved.read_text(encoding="utf-8"))
-            blocks = [SystemRead(b["first_bar"], b["staves"]) for b in d["blocks"]]
+            blocks = [SystemRead(b["first_bar"], with_places(b["staves"], b.get("places"))) for b in d["blocks"]]
             layout = json.loads((out / "layout.json").read_text(encoding="utf-8"))
             gold_bars, info, rereads = d["gold_bars"], d["info"], d["rereads"]
-            gold_figs = d.get("gold_figs", [])
+            gold_figs, gold_tokens = d.get("gold_figs", []), d.get("gold_tokens", [])
         else:
             (out / "pages").mkdir(parents=True, exist_ok=True)
             rng = random.Random(f"eval#{src.name}#{v}")
             pages, variant, meta = engrave(src, rng, mei, max_pages=50, transpose="",
                                            barlines=None if a.any_barlines else "single", space_px=a.space_px,
-                                           figures=0.0 if a.piano else a.figures, piano=a.piano)
+                                           figures=0.0 if a.piano else a.figures, piano=a.piano,
+                                           song=a.song, real=a.song)
             paths = []
             gold_bars = []
             gold_figs = []
+            gold_tokens = [s.tokens for _, page, _ in pages for s in page.systems] if a.song else []
             for k, (img, page, _) in enumerate(pages, 1):
                 p = out / "pages" / f"page{k:02d}.png"
                 cv2.imwrite(str(p), img)
@@ -197,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
                 gold_figs += [bar_figures(s.tokens[-1]) for s in page.systems]
             log: list[str] = []
             if a.piano:              # as `infer` reads: staves fitted to the grand staff's pattern
-                layout = layout_fit.render(lay, paths, out, None, 2, 1, log)
+                layout = layout_fit.render(lay, paths, out, None, 3 if a.song else 2, 1, log)
             else:                    # Gradus's own grouping, as every SEILS figure so far
                 layout = lay.render(paths, out, None, None, lay.DPI, 1)
             blocks = transcribe(out, model, vocab, device, log, PIANO_READ_WIDTH if a.piano else READ_WIDTH,
@@ -206,13 +285,16 @@ def main(argv: list[str] | None = None) -> int:
                     "clefs": meta.get("clefs"), "barlines": meta.get("barlines", "single"),
                     "figured": bool(meta.get("figures"))}
             rereads = sum(not x.startswith("ties ") for x in log)
-            saved.write_text(json.dumps({"blocks": [{"first_bar": b.first_bar, "staves": b.staves} for b in blocks],
+            saved.write_text(json.dumps({"blocks": [{"first_bar": b.first_bar, "staves": b.staves,
+                                                     **({"places": places(b.staves)} if a.piano else {})} for b in blocks],
                                          "gold_bars": gold_bars, "gold_figs": gold_figs, "info": info,
+                                         **({"gold_tokens": gold_tokens} if a.song else {}),
                                          "rereads": rereads}),
                              encoding="utf-8")
         got_bars = [s["bars"] for s in layout["systems"]]
         warn: list[str] = []
-        text = piano_text(blocks, src.stem, warn) if a.piano else work_file(blocks, None, src.stem, warn)
+        text = song_work_file(blocks, ["Canto"], src.stem, warn) if a.song else \
+            piano_text(blocks, src.stem, warn) if a.piano else work_file(blocks, None, src.stem, warn)
         wpath = out / "work.txt"
         wpath.write_text(text, encoding="utf-8", newline="\n")
         (out / "decode-warnings.txt").write_text("\n".join(warn), encoding="utf-8")
@@ -227,6 +309,9 @@ def main(argv: list[str] | None = None) -> int:
             res["figures"] = score_figures(gold_figs, blocks) if len(got_bars) == len(gold_bars) else \
                 {**dict.fromkeys(FIGURE_COUNTS, 0), "gold": sum(len(c) for s in gold_figs for c in s if c),
                  "inner": sum(len(_inner(c)) for s in gold_figs for c in s if c)}
+        if a.song:
+            res["tokens"] = score_tokens(gold_tokens, blocks) if len(got_bars) == len(gold_bars) \
+                else dict.fromkeys(TOKEN_COUNTS, 0)
         try:
             work = wk.read_work(wpath)
             res["structure_problems"] = len(wk.check_structure(work, [(s["first_bar"], s["bars"]) for s in layout["systems"]]))
@@ -272,6 +357,8 @@ def main(argv: list[str] | None = None) -> int:
         m, rd = sum(r.get("matched", 0) for r in results), sum(r.get("read_notes", 0) for r in results)
         summary.update(matched=m, read_notes=rd, recall_pct=round(100 * m / max(1, ref), 2),
                        precision_pct=round(100 * m / max(1, rd), 2))
+    if a.song:
+        summary["tokens"] = with_shares({k: sum(r["tokens"][k] for r in results if "tokens" in r) for k in TOKEN_COUNTS})
     figs = [r["figures"] for r in results if "figures" in r]
     if figs:
         g, rd, m, pl, inn, ip = (sum(f.get(k, 0) for f in figs) for k in FIGURE_COUNTS)

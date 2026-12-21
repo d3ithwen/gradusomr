@@ -7,6 +7,7 @@
     python -m gradusomr.render.build --name p1 --sources piano --synth-count 6000
     python -m gradusomr.render.build --name s1 --sources song --synth-count 3000
     python -m gradusomr.render.build --name mozart --sources mozart --variants 8
+    python -m gradusomr.render.build --name l1 --sources lieder --variants 4 --max-pages 3
     python -m gradusomr.render.build --name mozart_test --sources mozart_test --variants 2 --split test
 
 Each worker owns one shard (`<shards>/<name>/w<k>.bin` + `.jsonl`): the
@@ -23,7 +24,8 @@ ever rendered as `--split test`.
 Piano sources (`piano`, procedural grand staves made from their number like
 `synth`, and the `mozart` sonatas) are engraved as piano scores: clefs as
 written, no lyrics, a brace and barlines through the system. `song` is a
-procedural voice with words over a grand staff, engraved the same way.
+procedural voice with words over a grand staff, engraved the same way;
+`lieder` are real songs with their own words (`lieder_test` the held-out ones).
 """
 from __future__ import annotations
 
@@ -46,7 +48,8 @@ from gradusomr.paths import corpus_dir, shards_dir
 ABOVE, BELOW, LEFT = 6.0, 10.5, 2.0      # crop margins, in staff spaces (the window reaches 9.7 below; 9.5 to v2)
 SUFFIXES = {".krn", ".mei", ".xml", ".musicxml", ".mxl"}
 SOURCES = ["jrp", "crim", "palestrina"]
-PIANO_SOURCES = {"piano", "song", "mozart", "mozart_test"}
+REAL_SONGS = {"lieder", "lieder_test"}
+PIANO_SOURCES = {"piano", "song", "mozart", "mozart_test"} | REAL_SONGS
 
 
 def split_of(rel: str) -> str:
@@ -109,6 +112,7 @@ def _work(args: tuple[int, list[tuple[str, str, int]], str, str, int, float]) ->
             rng = random.Random(f"{rel}#{variant}")
             try:
                 piano = rel.split("/", 1)[0] in PIANO_SOURCES
+                real = rel.split("/", 1)[0] in REAL_SONGS
                 if path.startswith("synth:"):
                     from gradusomr.corpus.synth import synth_mei  # noqa: PLC0415
 
@@ -125,7 +129,7 @@ def _work(args: tuple[int, list[tuple[str, str, int]], str, str, int, float]) ->
                     mei = cache.get(rel) or load_mei(Path(path))
                 cache = {rel: mei}
                 pages, var, meta = engrave(Path(path), rng, mei, max_pages, figures=0.0 if piano else figures,
-                                           piano=piano, song=path.startswith("song:"))
+                                           piano=piano, song=real or path.startswith("song:"), real=real)
             except Exception as e:  # noqa: BLE001 - a piece verovio cannot do is skipped
                 stats["failed"] += 1
                 print(f"[w{wid}] {rel}#{variant}: {type(e).__name__}: {e}", file=sys.stderr)

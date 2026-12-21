@@ -227,6 +227,8 @@ class Sheet:
         return (float(scores[k]), float(ys[ok][k])) if scores[k] > 0 else (0.0, top)
 
 
+PALE = 200        # grey below which a pixel may belong to a thin staff line (`lay.INK` is stricter)
+SURE_LINES = 0.6  # `lines_at` from which five lines are surely printed there
 STRIPS = 8        # strips across a staff that `lines_at` judges one by one
 
 
@@ -321,6 +323,8 @@ def connected(lay: Any, ink: np.ndarray, a: Any, b: Any) -> bool:
 
 
 THROUGH = 0.8           # of a gap: a barline inked this far through it bars the two staves together
+STEM_GAP = 0.5          # of such a gap: a line inked less far through it is no barline (a worn one still is);
+CLEAN_GAP = 0.25        # nor one this much less than the system's own barlines are (the two hands' stems meeting)
 
 
 def barred(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[int]:
@@ -328,24 +332,66 @@ def barred(lay: Any, ink: np.ndarray, staves: list[Any]) -> list[int]:
     through: the staves of a piano (or organ, harp) are barred together, a
     voice's staff above them is not -- its barlines stop at its own lines.
     A system's closing line does not count (some prints draw it through)."""
-    out = []
+    return [k for k, (through, lines) in _through(lay, ink, staves).items() if 2 * through > lines]
+
+
+def _through(lay: Any, ink: np.ndarray, staves: list[Any]) -> dict[int, tuple[int, int]]:
+    """Per gap: how many of the lines through both its staves go on between them,
+    and of how many; the closing line left out."""
+    out = {}
     for k, (a, b) in enumerate(itertools.pairwise(staves), 1):
         y0, y1 = int(round(a.bottom)) + 2, int(round(b.top)) - 2
         if y1 - y0 < 4:
             continue
         end = min(a.x1, b.x1) - 2 * a.space
         xs = [x for x in lay.find_barlines(ink, [a, b])[0] if x < end]
-        if not xs:
-            continue
-        gap = ink[y0:y1]
-        through = 0
-        for x in xs:
-            cols = gap[:, max(0, x - 3):x + 4]
-            if cols.size and cols.any(axis=1).mean() >= THROUGH:       # a scan's barline leans a pixel or two
-                through += 1
-        if 2 * through > len(xs):
-            out.append(k)
+        if xs:
+            out[k] = (sum(_inked(ink[y0:y1], x) >= THROUGH for x in xs), len(xs))
     return out
+
+
+def barred_gaps(lay: Any, systems: list[tuple[np.ndarray, list[Any]]]) -> list[int]:
+    """The gaps a document's systems are barred through, judged on all of them
+    together: in one bar of octaves a piano has more stems in line than barlines,
+    over a whole piece it has not. A choir's staves, barred through at the end
+    of a section only, stay apart."""
+    total: dict[int, list[int]] = {}
+    for ink, staves in systems:
+        for k, (through, lines) in _through(lay, ink, staves).items():
+            t = total.setdefault(k, [0, 0])
+            t[0] += through
+            t[1] += lines
+    return sorted(k for k, (through, lines) in total.items() if 3 * through > lines)
+
+
+def _inked(gap: np.ndarray, x: int, lean: int = 3) -> float:
+    """How far a line at `x` runs through a gap (a scan's barline leans a pixel or two)."""
+    cols = gap[:, max(0, x - lean):max(0, x + lean + 1)]
+    return float(cols.any(axis=1).mean()) if cols.size else 0.0
+
+
+def system_barlines(lay: Any, ink: np.ndarray, staves: list[Any],
+                    gaps: list[int] | None = None) -> tuple[list[int], bool]:
+    """Gradus's `find_barlines`, less the stems (and time signatures) that happen
+    to line up in every staff, as they do in a piano's chords. Between two
+    staves barred together (`gaps`, of the whole document: `barred_gaps`) a
+    barline goes on and a stem does not. In a choir barred through, one gap is
+    enough: words are printed over the line in another (Le Jeune, Expert's
+    edition). The closing line stays."""
+    xs, open_end = lay.find_barlines(ink, staves)
+    close = max(s.x1 for s in staves) - 1.5 * staves[0].space
+    keep = {x for x in xs if x > close}
+    use = barred(lay, ink, staves) if gaps is None else gaps
+    for k in use:
+        a, b = staves[k - 1], staves[k]
+        gap = ink[int(round(a.bottom)) + 2:int(round(b.top)) - 2]
+        # `find_barlines` gives a stem and a barline within 0.8 of a space as one, at the right one
+        side = range(-int(0.8 * a.space), int(0.3 * a.space) + 1, 2)
+        deep = {x: max(_inked(gap, x + d, 2) for d in side) for x in xs}
+        through = [d for d in deep.values() if d >= THROUGH]
+        least = max(STEM_GAP, max(through) - CLEAN_GAP) if through else STEM_GAP
+        keep |= {x for x in xs if deep[x] >= least}
+    return ([x for x in xs if x in keep] if use else xs), open_end
 
 def closes_on_piano(lay: Any, ink: np.ndarray, g: list[Any]) -> bool:
     """Whether a group of three staves or more ends on a piano under a voice:
@@ -611,12 +657,13 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
     k, offs = pat
     systems = []
     bar = first_bar
-    for page_no, img, ink, staves, every in loaded:
-        sheet = Sheet.of(ink, staves)
-        if plan is not None:
-            runs = [_planned(lay, sheet, every, tops, offs) for tops in plan.get(page_no, []) if tops]
-        else:
-            runs = page_systems(lay, ink, sheet, offs) if staves else []
+    sheets = [Sheet.of(ink, staves) for _, _, ink, staves, _ in loaded]
+    placed = [[_planned(lay, sheet, every, tops, offs) for tops in plan.get(page_no, []) if tops] if plan is not None
+              else page_systems(lay, ink, sheet, offs) if staves else []
+              for (page_no, _, ink, staves, every), sheet in zip(loaded, sheets)]
+    gaps = barred_gaps(lay, [(ink, run) for (_, _, ink, _, _), runs in zip(loaded, placed)
+                             for run, _, _ in runs if len(run) == k])
+    for (page_no, img, ink, _staves, every), sheet, runs in zip(loaded, sheets, placed):
         for run, slots, shift in runs:
             sp = float(np.median([s.space for s in run]))
             x0 = int(np.median([s.x0 for s in run]))
@@ -627,9 +674,11 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
             run = [s if abs(s.x0 - x0) <= 3 * sp and abs(s.x1 - x1) <= 3 * sp
                    else lay.Staff(s.top, s.bottom, s.space, x0, x1) for s in run]
             full = list(run)
+            sure_all = len(run) == k      # every staff is one whose lines are surely printed there
             if len(run) < k and len(slots) == len(run) and len(run) > 0:
                 by_slot = dict(zip(slots, run))
                 full = []
+                sure_all = True
                 for slot in range(k):
                     if slot in by_slot:
                         full.append(by_slot[slot])
@@ -637,6 +686,11 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
                         a_, b_ = shift
                         score, y = sheet.comb((a_ + b_ * offs[slot]) * sp, sp, reach=2.0)
                         top = y if score > 0.15 else (a_ + b_ * offs[slot]) * sp      # onto the printed lines
+                        # its lines are often why it was not found: too pale to count as ink, so a beam
+                        # beside the staff was taken for one of them (K. 282: a whole space too low)
+                        sure, at = lines_at(np.asarray(img) < PALE, top, sp, x0, x1, reach=1.4)
+                        top = at if sure >= SURE_LINES else top
+                        sure_all = sure_all and sure >= SURE_LINES
                         full.append(lay.Staff(top, top + 4 * sp, sp, x0, x1))
                 missing = [slot + 1 for slot in range(k) if slot not in by_slot]
                 log.append(f"page {page_no}: a system with {len(run)} of {k} staves found; "
@@ -652,8 +706,10 @@ def render(lay: Any, sources: list[Path], out: Path, pages: list[int] | None, wa
             y1 = min(img.height, int(full[-1].bottom + max(lay.CROP_BELOW, READ_BELOW) * sp))
             crop = img.crop((0, y0, img.width, y1))
             start = {id(s): reading_start(lay, ink, s) for s in full}
-            barlines, open_end = lay.find_barlines(
-                ink, [lay.Staff(s.top, s.bottom, s.space, start[id(s)], s.x1) for s in run])
+            # one staff alone cannot tell a barline from a stem: a staff put back onto lines surely printed counts
+            barlines, open_end = system_barlines(
+                lay, ink, [lay.Staff(s.top, s.bottom, s.space, start[id(s)], s.x1) for s in (full if sure_all else run)],
+                gaps if sure_all else None)
             local = [lay.Staff(s.top - y0, s.bottom - y0, s.space, start[id(s)], s.x1) for s in full]
             name = f"sys{n:02d}"
             crop.save(out / f"{name}.png")

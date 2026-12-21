@@ -123,7 +123,9 @@ from CRIM's syllable streams (`corpus/lyrics.py`), laid as an editor lays
 words: whole words between two rests, a syllable on a phrase's first note
 and on every note that repeats the one before, melismas only over changing
 notes, an extender line after a word's last syllable before one (v6; till
-then a random share of the notes, words running over rests). Procedural scores
+then a random share of the notes, words running over rests). A third of them
+get words in the song languages from v6 (`build_song_bank`: the Lieder
+corpus's, and Italian verse from `corpus/texts`). Procedural scores
 (`corpus/synth.py`) add what the corpora print too rarely: every key to six
 accidentals, compound meters, sixteenths, triplets, chromatic alterations
 under the carry rule, cautionary and editorial accidentals, chords.
@@ -137,7 +139,8 @@ bar) token cells; cells the vocabulary cannot say (two voices on one staff,
 tremolos) are masked, never mislabelled (0.1 %).
 
 Training (`train.py`) adds scan-like augmentation per window: ink weight,
-blur, paper texture, noise, binarization, JPEG, small rotation.
+blur, paper texture, noise, binarization, JPEG, small rotation. From v6 also a
+worn plate (`wear`) and a coarse black-and-white scan (`coarse`).
 
 **Verified chain:** the gold labels of a Marenzio rendering, decoded to a work
 file, give `compare` = 1028 / 1028 notes exact and every syllable aligned,
@@ -271,6 +274,11 @@ time, as before, but a staff may now print two or three voices at once
     evenly, so melismas are short), each melisma slurred most of the time;
     half the editions flag a note sung on its own syllable and beam only a
     melisma's notes (`syllable_flags`, the old vocal engraving).
+  - `lieder` (v6): the OpenScore Lieder Corpus (1,448 songs, CC0; 14 more held
+    out as `lieder_test`), the piano found as the staff group of the two lowest
+    staves (`piano_group`), its own words kept (`own_words`): one verse or
+    several, now and then a second language under the only one. The label
+    reads the top line.
   - A share of the editions (12 %, every source) prints quarter rests in
     the old form (`old_rests`: SMuFL restQuarterOld, U+E4F2, by `glyph.num`).
   - `mozart`: the DCML Annotated Mozart Sonatas as Gradus keeps them
@@ -420,6 +428,8 @@ time, as before, but a staff may now print two or three voices at once
 | lector-v3, best.pt (step 24000 of 30000 from v2; + figured shards, 224 px) | 94.0 % | **1028 / 1028**; all 30 SEILS: **99.57 %** (23358 / 23460), 20 pieces 100 %, 0 errors; v2 on the same pages and code 99.39 % |
 | lector-v4, best.pt (step 27000 of 30000 from v3; + piano shards) | 93.2 % | **1028 / 1028**; all 30 SEILS: **99.59 %** (23363 / 23460), 20 pieces 100 %, 0 errors; held-out Mozart (piano, `notematch`): 93.0 % of 14154 notes |
 | lector-v5, best.pt (step 15000 of 15000 from v4; + v5 shards, figures inside held notes) | 91.5 % | **1028 / 1028**; all 30 SEILS: **99.60 %** (23367 / 23460), 18 pieces 100 %, 0 errors; held-out Mozart: 85.3 % of 14154 notes, one of the ten engravings not compiling (a misread repeat barline); in the nine that do 93.66 %, v4 93.06 % |
+| lector-v6, best.pt (step 30000 of 30000 from v5; + songs) | 89.0 % | **1028 / 1028**; all 30 SEILS: **99.66 %** (23380 / 23460), 21 pieces 100 %, 0 errors; v5 on the same pages and code 98.99 % |
+| lector-v6.1, best.pt (8000 more steps, triplets labelled as printed) | 86.0 % | **1028 / 1028**; all 30 SEILS: **99.65 %** (23378 / 23460), 22 pieces 100 %, 0 errors; piano and songs: [docs/lector-v6.md](docs/lector-v6.md), "Results" |
 
 SEILS figures: pages engraved at ~300-dpi scale (20 px per staff space),
 plain barlines, layout detected on the pixels; every piece counts, a work file
@@ -586,7 +596,8 @@ right. Three layout faults were:
    on 28 of 71 pages. Cleaning (`scan.py`) finds them on all 69 pages of
    music. Cleaning is now chosen by default (`auto_clean`). An engraved PDF
    (drawn staff lines) is never cleaned. A scan is cleaned when 8 sample
-   pages show the layout at least 1.2× the staves cleaned:
+   pages show the layout at least 1.1× the staves cleaned (1.2× until
+   Stenhammar's sonata, 73 → 86, lost ten systems without a word):
    - Le Jeune: 29 → 90 (cleaned)
    - DDT Hassler: 6 → 59 (cleaned)
    - Donemus Amour: 92 → 92 (read as it is)
@@ -891,7 +902,8 @@ The reader had to learn the new places. The chain's v5 steps (2026-11-27):
   the left hand read `:|:` where the right hand has `|:`.
 
 `infer` and `collection` read with lector-v5 by default since 2026-11-27,
-for piano too. A read with `_` compiles only on text2music 0.19.0, Gradus
+for piano too (since 2026-12-21 with the newest reader present,
+`paths.READERS`). A read with `_` compiles only on text2music 0.19.0, Gradus
 dev 5501d03 or later (PR #36).
 
 On the print v5 seems to place a figure by where it stands along its note,

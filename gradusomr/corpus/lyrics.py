@@ -11,12 +11,21 @@ note that repeats the one before, never on a tied continuation, a melisma
 only over changing notes. The label is whatever ends up printed, so the
 words need not fit the music, only be laid as a singer's would be.
 
-    python -m gradusomr.corpus.lyrics        # (re)build the bank from CRIM
+A second bank holds a song's words, by language (`song_bank.json`, v6): the
+syllables of the Lieder corpus's songs (German, English, French, ...) and,
+since it has ten Italian songs only, Italian verse divided as it is sung
+(`texts/italian.txt`, `italian`). The vocal pages take a share of them too:
+an edition's text is not always Latin. Two syllables on one note are joined
+by `‿` in both banks; on the page they stand under the elision's tie, or
+with a space between them (`ELISION_TIED`), and the label says which.
+
+    python -m gradusomr.corpus.lyrics        # (re)build the banks from CRIM and the Lieder corpus
 """
 from __future__ import annotations
 
 import json
 import random
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -24,6 +33,14 @@ from typing import Any
 from lxml import etree
 
 from gradusomr.paths import corpus_dir
+
+TEXTS = Path(__file__).resolve().parent / "texts"
+# the languages of a song's words, and of the song words under a vocal page
+SONG_LANGUAGES = {"IT": 0.35, "DE": 0.25, "EN": 0.2, "FR": 0.2}
+VOCAL_SONG_WORDS = 0.35    # the share of textless vocal voices sung in one of them, the rest in Latin
+ELISION_TIED = 0.6         # the share of elisions printed with their tie; the others with a space
+BOLD_WORDS = 0.25          # the share of songs with their words in bold (the old plates' heavy type)
+SMUFL_ELISION = ("\ue550", "\ue551", "\ue552")
 
 MEI = "{http://www.music-encoding.org/ns/mei}"
 XMLID = "{http://www.w3.org/XML/1998/namespace}id"
@@ -49,6 +66,192 @@ def build_bank() -> int:
         seqs += [v for v in voices.values() if len(v) >= 20]
     bank_path().write_text(json.dumps(seqs, ensure_ascii=False), encoding="utf-8")
     return len(seqs)
+
+
+# --- a song's words ------------------------------------------------------------------------
+def syllable_text(texts: list[str], cons: list[str]) -> str:
+    """The syllable(s) under one note, from a verse's `syl` elements: MusicXML
+    cuts one syllable where its typeface changes (h|ätt|’s) and writes an
+    elision as a character of the music font or as `con="b"`. An elision is `‿`.
+    Hyphens and extender strokes typed into the text (`- ait`, a word going on
+    from the line before) are not part of it."""
+    out = ""
+    for k, t in enumerate(texts):
+        t = " ".join(t.split())
+        if t in SMUFL_ELISION:
+            out = out.rstrip("‿") + "‿"
+            continue
+        out += t + ("‿" if cons[k] == "b" and k + 1 < len(texts) else "")
+    for ch in SMUFL_ELISION:
+        out = out.replace(ch, "‿")
+    return out.replace("\u035c", "‿").replace("\xad", "").strip("‿ -_")
+
+
+_IT_VOWELS = "aeiouàèéìòóùáíúïü"
+_IT_STRONG = "aeoàèéìòóùáíúïü"             # a vowel that is its own syllable beside another strong one
+_IT_ONSETS = {"ch", "gh", "gn", "gl", "sc", "qu", "chr", "chl", "ghr"} \
+    | {c + r for c in "bcdfgptv" for r in "lr"}
+
+
+def _it_word(word: str) -> list[str]:
+    """One Italian word (its punctuation and apostrophes on it) in syllables."""
+    low = word.lower()
+    vow = [c in _IT_VOWELS for c in low]
+    for k in range(1, len(low)):
+        if low[k - 1] == "q" and low[k] == "u":
+            vow[k] = False                                     # qu- is a consonant
+    nuclei: list[tuple[int, int]] = []
+    k = 0
+    while k < len(low):
+        if not vow[k]:
+            k += 1
+            continue
+        j = k + 1
+        while j < len(low) and vow[j]:                         # a diphthong: at most one strong vowel
+            if low[j] in _IT_STRONG and any(c in _IT_STRONG for c in low[k:j]):
+                break
+            j += 1
+        nuclei.append((k, j))
+        k = j
+    if len(nuclei) < 2:
+        return [word]
+    cuts = []
+    for (_, a), (b, _) in zip(nuclei, nuclei[1:]):
+        mid = low[a:b]
+        letters = [i for i, c in enumerate(mid) if c.isalpha()]
+        n = len(letters)
+        if n <= 1:
+            cuts.append(a)
+            continue
+        plain = "".join(mid[i] for i in letters)
+        take = 1                                               # the letters that open the next syllable
+        for size in (3, 2):
+            tail = plain[-size:]
+            if n >= size and (tail in _IT_ONSETS or (tail[0] == "s" and len(tail) > 1 and tail[1] != "s"
+                                                     and (len(tail) == 2 or tail[1:] in _IT_ONSETS))):
+                take = size
+                break
+        cuts.append(a + letters[n - take])
+    parts = [word[i:j] for i, j in zip([0, *cuts], [*cuts, len(word)])]
+    return [p for p in parts if p]
+
+
+def italian(text: str, rng: random.Random) -> list[list[list[str]]]:
+    """Verse as syllable streams, one a poem: [text, word position] pairs. Two
+    words that meet in vowels share a note most of the time (`se‿un`), as they
+    are sung; the typographic apostrophe, as prints set it."""
+    out = []
+    for poem in re.split(r"\n\s*\n", text):
+        lines = [ln for ln in poem.splitlines() if ln.strip() and not ln.startswith("#")]
+        seq: list[list[str]] = []
+        for w in " ".join(lines).replace("'", "’").split():
+            syls = _it_word(w)
+            if not any(c.isalpha() for c in w):
+                continue
+            pos = ["s"] if len(syls) == 1 else ["i", *["m"] * (len(syls) - 2), "t"]
+            if seq and seq[-1][1] in ("s", "t") and "‿" not in seq[-1][0] and seq[-1][0][-1].lower() in _IT_VOWELS \
+                    and w[0].lower() in _IT_VOWELS + "h" and rng.random() < 0.7:
+                seq[-1][0] += "‿" + syls[0]
+                before = seq[-1][1]                            # the word before ends on this note
+                seq[-1][1] = ("s" if len(syls) == 1 else "i") if before == "s" else ("t" if len(syls) == 1 else "m")
+                syls, pos = syls[1:], pos[1:]
+            seq += [[t, p] for t, p in zip(syls, pos)]
+        if len(seq) >= 20:
+            out.append(seq)
+    return out
+
+
+def song_bank_path() -> Path:
+    return corpus_dir() / "song_bank.json"
+
+
+def _song_streams(job: tuple[str, str]) -> tuple[str, list[list[list[str]]]]:
+    """A song's syllables: one stream per sung staff and verse."""
+    from gradusomr.render.engrave import load_mei  # noqa: PLC0415
+
+    path, language = job
+    try:
+        root = etree.fromstring(load_mei(Path(path)).encode("utf-8"), etree.XMLParser(recover=True, huge_tree=True))
+    except Exception:  # noqa: BLE001
+        return language, []
+    streams: dict[tuple[str, str], list[list[str]]] = {}
+    for staff in root.iter(f"{MEI}staff"):
+        for verse in staff.iter(f"{MEI}verse"):
+            syls = list(verse.iter(f"{MEI}syl"))
+            text = syllable_text(["".join(s.itertext()) for s in syls], [s.get("con") or "" for s in syls])
+            if any(c.isalpha() for c in text):
+                streams.setdefault((staff.get("n") or "?", verse.get("n") or "1"), []).append(
+                    [text, syls[0].get("wordpos") or "s"])
+    seen: list[list[list[str]]] = []
+    for s in streams.values():
+        if len(s) >= 20 and s not in seen:                     # a choir's voices often sing the same words
+            seen.append(s)
+    return language, seen
+
+
+def build_song_bank(workers: int = 12) -> dict[str, int]:
+    import multiprocessing as mp  # noqa: PLC0415
+
+    manifest = Path(__file__).resolve().parent / "manifests" / "lieder" / "files.json"
+    jobs = []
+    for f in json.loads(manifest.read_text(encoding="utf-8")):
+        p = corpus_dir() / "lieder" / f"{f['id']}.mxl"         # not the held-out songs: they are not there
+        if f["language"] in SONG_LANGUAGES and p.exists():
+            jobs.append((str(p), f["language"]))
+    out: dict[str, list[list[list[str]]]] = {k: [] for k in SONG_LANGUAGES}
+    with mp.Pool(workers) as pool:
+        for language, streams in pool.imap(_song_streams, jobs, chunksize=8):
+            out[language] += streams
+    rng = random.Random(0)
+    text = (TEXTS / "italian.txt").read_text(encoding="utf-8")
+    for _ in range(3):                                         # with other elisions each time
+        out["IT"] += italian(text, rng)
+    song_bank_path().write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+    return {k: sum(len(s) for s in v) for k, v in out.items()}
+
+
+@lru_cache(maxsize=1)
+def song_bank() -> dict[str, list[list[list[str]]]]:
+    p = song_bank_path()
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def pick_stream(rng: random.Random, songs: float) -> list[list[str]]:
+    """A syllable stream: with chance `songs` one of the song bank's, else Latin."""
+    have = {k: w for k, w in SONG_LANGUAGES.items() if song_bank().get(k)}
+    if have and rng.random() < songs:
+        return rng.choice(song_bank()[rng.choices(list(have), weights=list(have.values()))[0]])
+    return rng.choice(bank())
+
+
+def pick_stream_other(rng: random.Random, seq: list[list[str]]) -> list[list[list[str]]]:
+    """The streams of a language other than the one `seq` is in (Latin: any)."""
+    have = [k for k, v in song_bank().items() if v and not any(seq is x for x in v)]
+    return song_bank()[rng.choice(have)] if have else bank()
+
+
+def put_syllable(note: Any, text: str, pos: str, con: str | None, rng: random.Random, n: str = "1",
+                 style: str | None = None) -> None:
+    """A verse under a note, `style` "italic" or "bold". An elision (`‿`) is printed with its tie (MEI's
+    `con="b"`) or as two syllables a space apart."""
+    verse = etree.SubElement(note, f"{MEI}verse")
+    verse.set("n", n)
+    parts = [t for t in text.split("‿") if t]
+    if len(parts) > 1 and rng.random() >= ELISION_TIED:
+        parts = [" ".join(parts)]
+    for k, t in enumerate(parts):
+        syl = etree.SubElement(verse, f"{MEI}syl")
+        syl.set("wordpos", pos)
+        if k + 1 < len(parts):
+            syl.set("con", "b")
+        elif con:
+            syl.set("con", con)
+        if style:
+            rend = etree.SubElement(syl, f"{MEI}rend")
+            rend.set("fontweight" if style == "bold" else "fontstyle", style)
+            rend.text = t
+        else:
+            syl.text = t
 
 
 @lru_cache(maxsize=1)
@@ -172,12 +375,16 @@ def _pitch(el: Any) -> Any:
 
 
 def underlay(root: Any, rng: random.Random, staves: set[str] | None = None,
-             p_note: tuple[float, float] = (0.45, 0.8), even: bool = False, slurs: bool = False) -> bool:
+             p_note: tuple[float, float] = (0.45, 0.8), even: bool = False, slurs: bool = False,
+             songs: float = VOCAL_SONG_WORDS, second: float = 0.0) -> bool:
     """Lay bank words under every staff of a textless score (in place), or
     under `staves` only, phrase by phrase (`place`): a syllable on a share
     `p_note` (drawn per staff) of the notes that need none. A word's last
     syllable before a melisma gets an extender line most of the time; with
-    `slurs` the melisma is slurred, as a song's voice prints it."""
+    `slurs` the melisma is slurred, as a song's voice prints it. The words are
+    the song bank's on a share `songs` of the staves; `second` is the chance of
+    a second line of words under the first, in another language, in italics most
+    of the time (Tosti's songs print two): the label stays the first line."""
     seqs = bank()
     if not seqs:
         return False
@@ -188,34 +395,35 @@ def underlay(root: Any, rng: random.Random, staves: set[str] | None = None,
             by_staff.setdefault(staff.get("n") or "?", []).append(staff)
     k = 0
     for staves_n in by_staff.values():
-        seq = rng.choice(seqs)
+        seq = pick_stream(rng, songs)
         ws = Words(seq, rng.randrange(len(seq)))
+        under = rng.choice(pick_stream_other(rng, seq)) if second and rng.random() < second else None
+        under_at = rng.randrange(len(under)) if under else 0
+        under_style = "italic" if rng.random() < 0.8 else None
+        first_style = "bold" if even and rng.random() < BOLD_WORDS else None
         share = rng.uniform(*p_note)
         phrase: list[Any] = []
 
         def lay() -> None:
-            nonlocal k, ws
+            nonlocal k, ws, under_at
             keys = [_pitch(el) for el in phrase]
             got = place(keys, ws, rng, share, even) if phrase else []
             for _ in range(3):                       # no words of this text fit: another text
                 if not phrase or any(g is not None for g in got):
                     break
-                seq2 = rng.choice(seqs)
+                seq2 = pick_stream(rng, songs)
                 ws = Words(seq2, rng.randrange(len(seq2)))
                 got = place(keys, ws, rng, share, even)
             for i, (el, put) in enumerate(zip(phrase, got)):
                 if put is None:
                     continue
                 text, pos, melisma = put
-                verse = etree.SubElement(el, f"{MEI}verse")
-                verse.set("n", "1")
-                syl = etree.SubElement(verse, f"{MEI}syl")
-                syl.set("wordpos", pos)
-                if pos in ("i", "m"):
-                    syl.set("con", "d")
-                elif melisma and rng.random() < 0.85:
-                    syl.set("con", "u")
-                syl.text = text
+                con = "d" if pos in ("i", "m") else "u" if melisma and rng.random() < 0.85 else None
+                put_syllable(el, text, pos, con, rng, style=first_style)
+                if under:                            # the other language's words, syllable for syllable
+                    t2, p2 = under[under_at % len(under)]
+                    under_at += 1
+                    put_syllable(el, t2, p2, "d" if p2 in ("i", "m") else None, rng, "2", under_style)
                 if slurs and melisma and rng.random() < 0.85:
                     j = next((j for j in range(i + 1, len(got)) if got[j] is not None), len(got))
                     a, z = el.get(XMLID), phrase[j - 1].get(XMLID)
@@ -244,3 +452,4 @@ def underlay(root: Any, rng: random.Random, staves: set[str] | None = None,
 
 if __name__ == "__main__":
     print(f"{build_bank()} syllable streams -> {bank_path()}")
+    print(f"a song's syllables by language: {build_song_bank()} -> {song_bank_path()}")

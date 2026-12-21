@@ -1,0 +1,26 @@
+{
+ "id": "lieder",
+ "title": "OpenScore Lieder Corpus",
+ "license": "CC0-1.0",
+ "credit": "OpenScore Lieder, https://musescore.com/openscore-lieder-corpus (Gotham & Jonas 2022)",
+ "source": {
+  "repo": "OpenScore/Lieder",
+  "ref": "38c5db510224d9facdc4b08d741fc788cfb58ea8"
+ },
+ "held_out": [
+  "lc29381987",
+  "lc29748842",
+  "lc4976777",
+  "lc6486443",
+  "lc6487832",
+  "lc5084888",
+  "lc5126774",
+  "lc5016637",
+  "lc5000467",
+  "lc6810863",
+  "lc5060918",
+  "lc6877413",
+  "lc29746199",
+  "lc6583477"
+ ]
+}

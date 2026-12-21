@@ -107,7 +107,8 @@ class MeiIndex:
     measure_right: dict[str, str | None]
     measure_left: dict[str, str | None]
     staff_n: dict[str, str]
-    cross: set[str] = field(default_factory=set)    # measures with a note drawn on another staff than its own
+    # (measure, staff n) of the staves a cross-staff note leaves or lands on
+    cross: set[tuple[str, str]] = field(default_factory=set)
     # when each event sounds and where each figure stands (`timeline`); an index
     # made by hand knows no times, and its figures then stand by x alone
     onset: dict[str, Fraction] = field(default_factory=dict)
@@ -139,12 +140,13 @@ class MeiIndex:
         right = {m.get(XMLID): m.get("right") for m in root.iter(f"{MEI}measure")}
         left = {m.get(XMLID): m.get("left") for m in root.iter(f"{MEI}measure")}
         staff_n = {s.get(XMLID): s.get("n") for s in root.iter(f"{MEI}staff") if s.get(XMLID)}
-        cross: set[str] = set()
+        cross: set[tuple[str, str]] = set()
         for m in root.iter(f"{MEI}measure"):
             for st in m.findall(f"{MEI}staff"):
                 n = st.get("n")
-                if any((el.get("staff") or n).split(" ")[0] != n for el in st.iter(f"{MEI}note", f"{MEI}chord")):
-                    cross.add(m.get(XMLID))
+                on = {(el.get("staff") or n).split(" ")[0] for el in st.iter(f"{MEI}note", f"{MEI}chord", f"{MEI}rest")}
+                if on - {n}:                         # the staff it is written in and the one it is drawn on
+                    cross |= {(m.get(XMLID) or "", x) for x in on | {n} if x}
         tl = timeline(root)
         return cls(by_id, tie_start, fermata, right, left, staff_n, cross, tl.onset, tl.length, tl.harm_at)
 
@@ -626,7 +628,10 @@ class _Reader:
                 el = self.mei_el(ch)
                 n, nb = el.get("num"), el.get("numbase")
                 r = Fraction(int(nb), int(n)) if (n or "").isdigit() and (nb or "").isdigit() and int(n) else Fraction(1)
-                self.walk(ch, "tup3" if n == "3" else "tup", grace, ratio * r)
+                # only a number that is printed is read: an accompaniment's triplets carry
+                # their 3 for a bar or two and then no more (`decode.bare_triplets`)
+                shown = any(_cls0(x) == "tupletNum" and _uses(x) for x in ch if x.tag == f"{SVG}g")
+                self.walk(ch, ("tup3" if n == "3" else "tup") if shown else None, grace, ratio * r)
             elif c == "graceGrp":
                 self.walk(ch, tup, True, ratio)
             elif c == "note":
@@ -957,7 +962,6 @@ def parse_page(svg_text: str, mei: MeiIndex) -> Page:
         for mi, mg in enumerate(measures):
             mx0, mx1 = None, None
             figs = _measure_figures(mg, mei)
-            cross = (mg.get("id") or "") in mei.cross
             for sg in mg:
                 if sg.tag != f"{SVG}g" or _cls0(sg) != "staff":
                     continue
@@ -978,9 +982,10 @@ def parse_page(svg_text: str, mei: MeiIndex) -> Page:
                 try:
                     if n in figs and figs[n] is None:
                         raise Unsupported("figure the vocabulary cannot say")
-                    if cross:
+                    if (mg.get("id") or "", n) in mei.cross:
                         # a note drawn on the other staff of a piano staff: in neither
                         # staff's reading as printed, so the bar is not trained on
+                        # (a song's voice above them is)
                         raise Unsupported("cross-staff notes")
                     toks: list[str] | None = _staff_tokens(sg, mei, ys[-1], (ys[-1] - ys[0]) / 4,
                                                            figs.get(n), ys[0], n, ottavas.get(n))

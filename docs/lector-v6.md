@@ -207,7 +207,7 @@ design decision before v6.
 ## Data for v6
 
 - **OpenScore Lieder Corpus** (19th-century songs, voice + piano, MusicXML,
-  CC0; to be confirmed when fetching): about 1,300 songs by Schubert,
+  CC0). **Done**, see "Songs, words, wear, vocabulary" below. Songs by Schubert,
   Schumann, Brahms, Fanny Hensel, Mendelssohn and others. It is exactly the
   missing page:
   - a voice staff with phrase slurs and real lyrics (mostly German, some
@@ -221,7 +221,7 @@ design decision before v6.
   `song` mode: one vocal staff with lyrics over the grand staff, the voice
   resting through preludes and interludes. **Done 2026-12-21**, see
   "Generator changes" below.
-- **Real pages for evaluation:**
+- **Real pages for evaluation** (**done** with ten systems, scored by token):
   - *Malìa* once corrected in the GUI: 107 bars, all three staves;
   - two or three systems from each collection song (*Lamento*, *L'ultima
     canzone*, *Valse*, *Sleep*: clean engraving; *Mattinata*: older print).
@@ -301,12 +301,125 @@ Engraved: 40 piano and 40 song pieces rendered with no failure; 5 of 4,502
 cells masked, each a note transposed above the reading window, as on the
 other procedural pages.
 
-Not done in the generator:
+Still open: the vocal pages (`synth.py`) draw no slurs of their own; the song
+voice has them. The rest of the list is the next section.
 
-- the vocal pages (`synth.py`) still draw no slurs; the song voice has them;
-- item 5's lyric bank (Italian, English, French, German);
-- item 9's plate wear;
-- item 10 (cross-staff notes) waits for its design decision.
+## Songs, words, wear, vocabulary (2026-12-21)
+
+- **The OpenScore Lieder Corpus** (`corpus.fetch lieder`; CC0, confirmed in
+  its repository; pinned commit, every file checked against its git hash):
+  1,462 songs. 14 are held out (`lieder_test`), two of Tosti's among them;
+  none of the prints read above is in it. 33 have no piano on their two
+  lowest staves and are skipped. `--sources lieder` engraves a song with its
+  own words: the first verse alone (45 %) or two or three, and under a single
+  verse a second line in another language in 20 % of the editions. The label
+  is the top line.
+- **Item 5, the word bank** (`python -m gradusomr.corpus.lyrics`): the
+  corpus's own syllables (German 118,000, English 70,000, French 69,000) and
+  9,400 Italian ones from public-domain verse kept in the repo
+  (`corpus/texts/italian.txt`), divided into syllables and elided (`se‿un`) by
+  rule. Generated songs take 95 % of their words from it, textless vocal
+  pages 35 %, the rest stays Latin.
+- **The character set.** v5 could not write w, ä, ö, ü, ß, ì, ò, ù, ê or ç, nor 3/4, 2/4 or
+  6/8: its shards print none. A new run's vocabulary now takes the letters
+  and time signs its shards print, each starting from what v5 knew of
+  "unknown letter" and "unknown time sign" (`train.load_grown`; the CTC
+  head's blank stays its last row).
+- **Item 9, wear** (`data/dataset.py`), drawn on the training window, so every
+  shard gets it: `wear` (20 % of the windows: ink spread and thinned from
+  place to place, broken strokes, specks) and `coarse` (12 %, and half of the
+  worn ones: a black-and-white scan at 100–200 dpi, which is what *Malìa*
+  is). Words in bold in a quarter of the songs.
+- **Item 10, cross-staff notes: still masked**, now only in the two staves
+  concerned. The voice above them is trained on (0.1 % of its bars masked,
+  the piano's 9 %). A label for them would need a new token and a decoder
+  that moves notes between hands: left for a later version.
+- **False barlines** (found by the first evaluation on songs): stems in line
+  in every staff were taken for barlines. In staves barred together, a
+  barline goes on between them and a stem does not
+  (`layout_fit.system_barlines`). On engraved pages the right number of bars
+  went from 126 to 211 of 226 systems of Mozart, and from 11 to 17 of 17 in
+  two songs. Of 673 systems of real prints on hand, two changed, both rightly
+  (*Eugénie*, piano).
+
+- **Decoder, found the same way** (v5's saved readings rescored; two layouts
+  a piece; notes of the source found again):
+
+  | | before | now |
+  |---|---|---|
+  | 14 held-out songs | 77.6 % | 89.8 % |
+  | Mozart, 5 movements | 96.1 % | 98.1 % |
+
+  - *Triplets without their 3* (`bare_triplets`): an accompaniment prints the
+    3 in its first bar or not at all (*Ideale*: twelve eighths in 4/4), v5
+    reads plain eighths, and every bar lost its last third. A piano bar too
+    long whose threes make up its length in exactly one way is read so (more
+    in the next section).
+  - *One key signature* (`one_key`): the staves of a song or a piano share it.
+    Read differently, most staves decide, or the next system does. One song
+    could not be compiled at all for it.
+- **Engraved Mozart pages lost their barline between the staves**: the piano's
+  group lies inside an empty one there, and `mutate_piano` took the outer one.
+  Fixed; the training pages made here (songs, generated piano) never had it.
+
+- **The training index** is flat arrays mapped into memory (`dataset.Systems`,
+  263 MB for v6's 373,581 systems), shared by the trainer and its workers.
+  Each of the six used to unpickle its own copy, about 4 GB: v6 filled this
+  machine's 16 GB in two minutes. The same systems, windows and batches come
+  out of both.
+
+## The triplet labels were wrong (2026-12-21)
+
+The first v6 run (30,000 steps) was better than v5 on every set but one, and
+it read triplets where none are printed: a song in 12/8 with a 3 on nearly
+every eighth, each bar two quarters short.
+
+- **The cause was the labels, not the model.** `svglabels` marked every
+  tuplet of the score `tup3`. Real scores hide most of the numbers (MusicXML's
+  hidden 3s, `num.visible="false"`: printed for a bar or two, then dropped).
+  Two marks in three stood on notes with no 3 above them: with the labels
+  corrected, 184,563 of them in the songs' shard became 64,226, and 49,902 in
+  the Mozart movements 19,066. So v4 and v5 learned it too, and the held-out
+  songs' own gold labels had it as well.
+- **Now a label says `tup3` only where the 3 is drawn**, as every other label
+  says what is printed. The songs' shard was relabelled in place: its pages
+  engraved again from the same seeds, all but the marks compared, and 1,034
+  bars masked where a page broke differently. The Mozart movements were
+  engraved anew (`m2`), now with the barline between the staves as well.
+- **The unprinted ones are arithmetic, and the decoder's** (it knows the
+  meter, a reading window does not):
+  - `bare_triplets` also takes a triplet partly marked, 32nds, a quarter and
+    an eighth to a beat (two such beats at least), and where several ways fit
+    a bar the one in which each triplet repeats one chord.
+  - `meter_plan`: a piano staff of twelve eighths under a C votes for four
+    quarters, not six (`_triplet_length`). The unmarked bars had outvoted the
+    time sign, and a whole song was written in 3/2.
+  - `false_triplets`: marks come off where the bar then fills exactly, if
+    there are more than three.
+
+  A perfect reading (the labels themselves, decoded) shows what that costs:
+  notes found with every triplet marked, and with only the printed marks.
+
+  | | every one marked | printed ones only |
+  |---|---|---|
+  | Mozart, 48 training movements | 98.38 % | 98.36 % |
+  | 110 training songs | 86.20 % | 86.08 % |
+  | Mozart, 5 held out | 98.47 % | 98.26 % |
+  | 14 held-out songs | 94.17 % | 94.09 % |
+
+  (What is missing in both columns is mostly bars the labels cannot say.)
+  Where two groupings fit and no chord repeats, the bar is left as read.
+- **A staff of pale lines was put back one line too low** (*K. 282*: lines
+  that missed the ink threshold, a beam just under them taken for the lowest).
+  A staff put back now settles on five printed lines (`layout_fit.lines_at`),
+  and then counts for the barlines too. Four systems of the held-out pages
+  changed, all to the right number of bars.
+
+**Evaluation.** `evaluate --source lieder_test --song` reads the held-out
+songs end to end. `evaluate --prints scans/eval-songs` reads ten systems of
+the Tosti prints (two of *Malìa*, eight of the collection, all seven songs:
+614 notes, 100 syllables), transcribed from the print by hand, every bar
+checked against its meter. They stay on this machine.
 
 ## Not training: fixes in the pipeline
 
@@ -405,3 +518,83 @@ What came out right: key, meter, clefs, the bar count (107), the voice's
 rests through the prelude and interludes, the voice's pitches (all but two:
 b60, b94),
 the harmony of every bar, and most of the right-hand melody.
+
+## Unmarked triplets are set by what they stand under (2026-12-21)
+
+The hard case is Stenhammar's Piano Sonata Op. 12 (Det Nordiske Forlag 1896,
+31 pages; the scan is private). Page 4 puts eleven eighths in the left hand
+against eight in the right, in 4/4, with one small 3 for the whole passage. The
+meter says three triplets are needed, not which notes they are, and the rule
+"exactly one way, or none" gave up and dropped the last notes.
+
+The print does say it: notes that sound together stand above each other. So the
+reading now keeps where Lector looked as it wrote each note (`infer.place`):
+
+- The later decoder layers look at the note being written. Notes of the two
+  hands that sound together are found 0.23-0.29 spaces apart (median of 925
+  pairs, three engraved Mozart movements), 0.7-0.9 at the 90th percentile.
+- Which heads do so is found from each reading (they go forward from note to
+  note and look at one spot), not fixed for one checkpoint. Six are asked, and
+  the place is where most of them look; where fewer than three agree it is
+  unknown. (Their median was wrong in b. 109: three heads had the held note,
+  three its neighbours, and the middle was a spot none looked at.) It costs one
+  more pass over each window, for pianos only.
+- `decode.lined_up` tries every way to give an overfull voice its triplets and
+  takes the one whose notes agree with the other voices; where both hands are
+  overfull, the pair that agrees best. Marks read are kept unless the places
+  speak against them. Where a second way comes close, the warning says so.
+- Places are saved beside the readings (`places.json` of a collection,
+  `tokens.json` of an evaluation). Readings from before have none and decode as
+  they did.
+
+Added after reading the held-out pieces with v6.1:
+
+- A run the other hand takes over with no rest printed (*K. 457*/1 b. 151) is
+  tried plain and as triplets.
+- A chord read twice at one place is left out where the bar cannot come out
+  otherwise (`read_twice`). A long run one note off, thirteen or eleven for
+  twelve, is taken for triplets with a slip in it (`one_off`), where eight
+  notes used to be kept and the rest dropped.
+- A voice marked throughout and one note short keeps its marks.
+
+**The sonata, read with v6.1 from the cleaned pages** (184 systems):
+
+- 11 bars lose their last notes; without the places it would be 25 (v5: 35, and
+  56 without them).
+- 98 bars get their triplets from the places. 53 of them were compared with the
+  print: 48 right, four are the quintuplets below and say they are unsure, one
+  is wrong (b. 836: a run that starts after a rest nobody printed).
+- The bars of movements I, III and IV are the catalogue's (Levande Musikarv:
+  141, 46 after an upbeat, 414), but for one bar of the finale cut in two
+  (b. 499-500, stems taken for a barline) and two empty bars at double
+  barlines. Movement II is counted with its repeats there and was not compared.
+
+Still wrong there, for other reasons: runs beamed 5 + 5, 5 + 6 and 4 + 5 without
+a number (Lector knows triplets only; the notes are kept and the bar is
+reported as unsure), two free cadenzas, and a note read into the wrong voice
+(b. 102).
+
+## Results (2026-12-21)
+
+The same pages and the same code for all three, the triplet rule included. In
+percent; of the errors, fewer is better.
+
+| | v5 | v6 | v6.1 |
+|---|---|---|---|
+| SEILS, 30 madrigals: notes exact | 98.99 | **99.66** | 99.65 |
+| figured bass: figures found | 98.88 | **99.49** | 99.39 |
+| figures inside a held note: in their place | 65.0 | **77.2** | 75.9 |
+| Mozart, 5 movements twice: notes found / right | 98.63 / 99.08 | 98.96 / 99.40 | **99.01 / 99.46** |
+| 14 songs twice: notes found / right | 92.04 / 95.11 | **96.53 / 97.67** | 96.07 / 97.30 |
+| songs, reading errors: voice / piano / letters | 1.98 / 5.62 / 14.19 | 0.48 / 5.14 / 0.54 | **0.20 / 1.56** / 0.54 |
+| Tosti's prints, reading errors: voice / piano / letters | 4.10 / 9.28 / 19.69 | 3.79 / 4.57 / 10.88 | **3.47 / 4.20 / 9.07** |
+
+- v6 and v6.1 are both well ahead of v5. v6 finds a few more notes of the
+  engraved songs, most of them (163 of 212 before the last rule) in one song
+  of repeated triplet chords, *lc5126774*: it writes a 3 on every one, printed
+  or not, which happens to be right there. v6.1 reads what is printed, and
+  makes the fewest errors on the real prints. It is the default.
+- The triplet rule was worked out on these same Mozart movements and songs (v6.1
+  on the songs: 95.12 before it, 96.07 after), so its gain there flatters it.
+  The sonata is the independent test.
+- The Tosti figures rest on ten systems (2,061 signs and letters).

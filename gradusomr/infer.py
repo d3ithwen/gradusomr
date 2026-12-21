@@ -2,7 +2,7 @@
 
     python -m gradusomr.infer SCORE.pdf --out DIR [--pages 5-10] [--staves 5]
         [--voices Canto Alto Tenore Quinto Basso] [--title "..."] [--ckpt best.pt]
-    python -m gradusomr.infer SONATA.pdf --out DIR --piano      # grand staves (lector-v5 reads both)
+    python -m gradusomr.infer SONATA.pdf --out DIR --piano      # grand staves
 
 1. LAYOUT -- Gradus's own staff and barline detection (the skill's `render`), systems
    fitted to the score's staff pattern (`layout_fit`; `--clean` first for a scan):
@@ -35,12 +35,13 @@ import torch
 
 from gradusomr import ties
 from gradusomr.data.dataset import ABOVE, MAX_WIDTH, SPACE, below_for, collate, cut
-from gradusomr.decode import SystemRead, piano_work_file, work_file
+from gradusomr.decode import Placed, SystemRead, piano_work_file, work_file
 from gradusomr.model.lector import Lector, LectorConfig
 from gradusomr.paths import checkpoint
 from gradusomr.vocab import Vocab
 
 READ_WIDTH = 1500          # px of normalized window the reader is given at most
+COLUMN = 8                 # px of the window a column of the encoder covers
 PIANO_READ_WIDTH = 1100    # a piano staff: denser, so fewer bars a window (training windows hold <= 448 tokens)
 
 
@@ -51,6 +52,9 @@ class Job:
     a: int
     b: int
     image: np.ndarray
+    x0: float = 0.0              # the page's x (px) at the window's left edge
+    space: float = SPACE         # the staff's space there, px
+    unit: float = SPACE          # the system's: what places are given in
     tokens: list[str] | None = None
 
 
@@ -74,15 +78,27 @@ def bar_spans(system: dict) -> list[tuple[float, float]]:
     return list(zip(starts, ends))
 
 
+def window_left(staff: dict, spans: list[tuple[float, float]], a: int) -> float:
+    """The page's x at which a window from bar `a` begins."""
+    return staff["x0"] - 1.0 * staff["space"] if a == 0 else spans[a][0] - 0.6 * staff["space"]
+
+
 def window_image(img: np.ndarray, staff: dict, spans: list[tuple[float, float]], a: int, b: int,
                  height: int = 192) -> np.ndarray:
     """The window a model reads, `height` px tall (its `cfg.height`)."""
     sp = staff["space"]
-    x0 = staff["x0"] - 1.0 * sp if a == 0 else spans[a][0] - 0.6 * sp
+    x0 = window_left(staff, spans, a)
     x1 = spans[b][1] + 0.6 * sp
     y0, y1 = staff["top"] - ABOVE * sp, staff["bottom"] + below_for(height) * sp
     out_w = max(16, int(round((x1 - x0) * SPACE / sp)))
     return cut(img, x0, y0, x1, y1, out_w, height)
+
+
+def window_job(img: np.ndarray, system: dict, si: int, k: int, a: int, b: int, height: int) -> Job:
+    """The window of bars a..b of staff `k` of system `si`, to be read."""
+    st, spans = system["staves"][k], bar_spans(system)
+    return Job(si, k, a, b, window_image(img, st, spans, a, b, height), window_left(st, spans, a), st["space"],
+               system["staves"][0]["space"])
 
 
 def plan_windows(img: np.ndarray, system: dict, si: int, read_width: int = READ_WIDTH,
@@ -96,7 +112,7 @@ def plan_windows(img: np.ndarray, system: dict, si: int, read_width: int = READ_
             b = a
             while b + 1 < len(spans) and (spans[b + 1][1] - (st["x0"] if a == 0 else spans[a][0]) + 2 * st["space"]) * scale <= read_width:
                 b += 1
-            jobs.append(Job(si, k, a, b, window_image(img, st, spans, a, b, height)))
+            jobs.append(window_job(img, system, si, k, a, b, height))
             a = b + 1
     return jobs
 
@@ -106,9 +122,10 @@ def closing_bar_ids(vocab: Vocab) -> list[int]:
 
 
 def read(model: Lector, vocab: Vocab, jobs: list[Job], device: torch.device, batch_px: int = 192 * 24000,
-         constrain: bool = False) -> None:
+         constrain: bool = False, placed: bool = False) -> None:
     """Greedy-read each job's window. `constrain` holds every reading to the
-    window's bar count (exactly b - a + 1 closing barlines)."""
+    window's bar count (exactly b - a + 1 closing barlines); `placed` gives
+    each token its place on the page (`decode.Placed`)."""
     bar_ids = torch.tensor(closing_bar_ids(vocab), device=device)
     order = sorted(range(len(jobs)), key=lambda i: jobs[i].image.shape[1])
     k = 0
@@ -126,6 +143,66 @@ def read(model: Lector, vocab: Vocab, jobs: list[Job], device: torch.device, bat
         for i, row in zip(batch, out.tolist()):
             jobs[i].tokens = vocab.decode(row)
         k += len(batch)
+    if placed:
+        place(model, vocab, [jobs[i] for i in order], device)
+
+
+PLACE_HEADS = 6       # attention heads whose looks are taken together
+PLACE_AGREE = 3       # as many of them must look at one spot, or the place is not known
+PLACE_NEAR = 1.0      # staff spaces two heads looking at one spot may be apart
+PLACE_BATCH = 8
+
+
+def agreed(xs: np.ndarray, near: float) -> float | None:
+    """The spot most of `xs` lie at (within `near` of one of them), the closest
+    together where two are looked at as often; None where too few agree."""
+    groups = [xs[np.abs(xs - x) <= near] for x in xs]
+    g = max(groups, key=lambda g: (len(g), -float(np.ptp(g))))
+    return float(np.median(g)) if len(g) >= PLACE_AGREE else None
+
+
+def place(model: Lector, vocab: Vocab, jobs: list[Job], device: torch.device) -> None:
+    """Give each token of the jobs' readings its place: where Lector looked as
+    it wrote it. Its decoder's later layers look at the note being written,
+    closely enough that notes of a piano's two staves sounding together are
+    found a quarter of a space apart (median; Mozart, engraved). Which heads do
+    is found from the readings: those that go forward along the page from note
+    to note, and of them the ones that look at one spot. A note a few of them
+    miss (a held one, by its neighbours) stands where most of them look
+    (`agreed`)."""
+    looks: list[tuple[Job, np.ndarray]] = []
+    fwd = steps = mass = None
+    for k in range(0, len(jobs), PLACE_BATCH):
+        batch = [j for j in jobs[k:k + PLACE_BATCH] if j.tokens]
+        if not batch:
+            continue
+        rows = [[vocab.bos, *(vocab.index.get(t, vocab.unk) for t in j.tokens or []), vocab.eos] for j in batch]
+        width = max(len(r) for r in rows)
+        toks = torch.tensor([r + [vocab.pad] * (width - len(r)) for r in rows], device=device)
+        b = collate([{"image": j.image, "tokens": [vocab.bos], "ctc": [], "window": None} for j in batch], vocab.pad)
+        with torch.autocast("cuda", dtype=torch.float16, enabled=device.type == "cuda"):
+            at, share = (t.float().cpu().numpy() for t in model.places(b["images"].to(device), b["widths"].to(device), toks))
+        if fwd is None:
+            fwd, steps, mass = np.zeros(at.shape[1]), 0, np.zeros(at.shape[1])
+        for j, x, m in zip(batch, at, share):
+            tokens = j.tokens or []
+            looks.append((j, x[:, :len(tokens)]))
+            i0, chord = None, False                    # the note or rest before, in the same voice
+            for i, t in enumerate(tokens):
+                if t == "lay":
+                    i0 = None
+                elif t == "r" or t.startswith("n.") and not chord:
+                    if i0 is not None:
+                        fwd, steps, mass = fwd + (x[:, i] > x[:, i0]), steps + 1, mass + m[:, i]
+                    i0 = i
+                chord = t == "ch" or chord and not t.startswith("d.")
+    if not looks or not steps:
+        return
+    best = sorted(range(len(fwd)), key=lambda h: (fwd[h] >= 0.98 * max(fwd), mass[h]), reverse=True)[:PLACE_HEADS]
+    for j, x in looks:
+        cols = [agreed(x[best, i], PLACE_NEAR * SPACE / COLUMN) for i in range(x.shape[1])]
+        j.tokens = [t if c is None else Placed(t, round((j.x0 + (c * COLUMN + COLUMN / 2) * j.space / SPACE) / j.unit, 2))
+                    for t, c in zip(j.tokens or [], cols)]
 
 
 def n_bars(tokens: list[str]) -> int:
@@ -172,7 +249,7 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
     jobs: list[Job] = []
     for si, (s, img) in enumerate(zip(systems, images)):
         jobs += plan_windows(img, s, si, read_width, height=model.cfg.height)
-    read(model, vocab, jobs, device)
+    read(model, vocab, jobs, device, placed=hands > 0)
     # a system whose staves ALL read the same number of barlines, other than the
     # layout's: the layout found a barline that is not there (or missed one) --
     # trust the reading, and number the following bars by it
@@ -210,14 +287,11 @@ def transcribe(layout_dir: Path, model: Lector, vocab: Vocab, device: torch.devi
         if redo_it:
             log.append(f"system {systems[j.sys]['n']} staff {j.staff + 1} bars {j.a + 1}-{j.b + 1}: "
                        f"{n_bars(j.tokens or [])} barlines read for {j.b - j.a + 1}; reading bar by bar")
-            s = systems[j.sys]
-            spans = bar_spans(s)
-            for a in range(j.a, j.b + 1):
-                redo.append(Job(j.sys, j.staff, a, a, window_image(images[j.sys], s["staves"][j.staff], spans, a, a,
-                                                                   model.cfg.height)))
+            redo += [window_job(images[j.sys], systems[j.sys], j.sys, j.staff, a, a, model.cfg.height)
+                     for a in range(j.a, j.b + 1)]
             j.tokens = None
     if redo:
-        read(model, vocab, redo, device, constrain=True)     # one bar each: exactly one barline
+        read(model, vocab, redo, device, constrain=True, placed=hands > 0)     # one bar each: exactly one barline
     jobs = [j for j in jobs if j.tokens is not None] + redo
     blocks = []
     first = systems[0]["first_bar"] if systems else 1
@@ -249,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--first-bar", type=int, default=1)
     ap.add_argument("--voices", nargs="*")
     ap.add_argument("--title", default="untitled")
-    ap.add_argument("--ckpt", type=Path, help="default lector-v5 (voices, figured bass and piano)")
+    ap.add_argument("--ckpt", type=Path, help="default the newest reader here (`paths.READERS`)")
     ap.add_argument("--skip-layout", action="store_true", help="reuse OUT/layout.json")
     ap.add_argument("--clean", action="store_true",
                     help="a scan: flatten, binarize, deskew and dewarp the pages before layout (gradusomr.scan)")

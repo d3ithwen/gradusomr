@@ -38,7 +38,7 @@ include = ["gradusomr*", "text2music*"]
 
 [tool.setuptools.package-data]
 "text2music.theory" = ["tonnetz/*.json", "functions/*.json"]
-"gradusomr.corpus" = ["manifests/*.json", "manifests/*/*.json"]
+"gradusomr.corpus" = ["manifests/*.json", "manifests/*/*.json", "texts/*.txt"]
 "gradusomr.gui" = ["*.html"]
 
 [tool.pytest.ini_options]

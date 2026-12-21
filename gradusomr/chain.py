@@ -21,6 +21,15 @@ Then figures inside a held note (2026-11-26, v5): the figured SEILS
 evaluation with figures drawn inside held notes too, for v3 as the
 baseline; v5 shards with them; lector-v5 from v4's weights (vocabulary grown
 by `fb._`) on everything, 15000 steps; SEILS plain, figured, and Mozart.
+Then songs (2026-12-21, v6; docs/lector-v6.md): lector-v5 on today's engraving
+and on songs as the baselines (the held-out ones, and ten systems of real Tosti
+prints read by hand, which stay out of the repo: scans/eval-songs); four shards -- v6 (corpus + fresh
+synth scores with ties and slurs everywhere, words laid whole, a third of them
+in the song languages), p2 (fresh piano scores), s1 (generated songs), lieder
+(the OpenScore Lieder corpus, its own words) -- and lector-v6 from v5's weights,
+its vocabulary grown by the letters and time signs they print. v1 and v2 are
+left out: their words hang on wrong notes, and the index would not fit in memory
+beside the workers.
 A step already done (its shards built, its final EVAL in metrics.jsonl, its
 summary written) is skipped, so the chain can be started again after an
 interruption.
@@ -42,6 +51,7 @@ from pathlib import Path
 
 from gradusomr.paths import data_dir, runs_dir, shards_dir
 
+REPO = Path(__file__).resolve().parents[1]
 PLAN = [
     ("train", "lector-v1", ["--shards", "v1", "--workers", "5"], 40000),
     ("eval", "lector-v1", [], 0),
@@ -79,8 +89,47 @@ PLAN = [
     ("eval", "lector-v5", [], 0),
     ("eval", "lector-v5+figures-inner", ["--figures", "1"], 0),
     ("eval", "lector-v5+mozart", ["--source", "mozart_test", "--piano", "--variants", "2"], 0),
+    # songs (v6, 2026-12-21): v5 on today's engraving, and on songs, as the baselines
+    ("eval", "lector-v5+rerender", [], 0),
+    ("eval", "lector-v5+rerender-figures", ["--figures", "1"], 0),
+    ("eval", "lector-v5+rerender-mozart", ["--source", "mozart_test", "--piano", "--variants", "2"], 0),
+    ("eval", "lector-v5+lieder", ["--source", "lieder_test", "--song", "--variants", "2"], 0),
+    ("eval", "lector-v5+prints", ["--prints", str(REPO / "scans" / "eval-songs")], 0),
+    ("build", "lieder", ["--sources", "lieder", "--variants", "4", "--max-pages", "3", "--workers", "12"], 0),
+    ("build", "s1", ["--sources", "song", "--synth-count", "6000", "--max-pages", "3", "--workers", "12"], 0),
+    ("build", "p2", ["--sources", "piano", "--synth-count", "5000", "--synth-offset", "10000",
+                     "--max-pages", "4", "--workers", "12"], 0),
+    ("build", "v6", ["--sources", "jrp", "crim", "palestrina", "synth", "--synth-count", "5000",
+                     "--synth-offset", "40000", "--variant-offset", "5", "--figures", "0.7", "--workers", "12"], 0),
+    ("train", "lector-v6", ["--shards", "v3", "v5", "v6", "p1", "p2", "mozart", "s1", "lieder", "--workers", "5",
+                            "--lr", "2e-4", "--warmup", "1000", "--budget", str(224 * 28000),
+                            "--mix", "piano=0.18", "mozart=0.07", "song=0.12", "lieder=0.28",
+                            "--init", "{runs}/lector-v5/best.pt", "--vocab", "{runs}/lector-v5/vocab.json"], 30000),
+    ("eval", "lector-v6", [], 0),
+    ("eval", "lector-v6+figures", ["--figures", "1"], 0),
+    ("eval", "lector-v6+mozart", ["--source", "mozart_test", "--piano", "--variants", "2"], 0),
+    ("eval", "lector-v6+lieder", ["--source", "lieder_test", "--song", "--variants", "2"], 0),
+    ("eval", "lector-v6+prints", ["--prints", str(REPO / "scans" / "eval-songs")], 0),
+    # (v5 and v6 once more on the corrected labels, decoder and staff finder)
+    ("eval", "lector-v5+fixed-mozart", ["--source", "mozart_test", "--piano", "--variants", "2"], 0),
+    ("eval", "lector-v5+fixed-lieder", ["--source", "lieder_test", "--song", "--variants", "2"], 0),
+    ("eval", "lector-v6+fixed-mozart", ["--source", "mozart_test", "--piano", "--variants", "2"], 0),
+    ("eval", "lector-v6+fixed-lieder", ["--source", "lieder_test", "--song", "--variants", "2"], 0),
+    # v6 had learned triplets from labels that marked every one, printed or not (three
+    # in four in a real score are not); trained on with labels that say what is printed.
+    # The songs' shard was relabelled in place, the movements engraved anew (m2: the
+    # old ones also lack the barline between the piano's staves)
+    ("build", "m2", ["--sources", "mozart", "--variants", "8", "--variant-offset", "8", "--workers", "5"], 0),
+    ("train", "lector-v6.1", ["--shards", "v3", "v5", "v6", "p1", "p2", "m2", "s1", "lieder", "--workers", "5",
+                              "--lr", "1e-4", "--warmup", "300", "--budget", str(224 * 28000),
+                              "--mix", "piano=0.15", "mozart=0.1", "song=0.1", "lieder=0.33",
+                              "--init", "{runs}/lector-v6/best.pt", "--vocab", "{runs}/lector-v6/vocab.json"], 8000),
+    ("eval", "lector-v6.1+mozart", ["--source", "mozart_test", "--piano", "--variants", "2"], 0),
+    ("eval", "lector-v6.1+lieder", ["--source", "lieder_test", "--song", "--variants", "2"], 0),
+    ("eval", "lector-v6.1+prints", ["--prints", str(REPO / "scans" / "eval-songs")], 0),
+    ("eval", "lector-v6.1", [], 0),
+    ("eval", "lector-v6.1+figures", ["--figures", "1"], 0),
 ]
-REPO = Path(__file__).resolve().parents[1]
 
 
 def log(msg: str) -> None:
@@ -94,6 +143,17 @@ def keep_awake() -> None:
     if os.name == "nt":
         es_continuous, es_system_required = 0x80000000, 0x00000001
         ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required)  # type: ignore[attr-defined]
+
+
+def ignore_clicks() -> None:
+    """A click into the console selects text and holds the program at its next
+    line until Escape is pressed (v6.1 stood still for 100 minutes): off."""
+    if os.name == "nt":
+        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        k32.GetStdHandle.restype = ctypes.c_void_p
+        console, mode = ctypes.c_void_p(k32.GetStdHandle(-10)), ctypes.c_ulong()    # STD_INPUT_HANDLE
+        if k32.GetConsoleMode(console, ctypes.byref(mode)):
+            k32.SetConsoleMode(console, mode.value & ~0x0040 | 0x0080)              # quick edit off, extended flags
 
 
 def alive(pid: int) -> bool:
@@ -204,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{mark}  {kind:5} {run:22} {' '.join(extra)}{f'  ({steps} steps)' if steps else ''}")
         return 0
     keep_awake()
+    ignore_clicks()
     log(f"chain start; waiting for {a.wait}")
     while any(alive(p) for p in a.wait):
         time.sleep(30)

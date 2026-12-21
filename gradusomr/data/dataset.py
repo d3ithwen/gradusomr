@@ -18,8 +18,10 @@ barlines, so training jitters every edge (and the scale) by about what that
 detection gets wrong. Windows of 1-4 bars and whole staves are mixed, so the
 reader works bar by bar and line by line.
 
-`build_index` turns rendered shards into one compact pickle (token cells
-pre-encoded) that every DataLoader worker loads for itself.
+`build_index` turns rendered shards into flat arrays on disk (token cells
+pre-encoded) that `Systems` maps into memory: the DataLoader's workers share
+them. Up to v5 each worker unpickled its own copy, 4 GB of small arrays by v6,
+six times over.
 """
 from __future__ import annotations
 
@@ -27,9 +29,11 @@ import bisect
 import itertools
 import json
 import math
-import pickle
 import random
+import shutil
+from array import array
 from collections import Counter
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -87,19 +91,19 @@ def group_of(piece: str) -> str:
     return piece.split("/", 1)[0]
 
 
-def mix_weights(systems: list[SystemRec], mix: dict[str, float]) -> list[float] | None:
-    """Per-system sampling weights that give each group named in `mix` its
+def mix_weights(pieces: list[str], mix: dict[str, float]) -> list[float] | None:
+    """Per-system sampling weights (`pieces`: each system's piece) that give each group named in `mix` its
     share of the windows; the groups not named share what is left, in
     proportion to their systems. None: no mix, every system alike."""
     if not mix:
         return None
-    size: Counter[str] = Counter(group_of(r.piece) for r in systems)
+    size: Counter[str] = Counter(group_of(p) for p in pieces)
     named = {g: w for g, w in mix.items() if size.get(g)}
     rest = [g for g in size if g not in named]
     left = max(0.0, 1.0 - sum(named.values()))
     n_rest = sum(size[g] for g in rest)
     share = {**named, **{g: left * size[g] / n_rest for g in rest}} if n_rest else named
-    return [share.get(group_of(r.piece), 0.0) / size[group_of(r.piece)] for r in systems]
+    return [share.get(group_of(p), 0.0) / size[group_of(p)] for p in pieces]
 
 
 class _Pick:
@@ -129,26 +133,26 @@ class SystemRec:
     piece: str
 
 
-def read_records(shard_dirs: list[Path], split: str) -> tuple[list[Path], list[dict[str, Any]]]:
-    bins: list[Path] = []
-    recs: list[dict[str, Any]] = []
-    for d in shard_dirs:
-        for jl in sorted(d.glob("w*.jsonl")):
-            bins.append(jl.with_suffix(".bin"))
-            k = len(bins) - 1
-            with open(jl, encoding="utf-8") as f:
-                for line in f:
-                    try:
-                        r = json.loads(line)
-                    except json.JSONDecodeError:          # a shard still being written
-                        continue
-                    if r["split"] == split:
-                        r["_shard"] = k
-                        recs.append(r)
-    return bins, recs
+def shard_files(shard_dirs: list[Path]) -> list[Path]:
+    return [jl for d in shard_dirs for jl in sorted(d.glob("w*.jsonl"))]
 
 
-def count_tokens(recs: list[dict[str, Any]]) -> Counter[str]:
+def read_records(shard_dirs: list[Path], split: str) -> Iterator[dict[str, Any]]:
+    """The systems of a split one by one (all of v6's at once would be several
+    GB of text), `_shard` the number of its file in `shard_files`."""
+    for k, jl in enumerate(shard_files(shard_dirs)):
+        with open(jl, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except json.JSONDecodeError:              # a shard still being written
+                    continue
+                if r["split"] == split:
+                    r["_shard"] = k
+                    yield r
+
+
+def count_tokens(recs: Iterable[dict[str, Any]]) -> Counter[str]:
     c: Counter[str] = Counter()
     for r in recs:
         for row in r["tokens"]:
@@ -159,23 +163,87 @@ def count_tokens(recs: list[dict[str, Any]]) -> Counter[str]:
 
 
 def build_index(shard_dirs: list[Path], split: str, vocab: Vocab, out: Path) -> int:
-    bins, recs = read_records(shard_dirs, split)
-    systems = []
-    for r in recs:
-        cells = [[None if c is None else np.asarray(vocab.encode(c), dtype=np.int16) for c in row]
-                 for row in r["tokens"]]
-        st = np.asarray([[s["top"], s["bottom"], s["x0"], s["x1"]] for s in r["staves"]], dtype=np.float32)
-        systems.append(SystemRec(r["_shard"], r["offset"], r["length"], tuple(r["shape"]), float(r["space"]),
-                                 st, np.asarray(r["bars"], dtype=np.float32), cells, r["piece"]))
-    with open(out, "wb") as f:
-        pickle.dump({"bins": [str(b) for b in bins], "systems": systems, "vocab": vocab.tokens}, f,
-                    protocol=pickle.HIGHEST_PROTOCOL)
-    return len(systems)
+    """The index of a split as a folder `out` of flat arrays (see `Systems`),
+    written beside it first, so one half written is never read."""
+    # per system: shard, offset, length, height, width, staves, bars, first staff, first bar, first cell, piece
+    head, space, staves, bars = array("q"), array("d"), array("f"), array("f")
+    size, tokens = array("h"), array("h")                 # tokens a cell, -1 for a masked one; all cells' tokens
+    names: dict[str, int] = {}
+    n = 0
+    for r in read_records(shard_dirs, split):
+        nst, nb = len(r["staves"]), len(r["bars"])
+        if len(r["tokens"]) != nst or any(len(row) != nb for row in r["tokens"]):
+            raise ValueError(f"{r['piece']}: its labels do not fit its {nst} staves and {nb} bars")
+        head.extend((r["_shard"], r["offset"], r["length"], *r["shape"], nst, nb, len(staves) // 4, len(bars) // 2,
+                     len(size), names.setdefault(r["piece"], len(names))))
+        space.append(r["space"])
+        for s in r["staves"]:
+            staves.extend((s["top"], s["bottom"], s["x0"], s["x1"]))
+        for b in r["bars"]:
+            bars.extend(b)
+        for row in r["tokens"]:
+            for c in row:
+                size.append(-1 if c is None else len(c))
+                tokens.extend(vocab.encode(c) if c else ())
+        n += 1
+    tmp = out.with_name(out.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    lens = np.maximum(np.frombuffer(size, np.int16), 0) if size else np.zeros(0, np.int16)
+    arrays = {"head": np.array(head, np.int64).reshape(-1, HEAD), "space": np.array(space, np.float64),
+              "staves": np.array(staves, np.float32).reshape(-1, 4), "bars": np.array(bars, np.float32).reshape(-1, 2),
+              "size": np.array(size, np.int16), "tokens": np.array(tokens, np.int16),
+              "start": np.concatenate([[0], np.cumsum(lens, dtype=np.int64)])}
+    for k, v in arrays.items():
+        np.save(tmp / f"{k}.npy", v)
+    meta = {"bins": [str(jl.with_suffix(".bin")) for jl in shard_files(shard_dirs)], "vocab": vocab.tokens,
+            "pieces": list(names)}
+    (tmp / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    tmp.rename(out)
+    return n
+
+
+HEAD = 11
+
+
+class Systems:
+    """The systems of an index (`build_index`), each made when asked for. The
+    arrays are mapped, not read: every process of a run shares them, and a
+    worker is handed the folder, not its contents."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        meta = json.loads((path / "meta.json").read_text(encoding="utf-8"))
+        self.bins: list[str] = meta["bins"]
+        self.vocab: list[str] = meta["vocab"]
+        self.names: list[str] = meta["pieces"]
+        self.head, self.space, self.staves, self.bars, self.size, self.tokens, self.start = (
+            np.load(path / f"{k}.npy", mmap_mode="r" if (path / f"{k}.npy").stat().st_size > 4096 else None)
+            for k in ("head", "space", "staves", "bars", "size", "tokens", "start"))
+
+    def __reduce__(self) -> tuple[type, tuple[Path]]:
+        return Systems, (self.path,)
+
+    def __len__(self) -> int:
+        return len(self.head)
+
+    @property
+    def pieces(self) -> list[str]:
+        """Each system's piece."""
+        return [self.names[k] for k in self.head[:, 10].tolist()]
+
+    def __getitem__(self, i: int) -> SystemRec:
+        shard, offset, length, h, w, nst, nb, s0, b0, c0, piece = self.head[i].tolist()
+        size = self.size[c0:c0 + nst * nb].tolist()
+        start = self.start[c0:c0 + nst * nb].tolist()
+        cells = [None if n < 0 else self.tokens[a:a + n] for a, n in zip(start, size)]
+        return SystemRec(shard, offset, length, (h, w), float(self.space[i]), np.array(self.staves[s0:s0 + nst]),
+                         np.array(self.bars[b0:b0 + nb]), [cells[k * nb:(k + 1) * nb] for k in range(nst)],
+                         self.names[piece])
 
 
 def make_vocab(shard_dirs: list[Path]) -> Vocab:
-    _, recs = read_records(shard_dirs, "train")
-    return build_vocab(count_tokens(recs))
+    return build_vocab(count_tokens(read_records(shard_dirs, "train")))
 
 
 # --- windows ---------------------------------------------------------------------------
@@ -224,7 +292,7 @@ class WindowSampler(Sampler[list[Window]]):
     """Random windows, batched by width so a batch carries little padding:
     each batch holds at most `budget` pixels (HEIGHT x widest x count)."""
 
-    def __init__(self, systems: list[SystemRec], budget: int, epoch_windows: int, seed: int = 0,
+    def __init__(self, systems: Systems, budget: int, epoch_windows: int, seed: int = 0,
                  max_batch: int = 64, endless: bool = False, epoch: int = 0, weights: list[float] | None = None):
         self.systems, self.budget, self.n, self.seed, self.max_batch = systems, budget, epoch_windows, seed, max_batch
         self.endless, self.epoch = endless, epoch
@@ -271,7 +339,7 @@ class WindowSampler(Sampler[list[Window]]):
         return max(1, self.n // 12)
 
 
-def fixed_windows(systems: list[SystemRec], count: int, seed: int = 1,
+def fixed_windows(systems: Systems, count: int, seed: int = 1,
                   weights: list[float] | None = None) -> list[Window]:
     rng = random.Random(seed)
     pick = _Pick(len(systems), weights)
@@ -321,8 +389,69 @@ def cut(img: np.ndarray, x0: float, y0: float, x1: float, y1: float, out_w: int,
     return out
 
 
+WEAR = 0.2          # the share of windows printed from a worn plate
+COARSE = 0.12       # the share scanned in black and white at a low resolution (half of the worn ones too)
+
+
+def _field(shape: tuple[int, int], cell: float, g: np.random.Generator) -> np.ndarray:
+    """Smooth noise (mean 0, sd about 1), its grain `cell` px."""
+    h, w = shape
+    lo = g.normal(0, 1, (max(2, int(h / cell) + 1), max(2, int(w / cell) + 1))).astype(np.float32)
+    return cv2.resize(lo, (w, h), interpolation=cv2.INTER_CUBIC)
+
+
+def wear(im: np.ndarray, rng: random.Random) -> np.ndarray:
+    """An old engraved plate and its scan (Ricordi's, v6): ink spread and thinned
+    from place to place, so that stems, slurs and staff lines break and heads, dots
+    and beams swell into what stands beside them; pinholes, specks of ink."""
+    g = np.random.default_rng(rng.randrange(2**31))
+    ink = 1.0 - im.astype(np.float32) / 255.0
+    fat = cv2.dilate(ink, cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3)))
+    spread = _field(ink.shape, rng.uniform(20, 70), g) * rng.uniform(0.2, 0.5) + rng.uniform(-0.1, 0.55)
+    x = ink + (fat - ink) * np.clip(spread, 0, 0.9)
+    x = cv2.GaussianBlur(x, (0, 0), rng.uniform(0.4, 0.8))
+    if rng.random() < 0.7:                                # worn places, a few px wide: thin strokes go first
+        hole = _field(ink.shape, rng.uniform(3, 7), g)
+        x -= np.clip(hole - rng.uniform(1.3, 2.0), 0, 1) * rng.uniform(0.5, 1.2)
+    lo, hi = rng.uniform(0.15, 0.3), rng.uniform(0.55, 0.8)
+    x = np.clip((x - lo) / (hi - lo), 0, 1)               # the press and the scanner: hard edges again
+    n = rng.randrange(0, 6 + ink.shape[1] // 40) if rng.random() < 0.5 else 0
+    for _ in range(n):
+        cv2.circle(x, (rng.randrange(ink.shape[1]), rng.randrange(ink.shape[0])), rng.choice([0, 0, 1]),
+                   rng.uniform(0.4, 1.0), -1)
+    return ((1.0 - x) * 255).astype(np.uint8)
+
+
+def coarse(im: np.ndarray, rng: random.Random) -> np.ndarray:
+    """A black-and-white scan at 100-200 dpi, as many old editions are online
+    (Tosti's Malìa): the page sampled at 6-10 px a staff space and cut to one bit,
+    so that staff lines and stems come and go, dots shrink or melt, letters clot;
+    then enlarged again, as the reader's window is."""
+    h, w = im.shape
+    f = rng.uniform(0.5, 0.85)
+    small = cv2.resize(im, (max(8, int(w * f)), max(8, int(h * f * rng.uniform(0.97, 1.03)))), interpolation=cv2.INTER_AREA)
+    lo = _field(small.shape, 40, np.random.default_rng(rng.randrange(2**31))) * rng.uniform(0, 14)
+    grey = small.astype(np.float32) + lo
+    long = np.ones((1, 12), np.uint8)                     # strokes along the staff: broken in places, never gone
+
+    def lines(t: float) -> int:
+        return int(cv2.morphologyEx((grey < t).astype(np.uint8), cv2.MORPH_OPEN, long).sum())
+
+    t, all_lines = rng.uniform(125, 205), lines(225)
+    while t < 225 and lines(t) < 0.55 * all_lines:
+        t += 10
+    bits = np.where(grey < t, 0, 255).astype(np.uint8)
+    out = cv2.resize(bits, (w, h), interpolation=rng.choice([cv2.INTER_NEAREST, cv2.INTER_LINEAR, cv2.INTER_CUBIC]))
+    return np.where(out < 128, 0, 255).astype(np.uint8) if rng.random() < 0.5 else out
+
+
 def augment(im: np.ndarray, rng: random.Random) -> np.ndarray:
-    """Print and scan: ink weight, blur, paper, noise, thresholding, JPEG."""
+    """Print and scan: a worn plate, ink weight, blur, paper, noise, thresholding, JPEG."""
+    worn = rng.random() < WEAR
+    if worn:
+        im = wear(im, rng)
+    if rng.random() < (0.5 if worn else COARSE):
+        im = coarse(im, rng)
     x = im.astype(np.float32)
     if rng.random() < 0.25:
         k = np.ones((2, 2), np.uint8)
@@ -351,12 +480,9 @@ def augment(im: np.ndarray, rng: random.Random) -> np.ndarray:
 
 class WindowDataset(Dataset[dict[str, Any]]):
     def __init__(self, index_path: Path, train: bool):
-        self.index_path = index_path
-        with open(index_path, "rb") as f:
-            data = pickle.load(f)
-        self.bins: list[str] = data["bins"]
-        self.systems: list[SystemRec] = data["systems"]
-        self.vocab = Vocab(data["vocab"])
+        self.systems = Systems(index_path)
+        self.bins = self.systems.bins
+        self.vocab = Vocab(self.systems.vocab)
         self.train = train
         self._files: dict[int, Any] = {}
 

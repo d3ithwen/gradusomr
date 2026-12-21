@@ -137,6 +137,37 @@ class Lector(nn.Module):
         return logits, self.ctc_logits(colf), col_mask
 
     @torch.no_grad()
+    def places(self, images: Tensor, widths: Tensor, tokens: Tensor) -> tuple[Tensor, Tensor]:
+        """Where on the page the decoder looks as it writes each of `tokens`
+        (B, T; the first a bos): per attention head (all layers' in a row) the
+        column it looks at most, and the share of its look that falls there and
+        two columns either side -> two (B, heads, T - 1)."""
+        mem, mask, colf, _ = self.encode(images, widths)
+        B, T, d, H, C = *tokens[:, :-1].shape, self.cfg.d_model, self.cfg.heads, colf.shape[1]
+        cols = torch.arange(C, device=mem.device, dtype=torch.float32)
+        x = self.tok(tokens[:, :-1]) * math.sqrt(d) + sinusoid(T, d, mem.device)[None]
+
+        def proj(mha: nn.MultiheadAttention, x: Tensor, k: int) -> Tensor:
+            y = F.linear(x, mha.in_proj_weight[k * d:(k + 1) * d], mha.in_proj_bias[k * d:(k + 1) * d])
+            return y.view(B, y.shape[1], H, d // H).transpose(1, 2)
+
+        at, share = [], []
+        for L in self.dec.layers:
+            h = L.norm1(x)
+            a = F.scaled_dot_product_attention(*(proj(L.self_attn, h, k) for k in range(3)), is_causal=True)
+            x = x + L.self_attn.out_proj(a.transpose(1, 2).reshape(B, T, d))
+            q, k, v = proj(L.multihead_attn, L.norm2(x), 0), *(proj(L.multihead_attn, mem, k) for k in (1, 2))
+            w = (q @ k.transpose(-1, -2) / math.sqrt(d // H)).float()
+            w = w.masked_fill(mask[:, None, None, :], float("-inf")).softmax(-1)
+            x = x + L.multihead_attn.out_proj((w.to(v.dtype) @ v).transpose(1, 2).reshape(B, T, d))
+            x = x + L.linear2(L.activation(L.linear1(L.norm3(x))))
+            c = w.view(B, H, T, -1, C).sum(3)                                 # over the rows of the page
+            near = c * ((cols - c.argmax(-1, keepdim=True)).abs() <= 2)
+            share.append(near.sum(-1))
+            at.append((near * cols).sum(-1) / share[-1])
+        return torch.cat(at, 1), torch.cat(share, 1)
+
+    @torch.no_grad()
     def greedy_slow(self, images: Tensor, widths: Tensor, bos: int, eos: int, max_len: int = 480) -> Tensor:
         """Reference greedy decoding: re-runs the whole prefix every step."""
         mem, mask, _, _ = self.encode(images, widths)

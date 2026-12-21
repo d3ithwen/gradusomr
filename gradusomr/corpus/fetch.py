@@ -16,8 +16,11 @@ Gradus holds, and stores the raw files under `<data>/corpus/<id>/`:
              the piano corpus. Five
              movements are held out as `mozart_test` (MOZART_TEST), the piano
              reader's end-to-end test
+- lieder     the OpenScore Lieder Corpus (CC0), 1462 songs with piano as MusicXML,
+             GitHub at the pinned ref, each file held to its git blob hash; the
+             songs of `held_out` go to `lieder_test`, the song reader's test
 
-    python -m gradusomr.corpus.fetch [jrp crim seils palestrina mozart]
+    python -m gradusomr.corpus.fetch [jrp crim seils palestrina mozart lieder]
 
 Idempotent: a file already present (and matching its pin) is not fetched again.
 """
@@ -31,8 +34,10 @@ import json
 import shutil
 import sys
 import time
+import urllib.parse
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from gradusomr.paths import corpus_dir, gradus_server
@@ -155,8 +160,36 @@ def fetch_mozart(out: Path) -> int:
     return n
 
 
+def git_blob(data: bytes) -> str:
+    """The hash git names a file's content by."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def fetch_lieder(out: Path) -> int:
+    """The songs one by one (their repository holds 700 MB of other formats),
+    as <id>.mxl; the held-out ones in a sibling folder, `lieder_test`."""
+    m = _manifest("lieder")
+    src, held = m["source"], set(m["held_out"])
+    test = out.parent / "lieder_test"
+    test.mkdir(parents=True, exist_ok=True)
+    files = json.loads((MANIFESTS / "lieder" / "files.json").read_text(encoding="utf-8"))
+
+    def one(f: dict) -> None:
+        dest = (test if f["id"] in held else out) / f"{f['id']}.mxl"
+        if dest.exists() and git_blob(dest.read_bytes()) == f["blob"]:
+            return
+        data = _get(f"https://raw.githubusercontent.com/{src['repo']}/{src['ref']}/{urllib.parse.quote(f['path'])}")
+        if git_blob(data) != f["blob"]:
+            raise SystemExit(f"{f['path']}: not the pinned file")
+        dest.write_bytes(data)
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(one, files))
+    return len(files)
+
+
 FETCHERS = {"jrp": fetch_jrp, "crim": fetch_crim, "seils": fetch_seils, "palestrina": fetch_palestrina,
-            "mozart": fetch_mozart}
+            "mozart": fetch_mozart, "lieder": fetch_lieder}
 
 
 def main(argv: list[str] | None = None) -> int:

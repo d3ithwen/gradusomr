@@ -129,11 +129,14 @@ class Vocab:
         return cls(json.loads(path.read_text(encoding="utf-8")))
 
 
-def extend(vocab: Vocab) -> Vocab:
-    """An earlier run's vocabulary with the fixed tokens it lacks appended: every
-    old token keeps its id, so a checkpoint carries over (`train --init`)."""
+def extend(vocab: Vocab, counts: Counter[str] | None = None) -> Vocab:
+    """An earlier run's vocabulary with the tokens it lacks appended -- the fixed
+    ones, and of the rendered data's (`counts`) the time signs and lyric
+    characters `build_vocab` would take: every old token keeps its id, so a
+    checkpoint carries over (`train --init`)."""
     have = set(vocab.tokens)
-    return Vocab(vocab.tokens + [t for t in fixed_tokens() if t not in have])
+    wanted = build_vocab(counts).tokens if counts else fixed_tokens()
+    return Vocab(vocab.tokens + [t for t in wanted if t not in have])
 
 
 def build_vocab(counts: Counter[str], min_time: int = 20, min_char: int = 30) -> Vocab:

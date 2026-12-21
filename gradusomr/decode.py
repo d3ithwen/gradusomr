@@ -27,6 +27,7 @@ to learn it:
 """
 from __future__ import annotations
 
+import itertools
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -52,6 +53,32 @@ DEFAULT_VOICES = {1: ["Cantus"], 2: ["Cantus", "Tenor"], 3: ["Cantus", "Tenor", 
 
 
 # --- tokens -> events ------------------------------------------------------------
+class Placed(str):
+    """A token with its place: the page's x, in staff spaces, where Lector
+    looked as it wrote it (`infer.place`). Otherwise the string it is."""
+    x: float
+
+    def __new__(cls, token: str, x: float) -> Placed:
+        t = super().__new__(cls, token)
+        t.x = x
+        return t
+
+    def __getnewargs__(self) -> tuple[str, float]:          # type: ignore[override]
+        return str(self), self.x
+
+
+def places(staves: list[list[str]]) -> list[list[float | None]]:
+    """The tokens' places, to be saved beside them (JSON keeps a token's text only)."""
+    return [[getattr(t, "x", None) for t in staff] for staff in staves]
+
+
+def with_places(staves: list[list[str]], at: list[list[float | None]] | None) -> list[list[str]]:
+    """Tokens as saved, given their places again (where they are still the ones placed)."""
+    if at is None or [len(s) for s in staves] != [len(s) for s in at]:
+        return staves
+    return [[t if x is None else Placed(t, x) for t, x in zip(s, xs)] for s, xs in zip(staves, at)]
+
+
 @dataclass
 class Head:
     pos: int
@@ -75,6 +102,7 @@ class Event:
     dur_set: bool = False
     figs: list[str] = field(default_factory=list)   # figure columns, text2music: '6/4', '#'
     ottava: int = 0                 # +1 under an 8va line, -1 under 8vb
+    x: float | None = None          # its place on the page, staff spaces (`Placed`)
     length: Fraction | None = None  # a silent stretch of any length (a voice padded where bars are joined)
 
     @property
@@ -177,6 +205,7 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
     cur: list[Event] = []
     done: list[list[Event]] = []                 # the bar's voices read so far (`lay`)
     opens = False                                # the bar being read begins a repeat
+    at: float | None = None                      # where the note being read stands
     pend_acc: str | None = None
     pend_fic: str | None = None
     pend_grace = False
@@ -197,7 +226,7 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
     def flush_note() -> None:
         nonlocal heads, ev
         if heads:
-            e = Event("note", heads=heads, grace=pend_grace)
+            e = Event("note", heads=heads, grace=pend_grace, x=at)
             cur.append(e)
             ev = e
             heads = []
@@ -245,6 +274,8 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
                 pos = int(t[2:])
             except ValueError:
                 continue
+            if not heads:
+                at = getattr(t, "x", None)
             heads.append(Head(pos, pend_acc, pend_fic))
             pend_acc = pend_fic = None
         elif t == "ch":
@@ -268,7 +299,7 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
                 ev.ottava = 1 if t == "o.8va" else -1
         elif t == "sp":
             flush_note()
-            ev = Event("space")
+            ev = Event("space", x=getattr(t, "x", None))
             cur.append(ev)
         elif t == "lay":
             flush_note()
@@ -276,7 +307,7 @@ def parse_tokens(tokens: list[str]) -> list[Bar]:
             cur, ev = [], None
         elif t == "r":
             flush_note()
-            ev = Event("rest")
+            ev = Event("rest", x=getattr(t, "x", None))
             cur.append(ev)
         elif t == "r.bar":
             flush_note()
@@ -567,13 +598,286 @@ def short_rest(events: list[Event], over: Fraction) -> bool:
     return False
 
 
+MANY_WAYS = 40      # ways to make triplets of a bar past which none is looked for
+MANY_STEPS = 20000  # and steps of that search: a long bar of 32nds that fits no way
+
+
+def bare_triplets(events: list[Event], over: Fraction) -> bool:
+    """A bar `over` quarters too long whose triplets are printed without their
+    3, as an accompaniment's are after its first bar or from the start (Tosti,
+    Ideale: twelve eighths in 4/4): three equal values in a row, on a beat of
+    two of them, become a triplet (in place) where that gives the bar its
+    length in exactly one way. Of several ways (nine eighths in 4/4: which beat
+    has three?) the one is taken whose triplets each repeat one note or chord,
+    if it is the only one; else nothing is changed. A value of the three may be
+    marked already (the silence a voice begins with is measured, not read).
+    Where no three equal values do it, a value and its double are tried too,
+    two triplets at least: one alone is as likely a rest or note read too long."""
+    timed = [i for i, e in enumerate(events) if e.kind in TIMED and not e.grace]
+    if over <= 0:
+        return False
+    found: list[tuple[tuple[int, ...], ...]] = []         # per way its triplets, each the events it takes
+
+    def group(k: int, n: int, at: Fraction) -> Fraction | None:
+        """The beat (quarters) that events k..k+n-1 fill as a triplet, or None."""
+        es = [events[i] for i in timed[k:k + n]]
+        if len(es) < n or all(e.tup for e in es) or not any(e.kind == "note" for e in es) \
+                or any(e.dots or e.length is not None or e.dur not in ("2", "4", "8", "16", "32") for e in es):
+            return None
+        vals = [DUR_Q[e.dur] for e in es]
+        unit = min(vals)
+        if sum(vals) != 3 * unit or unit > 1 or at % (2 * unit):
+            return None
+        return 2 * unit
+
+    def walk(k: int, at: Fraction, left: Fraction, taken: tuple[tuple[int, ...], ...], sizes: tuple[int, ...]) -> None:
+        steps[0] += 1
+        if len(found) >= MANY_WAYS or left < 0 or steps[0] > MANY_STEPS:
+            return
+        if left == 0:
+            found.append(taken)
+            return
+        if k >= len(timed):
+            return
+        for n in sizes:
+            beat = group(k, n, at)
+            if beat is not None:
+                was = sum((events[i].quarters for i in timed[k:k + n]), Fraction(0))
+                walk(k + n, at + beat, left - (was - beat), (*taken, tuple(timed[k:k + n])), sizes)
+        walk(k + 1, at + events[timed[k]].quarters, left, taken, sizes)
+
+    steps = [0]
+    walk(0, Fraction(0), over, (), (3,))
+    if not found:
+        steps = [0]
+        walk(0, Fraction(0), over, (), (3, 2))
+        found = [way for way in found if len(way) > 1]
+    if steps[0] > MANY_STEPS:
+        return False
+    if 1 < len(found) < MANY_WAYS:
+        heads = [[h.pos for h in e.heads] for e in events]
+        found = [way for way in found if all(heads[i] == heads[g[0]] for g in way for i in g)]
+    if len(found) != 1:
+        return False
+    for i in itertools.chain(*found[0]):
+        events[i] = replace(events[i], tup=True, dur_set=True)
+    return True
+
+
+def false_triplets(events: list[Event], short: Fraction) -> bool:
+    """A bar `short` quarters too short whose notes were read as triplets
+    though no 3 is printed: the marks come off (in place) where the bar then
+    has its length exactly. Only where they cannot all be right or are many:
+    one triplet and a note missed beside it are short by as much (an eighth),
+    so three marked notes and no more are left as they were read."""
+    marked = [i for i, e in enumerate(events) if e.kind in TIMED and not e.grace and e.tup]
+    if short <= 0 or len(marked) <= 3:
+        return False
+    plain = [replace(events[i], tup=False) for i in marked]
+    if sum((e.quarters for e in plain), Fraction(0)) - sum((events[i].quarters for i in marked), Fraction(0)) != short:
+        return False
+    for i, e in zip(marked, plain):
+        events[i] = replace(e, dur_set=True)
+    return True
+
+
+# --- notes that sound together stand together ------------------------------------------
+# A bar whose notes are too many for it holds triplets the print leaves unmarked, or
+# marks once and then no more (Stenhammar, Sonata Op. 12: eleven eighths in 4/4 against
+# the other hand's eight). Which three they are, the other hand shows: a note stands
+# under the one it sounds with, and left of every later one.
+SAME = 0.5           # staff spaces two notes sounding together may stand apart unpunished
+APART = 0.6          # and one after the other must stand apart at least
+CLASH = 3.0          # the most one pair of notes counts
+UNMARKED = 1.0       # what it costs to take a printed 3 for none
+PAIR = 1.5           # an unmarked triplet of a value and its double: much rarer than three alike
+EARLY = 1.5          # this much better triplets must fit a voice that ends early, to be taken for them
+TWICE = 0.75         # spaces within which the same note again is one note read twice
+UNEVEN = 0.15        # per space a shorter value takes more room than a longer one beside it
+LINED_UP = 0.5       # the most a way may cost, per note, to be believed
+SURE = 0.5           # and this much less than the next best, else said to be unsure
+BEST_WAYS = 30       # ways kept per voice where both hands have triplets to find
+
+Places = list[float | None]
+Way = tuple[float, tuple[bool, ...], tuple[Fraction, ...]]      # its cost; per note: in a triplet? its onset
+
+
+def _timed(events: list[Event]) -> list[Event]:
+    return [e for e in events if e.kind in TIMED and not e.grace]
+
+
+def triplet_ways(events: list[Event], q: Fraction) -> list[Way]:
+    """Every way to give a voice's bar triplets so that it fills `q` quarters
+    (none where they are too many to tell). The marks read are not binding,
+    only cheaper to keep."""
+    notes = _timed(events)
+    plain = [e.quarters if e.length is not None else replace(e, tup=False).quarters for e in notes]
+    whole = [e.length is None and not e.dots and e.dur in ("2", "4", "8", "16", "32") for e in notes]
+    left = [Fraction(0)] * (len(notes) + 1)
+    for i in reversed(range(len(notes))):
+        left[i] = left[i + 1] + plain[i]
+    out: list[Way] = []
+    steps = [0]
+
+    def walk(k: int, at: Fraction, cost: float, tups: tuple[bool, ...], onsets: tuple[Fraction, ...]) -> None:
+        steps[0] += 1
+        if steps[0] > MANY_STEPS or not at + left[k] * Fraction(2, 3) <= q <= at + left[k]:
+            return
+        if k == len(notes):
+            out.append((cost, tups, onsets))
+            return
+        for n in (3, 2):
+            vals = plain[k:k + n]
+            unit = min(vals)
+            if len(vals) == n and all(whole[k:k + n]) and sum(vals) == 3 * unit and unit <= 1 \
+                    and at % (2 * unit) == 0 and any(e.kind == "note" for e in notes[k:k + n]):
+                starts = [at + sum(vals[:i], Fraction(0)) * Fraction(2, 3) for i in range(n)]
+                walk(k + n, at + 2 * unit, cost + (PAIR if n == 2 and not any(e.tup for e in notes[k:k + n]) else 0), tups + (True,) * n, (*onsets, *starts))
+        walk(k + 1, at + plain[k], cost + (UNMARKED if notes[k].tup else 0), (*tups, False), (*onsets, at))
+
+    walk(0, Fraction(0), 0.0, (), ())
+    return out if steps[0] <= MANY_STEPS else []
+
+
+def _clash(a: tuple[Fraction, ...], ax: Places, b: tuple[Fraction, ...], bx: Places) -> float:
+    """How far two voices' notes stand from where their onsets would have them
+    (those whose places are known)."""
+    cost = 0.0
+    for t, x in zip(a, ax):
+        for u, y in zip(b, bx):
+            if x is None or y is None:
+                continue
+            off = abs(x - y) - SAME if t == u else APART - (y - x if t < u else x - y)
+            cost += min(CLASH, max(0.0, off))
+    return cost
+
+
+def _uneven(onsets: tuple[Fraction, ...], xs: Places) -> float:
+    """How much more room a voice's shorter values take than longer ones near them."""
+    steps = [(u - t, y - x) for t, u, x, y in zip(onsets, onsets[1:], xs, xs[1:]) if x is not None and y is not None]
+    return sum(min(1.0, max(0.0, g - h - 0.3)) for i, (d, g) in enumerate(steps)
+               for e, h in steps[max(0, i - 3):i + 4] if d < e)
+
+
+def _in_time(layer: list[Event], xs: Places, onsets: tuple[Fraction, ...]) -> tuple[tuple[Fraction, ...], Places]:
+    """A voice's notes and printed rests: their onsets and places."""
+    seen = [i for i, e in enumerate(_timed(layer)) if e.kind != "space"]
+    return tuple(onsets[i] for i in seen), [xs[i] for i in seen]
+
+
+def lined_up(layers: list[list[Event]], q: Fraction) -> tuple[dict[int, list[Event]], bool] | None:
+    """The voices of one bar of a piano (both staves') that are too long for its
+    `q` quarters, or marked with triplets that do not fill it, given the
+    triplets that bring their notes into line with the voices that fill it
+    (and, where both hands have too many, with each other): {layer: its
+    events}, and whether no other way comes near. A voice that ends early, a
+    run the other hand takes over with no rest printed, is held against them
+    in turn: plain, or all of it triplets. None where every voice fits,
+    nothing is known of the notes' places, no voice is there to compare, or no
+    way agrees with it well enough."""
+    fits: list[tuple[tuple[Fraction, ...], Places]] = []
+    open_: list[tuple[int, Places, list[Way]]] = []
+    early: list[tuple[int, Places]] = []
+    for k, layer in enumerate(layers):
+        notes = _timed(layer)
+        if not notes or any(e.kind == "barrest" for e in layer):
+            continue
+        xs = [e.x for e in notes]
+        if 2 * sum(x is not None for x in xs) < len(xs):
+            return None                      # a reading saved without places, or one that says too little
+        have = layer_quarters(layer)
+        if have == q:
+            fits.append(_in_time(layer, xs, tuple(layer_quarters(notes[:i]) for i in range(len(notes)))))
+        elif have > q or any(e.tup for e in notes) and not all(e.tup for e in notes):
+            open_.append((k, xs, triplet_ways(layer, q)))
+        elif not len(notes) % 3 and len({(e.dur, e.dots, e.length, e.tup) for e in notes}) == 1 \
+                and notes[0].dur in ("4", "8", "16", "32") and not (notes[0].dots or notes[0].length or notes[0].tup):
+            early.append((k, xs))
+        # else a voice that ends early, or marked throughout and a note short: it tells nothing
+    out: dict[int, list[Event]] = {}
+    sure = True
+    if open_:
+        if len(open_) > 2 or not all(ways for _, _, ways in open_):
+            return None
+        alone = len(open_) + len(fits) < 2
+        if alone and not (early and len(open_[0][2]) == 1):
+            return None
+        tried: list[list[Way]] = []
+        for _, xs, ways in open_:
+            cost = [(c + UNEVEN * _uneven(on, xs) + sum(_clash(on, xs, *f) for f in fits), tups, on) for c, tups, on in ways]
+            tried.append(sorted(cost, key=lambda w: w[0]))
+        if len(open_) == 1:
+            found = [(w[0], (w,)) for w in tried[0]]
+        else:
+            found = [(v[0] + w[0] + _clash(v[2], open_[0][1], w[2], open_[1][1]), (v, w))
+                     for v in tried[0][:BEST_WAYS] for w in tried[1][:BEST_WAYS]]
+            found.sort(key=lambda w: w[0])
+        cost_, best = found[0]
+        if cost_ > LINED_UP * sum(len(xs) for _, xs, _ in open_):
+            return None
+        sure = len(found) == 1 or found[1][0] - cost_ >= SURE
+        for (k, xs, _), (_, tups, onsets) in zip(open_, best):
+            out[k] = with_triplets(layers[k], tups)
+            fits.append(_in_time(layers[k], xs, onsets))
+    for k, xs in early if fits else []:
+        each = _timed(layers[k])[0].quarters
+        plain, trip = (tuple(i * v for i in range(len(xs))) for v in (each, each * Fraction(2, 3)))
+        was, now = (sum(_clash(*_in_time(layers[k], xs, on), *f) for f in fits) for on in (plain, trip))
+        if now <= LINED_UP * len(xs) and was - now >= EARLY:
+            out[k] = with_triplets(layers[k], (True,) * len(xs))
+    return (out, sure) if out else None
+
+
+def with_triplets(events: list[Event], tups: tuple[bool, ...]) -> list[Event]:
+    flags = iter(tups)
+    return [replace(e, tup=next(flags), dur_set=True) if e.kind in TIMED and not e.grace else e for e in events]
+
+
+def read_twice(events: list[Event], q: Fraction) -> list[Event]:
+    """A voice too long for its `q` quarters whatever its triplets, without the
+    notes that are the one before them once more: alike, and at its very place
+    (repeated chords)."""
+    over = layer_quarters(events) - q
+    if over <= 0 or triplet_ways(events, q):
+        return events
+    out: list[Event] = []
+    for e in events:
+        p = out[-1] if out else None
+        if over > 0 and p is not None and p.kind == e.kind == "note" and not (p.grace or e.grace) \
+                and p.x is not None and e.x is not None and abs(e.x - p.x) < TWICE \
+                and (p.dur, p.dots) == (e.dur, e.dots) and [h.pos for h in p.heads] == [h.pos for h in e.heads]:
+            over -= e.quarters
+            continue
+        out.append(e)
+    return out
+
+
+def one_off(events: list[Event], q: Fraction) -> str:
+    """A long run of one value, too long by about half: triplets without their
+    3, of which one was read too often or not at all (thirteen eighths in 4/4,
+    or eleven that no other voice says how to split). Marks them, in place, and
+    says which of the two."""
+    at = [i for i, e in enumerate(events) if e.kind in TIMED and not e.grace]
+    alike = {(events[i].dur, events[i].dots, events[i].length) for i in at}
+    if len(at) < 7 or len(alike) != 1 or events[at[0]].dots or events[at[0]].length is not None:
+        return ""
+    each = replace(events[at[0]], tup=False).quarters * Fraction(2, 3)
+    off = next((len(at) - n for n in (len(at) - 1, len(at) + 1) if each * n == q and not n % 3), 0)
+    if each > Fraction(2, 3) or not off:
+        return ""
+    for i in at:
+        events[i] = replace(events[i], tup=True, dur_set=True)
+    return "triplets without their 3, one note too " + ("many" if off > 0 else "few")
+
+
 def fit_bar(bar: Bar, q: Fraction, said: list[str] | None = None,
             rests_first: bool = False) -> tuple[Bar, Fraction]:
     """Hold one voice's bar to the length the voices agree on: with
-    `rests_first` (a piano's voices) a rest read too long is shortened first
-    (`short_rest`), then events past it are dropped; -> (bar, quarters still
-    missing, to be filled with rest). What was done other than dropping goes
-    into `said`."""
+    `rests_first` (a piano's voices) triplets without a 3 are found first
+    (`bare_triplets`), marks nobody printed come off (`false_triplets`), or a
+    rest read too long is shortened (`short_rest`), then events past it are
+    dropped; -> (bar, quarters still missing, to be filled with rest). What
+    was done other than dropping goes into `said`."""
     if bar.whole_rest and any(e.kind == "note" for e in bar.events):
         # a whole-bar rest among the voice's notes is none of its own (the rest of
         # a voice beside it, or a misread: Tosti, Lamento d'amore b. 78, a dotted
@@ -584,8 +888,18 @@ def fit_bar(bar: Bar, q: Fraction, said: list[str] | None = None,
     if bar.whole_rest or q <= 0:
         return bar, Fraction(0)
     events = list(bar.events)
-    if rests_first and short_rest(events, Bar(events).quarters - q) and said is not None:
-        said.append("a rest read too long shortened")
+    if rests_first:
+        over = Bar(events).quarters - q
+        if bare_triplets(events, over):
+            done = "triplets without their 3"
+        elif over > 0 and (slip := one_off(events, q)):
+            done = slip
+        elif false_triplets(events, -over):
+            done = "triplets nobody printed taken off"
+        else:
+            done = "a rest read too long shortened" if short_rest(events, over) else ""
+        if done and said is not None:
+            said.append(done)
     timed = [i for i, e in enumerate(events) if e.kind in TIMED and not e.grace]
     while timed and Bar(events).quarters > q:
         i = timed.pop()
@@ -684,6 +998,43 @@ def stray_keys(parsed: list[list[list[Bar]]], voices: list[str], warn: list[str]
                         cur[k] = e.value
 
 
+def one_key(parsed: list[list[list[Bar]]], warn: list[str]) -> None:
+    """The staves of a song or of a piano share their key signature (a
+    madrigal's voices need not: `stray_keys`). Where they read different ones
+    in a bar, most staves' reading is taken for all; with no majority the one
+    every staff begins the next system with, or else the key kept so far.
+    Three staves reading a change to five flats as 7f, 7s and none (Lieder
+    lc5084888) made a file text2music refuses."""
+    def last_key(st: list[Bar], j: int) -> Event | None:
+        return next((e for e in reversed(st[j].events) if e.kind == "key"), None) if j < len(st) else None
+
+    cur: str | None = None
+    for n, staves in enumerate(parsed):
+        nbars = max((len(st) for st in staves), default=0)
+        for j in range(nbars):
+            keys = [last_key(st, j) for st in staves]
+            if not any(keys):
+                continue
+            read = [e.value if e else cur for e in keys]
+            votes = Counter(v for v in read if v)
+            best, count = votes.most_common(1)[0]
+            if count < len(staves):
+                if 2 * count <= len(staves):
+                    # a staff that begins without one says no sharps or flats, as key.0 does
+                    nxt = [last_key(st, 0) for st in parsed[n + 1]] if n + 1 < len(parsed) else []
+                    after = {e.value if e else "key.0" for e in nxt} if any(nxt) else set()
+                    later = any(last_key(st, i) for st in staves for i in range(j + 1, nbars))
+                    best = next(iter(after)) if len(after) == 1 and not later else cur or best
+                warn.append(f"system {n + 1}, bar {j + 1} of it: its staves read {', '.join(v or 'no key' for v in read)}: {best} taken")
+                for st, e in zip(staves, keys):
+                    if e:
+                        e.value = best
+                    elif best != cur and j < len(st):
+                        at = next((i for i, x in enumerate(st[j].events) if x.kind != "clef"), len(st[j].events))
+                        st[j].events.insert(at, Event("key", value=best))
+            cur = best
+
+
 BAR_RANK = {":|": 2, "||": 1, "|": 0}
 
 
@@ -722,6 +1073,9 @@ def _join_cost(a: Bar, b: Bar, q: Fraction | None) -> tuple[int, Fraction, bool,
 IMPLICIT_RUN = 3   # bars in a row that every voice fills alike with a new length: a time sign not read
 
 
+COMMON = {"time.C", "time.C|"}
+
+
 def _sign_len(tok: str | None) -> Fraction | None:
     """'time.3/2' -> 6 quarters; a sign without plain numbers -> None."""
     if not tok:
@@ -735,7 +1089,19 @@ def _bar_value(q: Fraction | None) -> bool:
     return q is not None and q > 0 and q.denominator in (1, 2, 4, 8)
 
 
-def meter_plan(parsed: list[list[list[Bar]]]) -> list[list[tuple[Fraction, str | None]]]:
+def _triplet_length(bar: Bar, others: list[Fraction]) -> Fraction:
+    """How long a piano staff's bar is: as its longest voice counts, unless
+    triplets printed without their 3 make it one of `others` (the printed
+    meter first, then what the bar's other voices count)."""
+    long = bar.quarters
+    for c in others:
+        if 0 < c < long and _bar_value(c) and all(
+                bare_triplets(list(ly), layer_quarters(ly) - c) for ly in bar.layers if layer_quarters(ly) > c):
+            return c
+    return long
+
+
+def meter_plan(parsed: list[list[list[Bar]]], piano: int = 0) -> list[list[tuple[Fraction, str | None]]]:
     """Per system, per bar: (its length, the meter change written before it or None).
 
     text2music lays its barlines by the meter, so every bar must fill it: a bar of
@@ -744,9 +1110,13 @@ def meter_plan(parsed: list[list[list[Bar]]]) -> list[list[tuple[Fraction, str |
     homophonic triplet bar easily is. So the length changes only at a time sign
     Lector reads (to what most voice-bars fill up to the next sign, else the
     sign's numbers) or where IMPLICIT_RUN bars in a row agree on a new length in
-    every voice with notes (a sign it missed). Whole-bar rests do not vote."""
+    every voice with notes (a sign it missed). Whole-bar rests do not vote.
+    The lowest `piano` staves are a piano's: its triplets are seldom marked
+    past the first bar, so twelve eighths under a C vote for four quarters
+    (`_triplet_length`), and C and its cut mean four."""
     nst = max((len(st) for st in parsed), default=1)
     flat: list[tuple[int, int, Counter[Fraction]]] = []
+    columns: list[tuple[list[Bar], list[Bar]]] = []       # per bar: the sung staves', the piano's
     signs: dict[int, str] = {}
     for n, staves in enumerate(parsed):
         for j in range(max((len(s) for s in staves), default=0)):
@@ -760,6 +1130,16 @@ def meter_plan(parsed: list[list[list[Bar]]]) -> list[list[tuple[Fraction, str |
                         # a sign after the notes is a courtesy one: it heads the next bar
                         signs.setdefault(len(flat) + (1 if sounded else 0), e.value)
             flat.append((n, j, Counter(b.quarters for b in bars if not b.whole_rest and b.quarters > 0)))
+            if piano:
+                k = max(0, len(staves) - piano)
+                columns.append(([s[j] for s in staves[:k] if j < len(s)], [s[j] for s in staves[k:] if j < len(s)]))
+    said: Fraction | None = None
+    for i, (sung, hands) in enumerate(columns):
+        said = _sign_len(signs[i]) or (Fraction(4) if signs[i] in COMMON else None) if i in signs else said
+        sound = [b for b in (*sung, *hands) if not b.whole_rest and b.quarters > 0]
+        others = [*([said] if said else []), *sorted({layer_quarters(ly) for b in sound for ly in b.layers})]
+        flat[i] = (*flat[i][:2], Counter(_triplet_length(b, others) if any(b is h for h in hands) and b.quarters != said
+                                         else b.quarters for b in sound))
 
     def agreed(i: int) -> Fraction | None:
         v = flat[i][2]
@@ -1212,6 +1592,16 @@ def _piano_tokens(n: int, b: SystemRead, staves: list[list[Bar]], nbars: int,
     changes = [c for _, c in plan]
     voice_toks: dict[str, list[str]] = {}
     written.append(voice_toks)
+    lined: dict[tuple[int, int, int], tuple[list[Event], bool]] = {}      # (staff, voice, bar): with its triplets found
+    for j in range(nbars):
+        bar_len = lens[j] if j < len(lens) else bar_len0
+        for bars in staves:
+            if j < len(bars):
+                bars[j].events, *bars[j].more = [read_twice(ly, bar_len) for ly in bars[j].layers]
+        here = [(s, k, ly) for s in range(2) if j < len(staves[s]) for k, ly in enumerate(staves[s][j].layers)]
+        found = lined_up([ly for _, _, ly in here], bar_len)
+        for i, events in (found[0] if found else {}).items():
+            lined[here[i][0], here[i][1], j] = events, found is not None and found[1]
     for s in range(2):
         st = states[s]
         st.durs = [None] * MAX_LAYERS                     # restate durations per block
@@ -1225,8 +1615,12 @@ def _piano_tokens(n: int, b: SystemRead, staves: list[list[Bar]], nbars: int,
             for k in range(nl):
                 layer = src.layers[k] if k < len(src.layers) else []
                 said: list[str] = []
-                fb, short = fit_bar(Bar(layer, src.barline), q, said, rests_first=True)
                 lq = layer_quarters(layer)
+                if (s, k, j) in lined:
+                    layer, sure = lined[s, k, j]
+                    said.append("its triplets set by what they stand " + ("under" if s else "over")
+                                + ("" if sure else ", which could be read otherwise too"))
+                fb, short = fit_bar(Bar(layer, src.barline), q, said, rests_first=True)
                 if k == 0:
                     if not layer:
                         warn.append(f"{where} read empty, filled with a rest")
@@ -1298,9 +1692,10 @@ def piano_work_file(blocks: list[SystemRead], title: str = "untitled", warnings:
         bars = even_bars([parse_tokens(t) for t in staves], f"system {n}", b.first_bar, names, warn)
         parsed.append(even_barlines(bars, f"system {n}", b.first_bar, warn))
     stray_keys(parsed, names, warn)
+    one_key(parsed, warn)
     labels = _piano_voices(parsed, warn)
     states, key, time_tok = _piano_head(parsed)
-    plan = meter_plan(parsed)
+    plan = meter_plan(parsed, piano=2)
     bar_len0 = next((p[0][0] for p in plan if p), Fraction(4))
     lines = [f"title: {title}", f"meter: {meter_text(time_tok, bar_len0)}", "staves: piano",
              "clefs: " + " ".join(clef_t2m(st.clef) for st in states)]
@@ -1350,6 +1745,7 @@ def song_work_file(blocks: list[SystemRead], voices: list[str], title: str = "un
         fixed.append(SystemRead(b.first_bar, staves))
     parsed = _even(fixed, names, warn)
     stray_keys(parsed, names, warn)
+    one_key(parsed, warn)
     sung = [p[:nv] for p in parsed]
     piano = [p[nv:] for p in parsed]
     ficta_to_figures(sung, voices, warn)
@@ -1361,7 +1757,7 @@ def song_work_file(blocks: list[SystemRead], voices: list[str], title: str = "un
     time_tok = time_tok or piano_time
     for st in hands:                                 # one signature for the score: the singers'
         st.key = st.t2m_key = key
-    plan = meter_plan(parsed)
+    plan = meter_plan(parsed, piano=2)
     bar_len0 = next((p[0][0] for p in plan if p), Fraction(4))
     heads: list[str] = []
     sung_lines: list[list[str]] = []

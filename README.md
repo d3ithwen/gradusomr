@@ -124,8 +124,8 @@ compare).
 ## Commands (with the venv's python)
 
 ```
-python -m gradusomr.corpus.fetch                  # JRP, CRIM, SEILS, Palestrina, Mozart (pinned, as Gradus ingests them)
-python -m gradusomr.corpus.lyrics                 # syllable bank for textless voices
+python -m gradusomr.corpus.fetch                  # JRP, CRIM, SEILS, Palestrina, Mozart, Lieder (pinned, as Gradus ingests them)
+python -m gradusomr.corpus.lyrics                 # syllable banks for textless voices (Latin; the song languages)
 python -m gradusomr.render.build --name v1 --variants 2            # corpora -> shards
 python -m gradusomr.render.build --name v2 --sources synth --synth-count 6000
 python -m gradusomr.train --run lector-v1 --shards v1              # train (resume: --resume)
@@ -133,6 +133,7 @@ python -m gradusomr.chain --wait <pid> ...                       # the plan unat
 python -m gradusomr.chain --dry-run                                # which steps are done, which would run
 python -m gradusomr.evaluate --ckpt <data>\runs\lector-v1\best.pt --source seils   # end to end, held out
 python -m gradusomr.evaluate --ckpt <data>\runs\lector-v4\best.pt --source mozart_test --piano   # piano, note by note
+python -m gradusomr.evaluate --ckpt <data>\runs\lector-v5\best.pt --source lieder_test --song   # songs: notes, words by letter
 python -m gradusomr.infer SCORE.pdf --out scratch\omr\piece --pages 3-9 --staves 5 --voices Canto Alto Tenore Quinto Basso
 python -m gradusomr.infer SCAN.pdf --out scratch\omr\scan --pages 2-4 --staves 5 --clean   # a scan: clean the pages first
 python -m gradusomr.infer SONATA.pdf --out scratch\omr\sonata --pages 3-9 --piano --clean   # a grand staff
@@ -144,9 +145,10 @@ python -m pytest tests
 
 `infer` writes `work.txt` in the skill's format; continue with the skill's
 own steps 4-7 (`python -m gradusomr.omr check --layout`, `assemble`, `compare`). It reads
-with `lector-v5` by default, `collection` too: voices, figured bass (figures
-inside a held note too) and, with `--piano`, grand staves; `--ckpt` for
-another run. Give `--staves` (staves per system): systems are
+with the newest reader it finds, `collection` too (`paths.READERS`:
+`lector-v6.1`, trained on songs as well and not released yet, else
+`lector-v5`): voices, figured bass (figures inside a held note too) and, with
+`--piano`, grand staves; `--ckpt` for another run. Give `--staves` (staves per system): systems are
 fitted to that pattern, so a staff the layout cannot see is put back in its
 place. Real PDFs go in `scans/` (git-ignored).
 
